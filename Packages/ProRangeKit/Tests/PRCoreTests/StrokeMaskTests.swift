@@ -50,8 +50,24 @@ final class StrokeMaskTests: XCTestCase {
         XCTAssertEqual(alpha(primary: 0.3, secondary: 0.5), 0, "cassé là où il est mince")
         XCTAssertEqual(alpha(primary: 0, secondary: 1), 0, "jamais hors du principal")
         XCTAssertEqual(DualBlendMode(procreateCode: 20), .hardMix)
-        XCTAssertEqual(DualBlendMode(procreateCode: 0), .multiply)
+        // Numérotation des fichiers de pinceau : 0 = Normal (le secondaire s'ajoute là où le principal n'est pas).
+        XCTAssertEqual(DualBlendMode(procreateCode: 0), .normal)
+        XCTAssertEqual(DualBlendMode(procreateCode: 1), .multiply)
+        XCTAssertEqual(DualBlendMode(procreateCode: 34), .darken)
+        XCTAssertEqual(DualBlendMode(procreateCode: 26), .divide)
+        XCTAssertEqual(DualBlendMode(procreateCode: 27), .height)
+        XCTAssertEqual(DualBlendMode(procreateCode: 28), .linearHeight)
         XCTAssertEqual(DualBlendMode.multiply.combine(0.5, 0.5), 0.25)
+        XCTAssertEqual(DualBlendMode.normal.combine(0.5, 0.5), 0.75)
+        XCTAssertEqual(DualBlendMode.normal.combine(0.6, 0), 0.6, "sans secondaire, le principal reste")
+        XCTAssertEqual(DualBlendMode.lighten.combine(0.2, 0.7), 0.7)
+        XCTAssertEqual(DualBlendMode.difference.combine(0.2, 0.7), 0.5, accuracy: 1e-6)
+        XCTAssertEqual(DualBlendMode.divide.combine(0.3, 0.6), 0.5, accuracy: 1e-6)
+        XCTAssertEqual(DualBlendMode.height.combine(1, 1), 1, accuracy: 1e-6)
+        // Grain en hauteur : couverture relevée douze fois moins le grain ; en Normal, le grain s'ajoute selon la profondeur.
+        XCTAssertEqual(DualBlendMode.height.grainCombine(0.1, 0.5, depth: 1), 0.7, accuracy: 1e-6)
+        XCTAssertEqual(DualBlendMode.normal.grainCombine(0.4, 0.5, depth: 0.5), 0.4 + 0.5 * (0.7 - 0.4), accuracy: 1e-6)
+        XCTAssertEqual(DualBlendMode.height.grainCombine(0, 0.5, depth: 1), 0, "rien reste rien")
     }
 
     func testCompositeKeepsTheOriginalWhereTheStrokeIsAbsent() {

@@ -389,6 +389,16 @@ public final class BrushEngine {
         return edge * (1.0 - t * t * (3.0 - 2.0 * t));
     }
 
+    static float sixth(float x) { float x2 = x * x; return x2 * x2 * x2; }
+
+    /// Pinceau double en mode hauteur (voir `DualBlendMode.dualHeight`).
+    static float dualHeight(float amount, float b) {
+        float a = clamp(amount, 0.0, 1.0);
+        float mid = 2.0 * (0.5 - abs(a - 0.5));
+        float rise = 40.0 * max(0.2 - b, 0.0) * (sixth(a) + sixth(mid));
+        return clamp(max(rise + 0.5 * a, (rise - a) * b + 2.0 * a), 0.0, 1.0);
+    }
+
     /// Fusion de deux couvertures : pinceau double et grain (même ordre que `DualBlendMode.allCases`).
     static float combine(int mode, float p, float s) {
         float r;
@@ -400,9 +410,24 @@ public final class BrushEngine {
             case 4: r = s <= 0.0 ? 0.0 : 1.0 - (1.0 - p) / s; break;
             case 5: r = p + s - 1.0; break;
             case 6: r = (p + s - 1.0) / 0.1; break;
-            default: r = p - s; break;
+            case 7: r = p - s; break;
+            case 8: r = p + (1.0 - p) * s; break;
+            case 9: r = max(p, s); break;
+            case 10: r = abs(p - s); break;
+            case 11: r = min(1.0, p / max(s, 0.00006103515625)); break;
+            case 12: case 13: r = dualHeight(p, s); break;
+            default: r = p * s; break;
         }
         return clamp(r, 0.0, 1.0);
+    }
+
+    /// Grain combiné à un tampon (voir `DualBlendMode.grainCombine`).
+    static float grainCombine(int mode, float a, float g, float depth) {
+        if (a <= 0.0) { return 0.0; }
+        float h = 12.0 * a * depth;
+        if (mode == 12) { return clamp(h - g, 0.0, 1.0); }
+        if (mode == 13) { return clamp(max(h * (1.0 - g), clamp(h - g, 0.0, 1.0)), 0.0, 1.0); }
+        return clamp(a + depth * (combine(mode, a, g) - a), 0.0, 1.0);
     }
 
     /// Couverture du dab au texel `gid` de sa zone (forme × grain) ; faux si le texel est hors du dab.
@@ -464,7 +489,7 @@ public final class BrushEngine {
             float gu = (px * dab.grain2.z + py * dab.grain2.w) * dab.grain.x + dab.grain2.x;
             float gv = (-px * dab.grain2.w + py * dab.grain2.z) * dab.grain.x + dab.grain2.y;
             float g = grain.sample(repeatSampler, float2(gu, gv), level(dab.extra.w)).r;
-            a = combine(int(dab.extra.x), a, 1.0 - dab.grain.y * (1.0 - g));
+            a = grainCombine(int(dab.extra.x), a, g, dab.grain.y);
         } else if (dab.tip.w > 0.5) {
             // Grain fixé à la sphère : trois projections planes mélangées (poids |d|^4).
             float3 w = abs(d);
@@ -475,7 +500,7 @@ public final class BrushEngine {
             float g = w.x * grain.sample(repeatSampler, d.yz * s, level(dab.extra.w)).r
                     + w.y * grain.sample(repeatSampler, d.xz * s, level(dab.extra.w)).r
                     + w.z * grain.sample(repeatSampler, d.xy * s, level(dab.extra.w)).r;
-            a = combine(int(dab.extra.x), a, 1.0 - dab.grain.y * (1.0 - g));
+            a = grainCombine(int(dab.extra.x), a, g, dab.grain.y);
         }
         p = uint2(x, y);
         return a > 0.0;

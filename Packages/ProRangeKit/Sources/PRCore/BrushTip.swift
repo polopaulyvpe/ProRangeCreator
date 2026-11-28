@@ -187,7 +187,7 @@ public struct DabTip: Sendable, Equatable {
     /// En produit, c'est `base × (1 − profondeur × (1 − g))` ; en densité linéaire +, le grain creuse la forme (bords cassés).
     @inline(__always)
     public func applyGrain(_ base: Float, _ g: Float) -> Float {
-        grainBlend.combine(base, 1 - Float(grainDepth) * (1 - g))
+        grainBlend.grainCombine(base, g, depth: Float(grainDepth))
     }
 
     /// Couverture de la forme au point `p` du plan tangent (radians), pour un rayon donné ; nil si hors du carré.

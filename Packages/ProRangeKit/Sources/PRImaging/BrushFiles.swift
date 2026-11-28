@@ -311,7 +311,7 @@ public enum ProcreateBrushImport {
                 mapped.append("\(label) (\(c.points.count) points)")
             }
         }
-        if let mode = number("dualBlendMode") { settings.dualBlendMode = DualBlendMode(procreateCode: Int(mode)) }
+        if let mode = number("dualBlendModeExtended") ?? number("dualBlendMode") { settings.dualBlendMode = DualBlendMode(procreateCode: Int(mode)) }
         // Effilement : celui du Pencil s'il est réglé, sinon celui du doigt ; longueur 0…1 → 0…10 diamètres.
         let taperLength = [number("pencilTaperStartLength"), number("taperStartLength")].compactMap { $0 }.first { $0 > 0 } ?? 0
         let taperEnd = [number("pencilTaperEndLength"), number("taperEndLength")].compactMap { $0 }.first { $0 > 0 } ?? 0
@@ -358,7 +358,7 @@ public enum ProcreateBrushImport {
         if settings.grainMoving, let movement { settings.grainMovement = min(1, max(0, movement)) }
         mapped.append("grain \(settings.grainMoving ? "mobile" : "texturé")"
                       + (settings.grainMovement > 0 ? ", mouvement \(pct(settings.grainMovement))" : ""))
-        if let mode = number("grainBlendMode") {
+        if let mode = number("grainBlendModeExtended") ?? number("grainBlendMode") {
             settings.grainBlendMode = DualBlendMode(procreateCode: Int(mode))
             mapped.append("fusion du grain → \(settings.grainBlendMode.label.lowercased())")
         }

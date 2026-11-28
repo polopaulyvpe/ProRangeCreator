@@ -43,6 +43,8 @@ public enum BrushRendering: String, CaseIterable, Codable, Sendable {
 /// P = couverture du principal, S = celle du secondaire, toutes deux dans [0, 1].
 public enum DualBlendMode: String, CaseIterable, Codable, Sendable {
     case multiply, darken, overlay, colorDodge, colorBurn, linearBurn, hardMix, subtract
+    // Ajoutés d'après ProCraft (MIT, voir NOTICE.md) ; à la fin pour garder les index du kernel.
+    case normal, lighten, difference, divide, height, linearHeight
 
     public var label: String {
         switch self {
@@ -54,12 +56,27 @@ public enum DualBlendMode: String, CaseIterable, Codable, Sendable {
         case .linearBurn: "Densité linéaire +"
         case .hardMix: "Mélange maximal"
         case .subtract: "Soustraction"
+        case .normal: "Normal"
+        case .lighten: "Éclaircir"
+        case .difference: "Différence"
+        case .divide: "Division"
+        case .height: "Hauteur"
+        case .linearHeight: "Hauteur linéaire"
         }
     }
 
-    /// Code de mode de fusion Procreate (`dualBlendMode`) ; inconnu → produit.
+    /// Code de mode de fusion d'un fichier de pinceau (`dualBlendMode`, `grainBlendMode`, numérotation des modes de calque ;
+    /// 27 et 28 : les deux modes « hauteur » de ProCraft) ; inconnu → produit.
     public init(procreateCode code: Int) {
         switch code {
+        case 0: self = .normal
+        case 1: self = .multiply
+        case 4: self = .lighten
+        case 6: self = .difference
+        case 26: self = .divide
+        case 27: self = .height
+        case 28: self = .linearHeight
+        case 34: self = .darken
         case 7: self = .subtract
         case 8: self = .linearBurn
         case 9: self = .colorDodge
@@ -84,8 +101,43 @@ public enum DualBlendMode: String, CaseIterable, Codable, Sendable {
         // Seuil : plein là où les deux couvertures dépassent 1 ensemble, rien ailleurs (bord adouci sur 0,1).
         case .hardMix: r = (p + s - 1) / 0.1
         case .subtract: r = p - s
+        // Normal : le secondaire (ou le grain) se montre là où le principal n'est pas.
+        case .normal: r = p + (1 - p) * s
+        case .lighten: r = max(p, s)
+        case .difference: r = abs(p - s)
+        case .divide: r = min(1, p / max(s, Self.leastDivisor))
+        case .height, .linearHeight: r = Self.dualHeight(p, s)
         }
         return min(1, max(0, r))
+    }
+
+    /// Plus petit diviseur (le plus petit demi-flottant normal), comme ProCraft : rien reste rien.
+    static let leastDivisor: Float = 0.00006103515625
+
+    /// Pinceau double en mode hauteur (ProCraft `dual_height`) : le secondaire creuse le principal comme un relief.
+    @inline(__always)
+    public static func dualHeight(_ amount: Float, _ b: Float) -> Float {
+        let a = min(1, max(0, amount))
+        let mid = 2 * (0.5 - abs(a - 0.5))
+        func sixth(_ x: Float) -> Float { let x2 = x * x; return x2 * x2 * x2 }
+        let rise = 40 * max(0.2 - b, 0) * (sixth(a) + sixth(mid))
+        return min(1, max(0, max(rise + 0.5 * a, (rise - a) * b + 2 * a)))
+    }
+
+    /// Grain `g` combiné à la couverture `a` d'un tampon, aussi profond que `depth` (ProCraft `grain_combine`) :
+    /// les deux modes hauteur relèvent la couverture douze fois puis ôtent le grain ; les autres mélangent `a` et le
+    /// mode appliqué, selon la profondeur. Rien reste rien.
+    @inline(__always)
+    public func grainCombine(_ a: Float, _ g: Float, depth: Float) -> Float {
+        guard a > 0 else { return 0 }
+        let h = 12 * a * depth
+        switch self {
+        case .height: return min(1, max(0, h - g))
+        case .linearHeight: return min(1, max(0, max(h * (1 - g), min(1, max(0, h - g)))))
+        default:
+            let blended = combine(a, g)
+            return min(1, max(0, a + depth * (blended - a)))
+        }
     }
 
     /// Index pour le kernel Metal (même ordre que `allCases`).
