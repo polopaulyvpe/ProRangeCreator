@@ -179,15 +179,18 @@ public struct StrokeStyle: Sendable, Equatable {
 public enum StrokeMask {
     /// Ajoute un tampon de couverture `coverage` (forme × grain), d'opacité `opacity` et de flux `flow`.
     @inline(__always)
-    public static func accumulate(_ m: inout SIMD4<Float>, coverage: Float, opacity: Float, flow: Float, secondary: Bool) {
+    /// `ceiling` : couverture avant le grain (nil : la même que `coverage`), qui fixe le plafond.
+    public static func accumulate(_ m: inout SIMD4<Float>, coverage: Float, opacity: Float, flow: Float, secondary: Bool,
+                                  ceiling: Float? = nil) {
         let a = coverage * opacity
+        let cap = (ceiling ?? coverage) * opacity
         let f = a * flow
         if secondary {
             m.z += f * (1 - m.z)
-            m.w = max(m.w, a)
+            m.w = max(m.w, cap)
         } else {
             m.x += f * (1 - m.x)
-            m.y = max(m.y, a)
+            m.y = max(m.y, cap)
         }
     }
 

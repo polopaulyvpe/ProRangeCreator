@@ -433,7 +433,7 @@ public final class BrushEngine {
     /// Couverture du dab au texel `gid` de sa zone (forme × grain) ; faux si le texel est hors du dab.
     static bool dabTexel(constant Dab& dab, int width, int height, uint2 gid,
                          texture2d<float> shape, texture2d<float> grain, sampler clampSampler, sampler repeatSampler,
-                         thread uint2& p, thread float& a) {
+                         thread uint2& p, thread float& a, thread float& ceiling) {
         if (gid.x >= uint(dab.region.z) || gid.y >= uint(dab.region.w)) { return false; }
         int x = (dab.region.x + int(gid.x)) % width;
         int y = dab.region.y + int(gid.y);
@@ -484,6 +484,7 @@ public final class BrushEngine {
             a = coverage(distance, dab.center.w, dab.params.x, pixel);
         }
         if (a <= 0.0) { return false; }
+        ceiling = a;
         if (dab.tip.w > 1.5) {
             // Grain mobile : dans le repère du tampon, tourné et décalé.
             float gu = (px * dab.grain2.z + py * dab.grain2.w) * dab.grain.x + dab.grain2.x;
@@ -532,14 +533,15 @@ public final class BrushEngine {
     }
 
     /// Ajoute un tampon d'opacité `o` et de flux `flow` au masque (voir `StrokeMask.accumulate`).
-    static void accumulateMask(thread float4& m, float o, float flow, bool secondary) {
+    /// `cap` : opacité avant le grain (plafond d'un glacis).
+    static void accumulateMask(thread float4& m, float o, float flow, bool secondary, float cap) {
         float f = o * flow;
         if (secondary) {
             m.z += f * (1.0 - m.z);
-            m.w = max(m.w, o);
+            m.w = max(m.w, cap);
         } else {
             m.x += f * (1.0 - m.x);
-            m.y = max(m.y, o);
+            m.y = max(m.y, cap);
         }
     }
 
@@ -570,7 +572,8 @@ public final class BrushEngine {
                          uint2 gid [[thread_position_in_grid]]) {
         uint2 p;
         float a;
-        if (!dabTexel(dab, int(layer.get_width()), int(layer.get_height()), gid, shape, grain, clampSampler, repeatSampler, p, a)) { return; }
+        float ceiling;
+        if (!dabTexel(dab, int(layer.get_width()), int(layer.get_height()), gid, shape, grain, clampSampler, repeatSampler, p, a, ceiling)) { return; }
         float4 original = layer.read(p);
         float4 dst = blendOver(original, dab.color.rgb, a * dab.color.w, dab.params.w > 0.5, dab.options.x > 0.5);
         if (dab.options.y > 0.5) { dst = lockAlpha(dst, original); }
@@ -587,9 +590,10 @@ public final class BrushEngine {
                           uint2 gid [[thread_position_in_grid]]) {
         uint2 p;
         float a;
-        if (!dabTexel(dab, int(mask.get_width()), int(mask.get_height()), gid, shape, grain, clampSampler, repeatSampler, p, a)) { return; }
+        float ceiling;
+        if (!dabTexel(dab, int(mask.get_width()), int(mask.get_height()), gid, shape, grain, clampSampler, repeatSampler, p, a, ceiling)) { return; }
         float4 m = mask.read(p);
-        accumulateMask(m, a * dab.color.w, dab.options.w, dab.options.z > 0.5);
+        accumulateMask(m, a * dab.color.w, dab.options.w, dab.options.z > 0.5, ceiling * dab.color.w);
         mask.write(m, p);
     }
 
@@ -604,7 +608,8 @@ public final class BrushEngine {
                                uint2 gid [[thread_position_in_grid]]) {
         uint2 p;
         float a;
-        if (!dabTexel(dab, int(mask.get_width()), int(mask.get_height()), gid, shape, grain, clampSampler, repeatSampler, p, a)) { return; }
+        float ceiling;
+        if (!dabTexel(dab, int(mask.get_width()), int(mask.get_height()), gid, shape, grain, clampSampler, repeatSampler, p, a, ceiling)) { return; }
         float4 m = mask.read(p);
         float o = a * dab.color.w;
         bool secondary = dab.options.z > 0.5;
@@ -617,7 +622,7 @@ public final class BrushEngine {
             if (w < 1.0) { c += (dab.color.rgb - c) * w; }
             colors.write(float4(c, 0.0), p);
         }
-        accumulateMask(m, o, dab.options.w, secondary);
+        accumulateMask(m, o, dab.options.w, secondary, ceiling * dab.color.w);
         mask.write(m, p);
     }
 

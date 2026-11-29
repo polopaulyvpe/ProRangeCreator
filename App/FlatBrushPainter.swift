@@ -220,6 +220,7 @@ struct FlatBrushPainter {
                                                            hardness: dab.hardness, pixelSize: pixelAngle))
                 }
                 guard a > 0 else { continue }
+                var ceiling = a
                 if let tip, let grain = tip.grain {
                     let g: Float
                     if tip.grainMoving {
@@ -229,10 +230,11 @@ struct FlatBrushPainter {
                         let s = 1 / (tip.grainScale * pixelsPerRadian)
                         g = grain.sample(Double(px) * s, Double(py) * s, wrap: true, lod: grainLOD)
                     }
+                    ceiling = a
                     a = tip.applyGrain(a, g)
                 }
                 StrokeMask.accumulate(&mask[py * width + px], coverage: a, opacity: dab.color.w, flow: dab.flow,
-                                      secondary: dab.secondary)
+                                      secondary: dab.secondary, ceiling: ceiling)
             }
         }
     }

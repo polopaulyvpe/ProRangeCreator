@@ -402,14 +402,22 @@ public final class TiledLayer {
                            space: BlendSpace, alphaLock: Bool, mask: [Float]?) -> Bool {
         // Couverture d'abord : une tuile que le dab ne touche pas n'est ni créée ni enregistrée.
         var coverage = [Float](repeating: 0, count: xs.count * ys.count)
+        var ceilings = [Float](repeating: 0, count: xs.count * ys.count)
         var any = false
         var i = 0
         let side = TileSize.side
         for y in ys {
             for x in xs {
-                var a = evaluator.coverage(at: geometry.direction(x: x, y: y))
-                if let mask { a *= mask[(y - coord.y * side) * side + (x - coord.x * side)] }
+                let both = evaluator.coverageAndCeiling(at: geometry.direction(x: x, y: y))
+                var a = both.coverage
+                var top = both.ceiling
+                if let mask {
+                    let limit = mask[(y - coord.y * side) * side + (x - coord.x * side)]
+                    a *= limit
+                    top *= limit
+                }
                 coverage[i] = a
+                ceilings[i] = top
                 if a > 0 { any = true }
                 i += 1
             }
@@ -477,6 +485,7 @@ public final class TiledLayer {
                     let row = (y - coord.y * side) * side
                     for x in xs {
                         let a = coverage[i]
+                        let ceiling = ceilings[i]
                         i += 1
                         if a <= 0 { continue }
                         let index = row + (x - coord.x * side)
@@ -493,7 +502,8 @@ public final class TiledLayer {
                             }
                             texel = c
                         }
-                        StrokeMask.accumulate(&m, coverage: a, opacity: dab.color.w, flow: dab.flow, secondary: dab.secondary)
+                        StrokeMask.accumulate(&m, coverage: a, opacity: dab.color.w, flow: dab.flow, secondary: dab.secondary,
+                                              ceiling: ceiling)
                         let stored = StrokeBuffer.narrow(m)
                         strokeMask[index] = stored
                         let before = Self.read(source.baseAddress!, index, format)
