@@ -16,6 +16,9 @@ enum StrokePreview {
         return image
     }
 
+    static func cached(_ id: String) -> CGImage? { cache[id] }
+    static func store(_ id: String, _ image: CGImage) { cache[id] = image }
+
     /// Oublie l'aperçu d'un pinceau de « Mes pinceaux » réenregistré sous le même fichier.
     static func forget(file url: URL) {
         cache["mes/\(url.lastPathComponent)"] = nil
@@ -24,6 +27,25 @@ enum StrokePreview {
     /// Même calcul que la toile (`FlatBrushPainter`), rayon de 15 pixels (22 pour un tampon).
     static func render(_ s: BrushSettings) -> CGImage? {
         FlatBrushPainter.preview(s, width: width, height: height, radiusPixels: s.spacing >= 10 ? 22 : 15)
+    }
+}
+
+/// Aperçu d'un trait, dessiné hors du fil principal (une case grise le temps du calcul).
+struct BrushStrokePreview: View {
+    let id: String
+    let settings: BrushSettings
+    @State private var image: CGImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fit)
+            } else {
+                RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.06))
+                    .aspectRatio(CGFloat(StrokePreview.width) / CGFloat(StrokePreview.height), contentMode: .fit)
+            }
+        }
+        .task(id: id) { image = await StrokePreview.imageAsync(id: id, settings: settings) }
     }
 }
 
@@ -41,6 +63,8 @@ struct BrushPanel: View {
     @Bindable var session: CanvasSession
     @State private var category = "Base"
     @State private var saved: [LibraryBrush] = []
+    /// Jeux de ProCraft déjà lus (chargés hors du fil principal).
+    @State private var procraft: [String: [BrushPreset]] = [:]
 
     /// Base, puis les jeux de ProCraft (aquarelles d'abord), nos pinceaux du ciel, et « Mes pinceaux ».
     private var categories: [String] {
@@ -75,7 +99,7 @@ struct BrushPanel: View {
             saved.map { BrushEntry(id: "mes/\($0.url.lastPathComponent)", name: $0.preset.name, settings: $0.preset.settings, file: $0.url) }
         default:
             if let set = ProCraftLibrary.sets.first(where: { $0.name == category }) {
-                ProCraftLibrary.brushes(of: set).enumerated().map { i, preset in
+                (procraft[set.id] ?? ProCraftLibrary.loaded(set) ?? []).enumerated().map { i, preset in
                     BrushEntry(id: "\(set.id)/\(i)", name: preset.name, settings: preset.settings)
                 }
             } else {
@@ -119,21 +143,20 @@ struct BrushPanel: View {
                 .frame(width: 180)
                 ScrollView {
                     VStack(spacing: 6) {
-                        if entries.isEmpty {
+                        if ProCraftLibrary.sets.contains(where: { $0.name == category }), entries.isEmpty {
+                            ProgressView("Chargement des pinceaux…").padding()
+                        } else if entries.isEmpty {
                             Text("Aucun pinceau enregistré. « + » pour en importer ou enregistrer le pinceau actuel.")
                                 .font(.callout).foregroundStyle(.white.opacity(0.6)).padding()
                         }
                         ForEach(entries) { entry in
                             Button {
-                                session.settings = entry.settings
-                                session.settingsFile = entry.file
+                                session.choose(entry.settings, id: entry.id, file: entry.file)
                                 session.showToast(entry.name)
                             } label: {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(entry.name).font(.system(size: 16, weight: .semibold))
-                                    if let image = StrokePreview.image(id: entry.id, settings: entry.settings) {
-                                        Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fit)
-                                    }
+                                    BrushStrokePreview(id: entry.id, settings: entry.settings)
                                 }
                                 .foregroundStyle(.white.opacity(0.9))
                                 .padding(12)
@@ -143,8 +166,7 @@ struct BrushPanel: View {
                             .buttonStyle(.plain)
                             .contextMenu {
                                 Button("Modifier dans l'Atelier", systemImage: "slider.horizontal.3") {
-                                    session.settings = entry.settings
-                                    session.settingsFile = entry.file
+                                    session.choose(entry.settings, id: entry.id, file: entry.file)
                                     session.showBrushes = false
                                     session.showBrushStudio = true
                                 }
@@ -177,6 +199,10 @@ struct BrushPanel: View {
         .environment(\.colorScheme, .dark)
         .presentationCompactAdaptation(.popover)
         .onAppear { saved = session.listBrushes() }
+        .task(id: category) {
+            guard let set = ProCraftLibrary.sets.first(where: { $0.name == category }), procraft[set.id] == nil else { return }
+            procraft[set.id] = await ProCraftLibrary.load(set)
+        }
     }
 
     private func isCurrent(_ entry: BrushEntry) -> Bool {

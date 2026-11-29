@@ -195,8 +195,7 @@ struct BrushLibrarySheet: View {
                     Section(category) {
                         ForEach(BuiltInBrushes.all.filter { $0.category == category }) { builtIn in
                             Button {
-                                session.settings = builtIn.settings
-                                session.settingsFile = nil
+                                session.choose(builtIn.settings, id: builtIn.id, file: nil)
                                 dismiss()
                             } label: {
                                 HStack {
@@ -213,8 +212,7 @@ struct BrushLibrarySheet: View {
                 Section {
                     ForEach(brushes) { brush in
                         Button {
-                            session.settings = brush.preset.settings
-                            session.settingsFile = brush.url
+                            session.choose(brush.preset.settings, id: "mes/\(brush.url.lastPathComponent)", file: brush.url)
                             dismiss()
                         } label: {
                             VStack(alignment: .leading) {

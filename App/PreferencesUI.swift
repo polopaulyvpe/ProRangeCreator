@@ -19,6 +19,8 @@ extension CanvasSession {
     func applyLaunchPreferences() {
         toneMapping = preferences.toneMapping
         setBlendSpace(preferences.blendSpace)
+        restoreLastBrushes()
+        ProCraftLibrary.prefetch()
     }
 
     var colorScheme: ColorScheme? {

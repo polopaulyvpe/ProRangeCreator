@@ -69,6 +69,27 @@ enum ProCraftLibrary {
 
     private static var cache: [String: [BrushPreset]] = [:]
 
+    /// Pinceaux d'un jeu déjà lu, sans attendre.
+    static func loaded(_ set: BrushSetFile) -> [BrushPreset]? { cache[set.id] }
+
+    /// Lit un jeu hors du fil principal (une fois) : ouvrir la bibliothèque ne fige plus l'écran.
+    static func load(_ set: BrushSetFile) async -> [BrushPreset] {
+        if let cached = cache[set.id] { return cached }
+        let url = set.url, name = set.name
+        let presets = await Task.detached(priority: .userInitiated) {
+            (try? ProcreateBrushImport.read(data: Data(contentsOf: url), fallbackName: name)) ?? []
+        }.value
+        cache[set.id] = presets
+        return presets
+    }
+
+    /// Lit d'avance les premiers jeux (aquarelles), au lancement.
+    static func prefetch() {
+        Task {
+            for set in sets.prefix(2) { _ = await load(set) }
+        }
+    }
+
     /// Les pinceaux d'un jeu (lus une fois).
     static func brushes(of set: BrushSetFile) -> [BrushPreset] {
         if let cached = cache[set.id] { return cached }

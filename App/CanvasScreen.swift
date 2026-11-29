@@ -134,8 +134,16 @@ final class CanvasSession {
             if oldValue == .select, tool != .select, !lassoPoints.isEmpty { closeLasso() }
         }
     }
-    var brush = BrushSettings.defaultBrush
-    var eraser = BrushSettings.defaultEraser
+    var brush = BrushSettings.defaultBrush {
+        didSet { rememberBrushesSoon() }
+    }
+    var eraser = BrushSettings.defaultEraser {
+        didSet { rememberBrushesSoon() }
+    }
+    /// Pinceau de la bibliothèque choisi pour le pinceau et pour la gomme (mémoire de taille et d'opacité, voir BrushMemory).
+    var brushID: String?
+    var eraserID: String?
+    @ObservationIgnored var brushMemoryTask: Task<Void, Never>?
     /// Fichier de « Mes pinceaux » d'où viennent le pinceau et la gomme (nil : pinceau intégré ou jamais enregistré).
     var brushFile: URL?
     var eraserFile: URL?
