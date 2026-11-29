@@ -62,8 +62,8 @@ public struct Preferences: Codable, Equatable, Sendable {
     public var toneMapping: ToneMapping = .clip
     /// Plafond de l'historique, en pas.
     public var historyLimit = 1000
-    /// Largeur des nouveaux projets (2:1).
-    public var canvasWidth = 4096
+    /// Largeur des nouveaux projets (2:1). 8K par défaut : en 4K étalé sur 360°, un trait fin paraît flou de près.
+    public var canvasWidth = 8192
 
     public static let historyLimits = [100, 250, 500, 1000, 2000]
     public static let canvasWidths = [2048, 4096, 8192]

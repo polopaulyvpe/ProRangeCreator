@@ -1,5 +1,6 @@
 import CoreGraphics
 import PRCore
+import PRImaging
 import SwiftUI
 
 /// Aperçu d'un trait (blanc sur transparent) : la forme ou le dab rond tamponné le long d'une courbe, effilé aux bouts.
