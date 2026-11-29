@@ -402,22 +402,14 @@ public final class TiledLayer {
                            space: BlendSpace, alphaLock: Bool, mask: [Float]?) -> Bool {
         // Couverture d'abord : une tuile que le dab ne touche pas n'est ni créée ni enregistrée.
         var coverage = [Float](repeating: 0, count: xs.count * ys.count)
-        var ceilings = [Float](repeating: 0, count: xs.count * ys.count)
         var any = false
         var i = 0
         let side = TileSize.side
         for y in ys {
             for x in xs {
-                let both = evaluator.coverageAndCeiling(at: geometry.direction(x: x, y: y))
-                var a = both.coverage
-                var top = both.ceiling
-                if let mask {
-                    let limit = mask[(y - coord.y * side) * side + (x - coord.x * side)]
-                    a *= limit
-                    top *= limit
-                }
+                var a = evaluator.coverage(at: geometry.direction(x: x, y: y))
+                if let mask { a *= mask[(y - coord.y * side) * side + (x - coord.x * side)] }
                 coverage[i] = a
-                ceilings[i] = top
                 if a > 0 { any = true }
                 i += 1
             }
@@ -450,14 +442,22 @@ public final class TiledLayer {
     private func strokeTile(_ coord: TileCoord, xs: ClosedRange<Int>, ys: ClosedRange<Int>, evaluator: DabEvaluator,
                             buffer: StrokeBuffer, style: StrokeStyle, space: BlendSpace, alphaLock: Bool, mask: [Float]?) -> Bool {
         var coverage = [Float](repeating: 0, count: xs.count * ys.count)
+        var ceilings = [Float](repeating: 0, count: xs.count * ys.count)
         var any = false
         var i = 0
         let side = TileSize.side
         for y in ys {
             for x in xs {
-                var a = evaluator.coverage(at: geometry.direction(x: x, y: y))
-                if let mask { a *= mask[(y - coord.y * side) * side + (x - coord.x * side)] }
+                let both = evaluator.coverageAndCeiling(at: geometry.direction(x: x, y: y))
+                var a = both.coverage
+                var top = both.ceiling
+                if let mask {
+                    let limit = mask[(y - coord.y * side) * side + (x - coord.x * side)]
+                    a *= limit
+                    top *= limit
+                }
                 coverage[i] = a
+                ceilings[i] = top
                 if a > 0 { any = true }
                 i += 1
             }
