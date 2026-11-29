@@ -144,6 +144,32 @@ public enum DualBlendMode: String, CaseIterable, Codable, Sendable {
     public var index: Int { Self.allCases.firstIndex(of: self)! }
 }
 
+/// Grain texturé appliqué une fois au trait entier (comme ProCraft, MIT, voir NOTICE.md) : fixé à la sphère, il garde
+/// sa netteté là où les tampons se superposent, au lieu d'être moyenné tampon après tampon.
+public struct StrokeGrain: Sendable, Equatable {
+    public let texture: BrushTexture
+    /// Taille angulaire d'un motif, en radians.
+    public let scale: Double
+    public let depth: Float
+    public let mode: DualBlendMode
+    private let tip: DabTip
+
+    public init(texture: BrushTexture, scale: Double, depth: Float, mode: DualBlendMode) {
+        self.texture = texture
+        self.scale = max(1e-6, scale)
+        self.depth = min(1, max(0, depth))
+        self.mode = mode
+        tip = DabTip(grain: texture, grainScale: max(1e-6, scale))
+    }
+
+    /// Niveau de réduction pour une toile dont un texel couvre `pixelAngle` radians.
+    public func lod(pixelAngle: Double) -> Float { tip.grainLOD(pixelAngle: pixelAngle) }
+
+    /// Valeur du grain dans la direction `d` (trois projections planes, comme un grain texturé de tampon).
+    @inline(__always)
+    public func value(at d: Vec3, lod: Float) -> Float { tip.grainValue(at: d, lod: lod) }
+}
+
 /// Façon de poser un trait sur le calque : couleur, peindre ou effacer, rendu des deux pinceaux, combinaison.
 public struct StrokeStyle: Sendable, Equatable {
     /// RGB linéaire non prémultiplié.
@@ -160,10 +186,14 @@ public struct StrokeStyle: Sendable, Equatable {
     public var multiply: Bool
     /// Bords humides (aquarelle), dans [0, 1] : voir `StrokeMask.wetEdged`.
     public var wetEdges: Float
+    /// Grain texturé du pinceau principal, appliqué au trait entier (nil : grain de tampon, ou aucun).
+    public var grain: StrokeGrain?
 
     public init(color: SIMD3<Float>, mode: DabMode = .paint, capsPrimary: Bool = true, capsSecondary: Bool = true,
-                dual: DualBlendMode? = nil, varyingColor: Bool = false, multiply: Bool = false, wetEdges: Float = 0) {
+                dual: DualBlendMode? = nil, varyingColor: Bool = false, multiply: Bool = false, wetEdges: Float = 0,
+                grain: StrokeGrain? = nil) {
         self.wetEdges = wetEdges
+        self.grain = grain
         self.color = color
         self.mode = mode
         self.capsPrimary = capsPrimary
@@ -208,13 +238,27 @@ public enum StrokeMask {
         c = w >= 1 ? color : c + (color - c) * w
     }
 
-    /// Opacité finale du trait en ce texel.
+    /// Opacité finale du trait en ce texel, dans l'ordre de ProCraft : bords humides, grain texturé (`grain` : sa valeur
+    /// en ce texel), puis pinceau secondaire.
     @inline(__always)
-    public static func alpha(_ m: SIMD4<Float>, style: StrokeStyle) -> Float {
-        let p = style.capsPrimary ? min(m.x, m.y) : m.x
-        guard let dual = style.dual else { return wetEdged(p, amount: style.wetEdges) }
+    public static func alpha(_ m: SIMD4<Float>, style: StrokeStyle, grain g: Float? = nil) -> Float {
+        var p = wetEdged(style.capsPrimary ? min(m.x, m.y) : m.x, amount: style.wetEdges)
+        if let grain = style.grain, let g, p > 0 {
+            let laid = p
+            p = grain.mode.grainCombine(p, g, depth: grain.depth)
+            if style.dual == nil { p = riseHeld(p, laid: laid) }
+        }
+        guard let dual = style.dual else { return p }
         let s = style.capsSecondary ? min(m.z, m.w) : m.z
-        return wetEdged(dual.combine(p, s), amount: style.wetEdges)
+        return dual.combine(p, s)
+    }
+
+    /// Un grain qui relève la couverture ne la relève pleinement qu'à partir de 1/63,75 de peinture posée (ProCraft
+    /// `rise_held`) : là où rien n'a été posé, rien n'apparaît.
+    @inline(__always)
+    public static func riseHeld(_ x: Float, laid: Float) -> Float {
+        guard x > laid else { return x }
+        return laid + min(laid / 0.015686275, 1) * (x - laid)
     }
 
     /// Bords humides, d'après ProCraft (`pooled_over`, MIT, voir NOTICE.md) : la peinture « s'accumule » au bord du trait.

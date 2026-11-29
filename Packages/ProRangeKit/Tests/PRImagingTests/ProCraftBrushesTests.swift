@@ -73,6 +73,8 @@ final class ProCraftBrushesTests: XCTestCase {
                 var dab = brush.dab(at: center, pressure: pressure, color: [0, 0, 0], mode: .paint, strokeAngle: angle,
                                     random: DabRandom.none, context: context)
                 dab.secondary = secondary
+                // Comme la toile : le grain texturé est posé sur le trait entier, pas sur chaque tampon.
+                if !secondary, s.texturizesStroke { dab.tip?.grain = nil }
                 dabs.append(dab)
                 previous = center
                 t += step

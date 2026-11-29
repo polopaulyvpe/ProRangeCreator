@@ -61,7 +61,7 @@ struct FlatBrushPainter {
     mutating func begin(seed: UInt64) {
         let style = style
         for i in mask.indices where mask[i] != .zero {
-            let a = StrokeMask.alpha(mask[i], style: style)
+            let a = StrokeMask.alpha(mask[i], style: style, grain: planarGrain(style, i))
             committed[i] = a + committed[i] * (1 - a)
             mask[i] = .zero
         }
@@ -168,6 +168,13 @@ struct FlatBrushPainter {
         for s in samples { stampAll(&stream, brush: brush, isSecondary: isSecondary, at: s) }
     }
 
+    /// Grain texturé du trait au pixel `i` : fixé à l'image, comme il l'est à la sphère sur la toile.
+    private func planarGrain(_ style: StrokeStyle, _ i: Int) -> Float? {
+        guard let grain = style.grain else { return nil }
+        let s = 1 / (grain.scale * pixelsPerRadian)
+        return grain.texture.sample(Double(i % width) * s, Double(i / width) * s, wrap: true, lod: 0)
+    }
+
     /// Les tampons d'un dab (Forme > Nombre), avec leurs tirages.
     private mutating func stampAll(_ stream: inout Stream, brush: BrushSettings, isSecondary: Bool, at sample: StrokeSample) {
         let point = SIMD2<Double>(sample.point.x, sample.point.y)
@@ -187,6 +194,7 @@ struct FlatBrushPainter {
             var dab = brush.dab(at: Self.origin, pressure: pressure, color: .one, mode: .paint, strokeAngle: angle,
                                 random: r, context: context)
             dab.secondary = isSecondary
+            if !isSecondary, brush.texturizesStroke { dab.tip?.grain = nil }
             // Dispersion : décalage du centre dans le plan tangent, ramené en pixels (y de l'image vers le bas).
             let offset = TangentFrame(center: Self.origin).project(dab.center) * pixelsPerRadian
             let at = point + SIMD2(offset.x, -offset.y)
@@ -245,7 +253,7 @@ struct FlatBrushPainter {
         let style = style
         for i in 0..<(width * height) {
             // Traits terminés, plus le trait en cours posé par-dessus.
-            let stroke = StrokeMask.alpha(mask[i], style: style)
+            let stroke = StrokeMask.alpha(mask[i], style: style, grain: planarGrain(style, i))
             let a = UInt8(min(1, stroke + committed[i] * (1 - stroke)) * 255 + 0.5)
             bytes[i * 4] = a
             bytes[i * 4 + 1] = a

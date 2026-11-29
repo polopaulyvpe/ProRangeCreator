@@ -665,6 +665,8 @@ final class CanvasSession {
                     let angle = i < previous.count ? BrushSettings.strokeAngle(from: previous[i], to: image) : 0
                     context.azimuth = azimuths[i]
                     var made = dab(at: image, pressure: sample.pressure, strokeAngle: angle, random: random, context: context)
+                    // Grain texturé : posé une fois sur tout le trait (voir `StrokeGrain`), pas à chaque tampon.
+                    if settings.texturizesStroke { made.tip?.grain = nil }
                     if let planeNormals, i < planeNormals.count { PaintPlane.foreshorten(&made, normal: planeNormals[i]) }
                     if wetSampler != nil { wetMix(&made, image: i, random: random) }
                     strokeRecords.append((made, strokeDistance))

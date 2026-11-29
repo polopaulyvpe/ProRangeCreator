@@ -31,10 +31,14 @@ final class StrokeMaskGPUTests: XCTestCase {
             dabs.append(secondary)
         }
         // Le dernier cas ajoute les bords humides (aquarelle).
-        let cases: [(BlendSpace, DualBlendMode?, Float)] = [(.perceptual, .hardMix, 0), (.linear, .multiply, 0), (.perceptual, nil, 0),
-                                                            (.perceptual, nil, 0.8)]
-        for (space, dual, wet) in cases {
-            let style = StrokeStyle(color: [0.9, 0.4, 0.1], capsPrimary: true, capsSecondary: false, dual: dual, wetEdges: wet)
+        // Puis le grain texturé du trait entier, seul et avec un secondaire.
+        let strokeGrain = StrokeGrain(texture: grain, scale: 0.12, depth: 0.85, mode: .linearBurn)
+        let cases: [(BlendSpace, DualBlendMode?, Float, StrokeGrain?)] = [
+            (.perceptual, .hardMix, 0, nil), (.linear, .multiply, 0, nil), (.perceptual, nil, 0, nil), (.perceptual, nil, 0.8, nil),
+            (.perceptual, nil, 0, strokeGrain), (.linear, .normal, 0.3, strokeGrain)]
+        for (space, dual, wet, stroked) in cases {
+            let style = StrokeStyle(color: [0.9, 0.4, 0.1], capsPrimary: true, capsSecondary: false, dual: dual, wetEdges: wet,
+                                    grain: stroked)
 
             let layer = TiledLayer(name: "cpu", width: width, height: height, format: .rgba16Float)
             layer.fill(background)

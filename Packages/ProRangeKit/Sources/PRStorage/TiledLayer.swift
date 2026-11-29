@@ -477,6 +477,7 @@ public final class TiledLayer {
         let varying = style.varyingColor
         var colors = varying ? buffer.colors.removeValue(forKey: coord) ?? [SIMD4<Float16>](repeating: .zero, count: TileSize.pixelCount) : []
         let dabColor = SIMD3<Float>(dab.color.x, dab.color.y, dab.color.z)
+        let grainLOD = style.grain?.lod(pixelAngle: geometry.pixelAngle) ?? 0
         original.withUnsafeBytes { source in
             pixels.withUnsafeMutableBytes { raw in
                 let base = raw.baseAddress!
@@ -507,7 +508,8 @@ public final class TiledLayer {
                         let stored = StrokeBuffer.narrow(m)
                         strokeMask[index] = stored
                         let before = Self.read(source.baseAddress!, index, format)
-                        let p = StrokeMask.composite(before, alpha: StrokeMask.alpha(StrokeBuffer.widen(stored), style: style),
+                        let g = style.grain.map { $0.value(at: geometry.direction(x: x, y: y), lod: grainLOD) }
+                        let p = StrokeMask.composite(before, alpha: StrokeMask.alpha(StrokeBuffer.widen(stored), style: style, grain: g),
                                                      style: style, space: space, alphaLock: alphaLock, color: texel)
                         Self.write(base, index, p, format)
                     }

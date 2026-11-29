@@ -167,8 +167,14 @@ public struct BrushSettings: Equatable, Sendable {
         StrokeStyle(color: color, mode: mode, capsPrimary: rendering.capsOpacity,
                     capsSecondary: secondary?.rendering.capsOpacity ?? true, dual: secondary == nil ? nil : dualBlendMode,
                     varyingColor: mode == .paint && varyingColor, multiply: mode == .paint && multiplyBlend,
-                    wetEdges: Float(min(1, max(0, wetEdges))))
+                    wetEdges: Float(min(1, max(0, wetEdges))),
+                    grain: texturizesStroke ? StrokeGrain(texture: grain!, scale: max(0.05, grainScaleDegrees) * .pi / 180,
+                                                          depth: Float(grainDepth), mode: grainBlendMode) : nil)
     }
+
+    /// Grain texturé (fixé à la toile) : appliqué au trait entier plutôt qu'à chaque tampon (voir `StrokeGrain`) ;
+    /// les tampons du principal sont alors posés sans grain.
+    public var texturizesStroke: Bool { grain != nil && !grainMoving }
 
     /// Bords humides (Rendu) : le bord du trait ressort plus foncé, comme une aquarelle ; 0 = aucun.
     public var wetEdges: Double = 0

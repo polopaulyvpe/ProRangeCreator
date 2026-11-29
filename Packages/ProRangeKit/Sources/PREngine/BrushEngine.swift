@@ -33,6 +33,8 @@ public final class BrushEngine {
         var color: SIMD4<Float>    // RGB linéaire non prémultiplié, mode (0 peindre, 1 effacer)
         var options: SIMD4<Float>  // plafond du principal, plafond du secondaire, combinaison (−1 aucune), espace (1 linéaire)
         var lock: SIMD4<Float>     // verrou alpha, couleur par texel (texture 3), fusion Multiplier, bords humides
+        var grain: SIMD4<Float>    // grain du trait présent, 1 / taille du motif, profondeur, mode (index de `DualBlendMode`)
+        var grainExtra: SIMD4<Float> // niveau de réduction, inutilisés
     }
 
     public let device: any MTLDevice
@@ -319,7 +321,10 @@ public final class BrushEngine {
         var stroke = GPUStroke(color: SIMD4<Float>(style.color.x, style.color.y, style.color.z, style.mode == .erase ? 1 : 0),
                                options: SIMD4<Float>(style.capsPrimary ? 1 : 0, style.capsSecondary ? 1 : 0,
                                                      Float(style.dual?.index ?? -1), space == .linear ? 1 : 0),
-                               lock: SIMD4<Float>(alphaLock ? 1 : 0, color == nil ? 0 : 1, style.multiply ? 1 : 0, style.wetEdges))
+                               lock: SIMD4<Float>(alphaLock ? 1 : 0, color == nil ? 0 : 1, style.multiply ? 1 : 0, style.wetEdges),
+                               grain: SIMD4<Float>(style.grain == nil ? 0 : 1, Float(1 / (style.grain?.scale ?? 1)),
+                                                   style.grain?.depth ?? 0, Float(style.grain?.mode.index ?? 0)),
+                               grainExtra: SIMD4<Float>(style.grain?.lod(pixelAngle: Double.pi / Double(layer.height)) ?? 0, 0, 0, 0))
         let coords = tiles.map { SIMD2<Int32>(Int32($0.x), Int32($0.y)) }
         encoder.setComputePipelineState(applyPipeline)
         encoder.setTexture(layer, index: 0)
@@ -327,6 +332,8 @@ public final class BrushEngine {
         encoder.setTexture(mask, index: 2)
         // Sans couleur par texel, le masque tient lieu de texture 3 (jamais lue).
         encoder.setTexture(color ?? mask, index: 3)
+        encoder.setTexture(gpuTexture(style.grain?.texture), index: 4)
+        encoder.setSamplerState(repeatSampler, index: 0)
         encoder.setBytes(&stroke, length: MemoryLayout<GPUStroke>.stride, index: 0)
         let bytes = coords.count * MemoryLayout<SIMD2<Int32>>.stride
         if bytes <= 4096 {
@@ -363,6 +370,8 @@ public final class BrushEngine {
         float4 color;
         float4 options;
         float4 lock;
+        float4 grain;
+        float4 grainExtra;
     };
 
     static float toEncoded(float l) {
@@ -545,6 +554,12 @@ public final class BrushEngine {
         }
     }
 
+    /// Voir `StrokeMask.riseHeld`.
+    static float riseHeld(float x, float laid) {
+        if (x <= laid) { return x; }
+        return laid + min(laid / 0.015686275, 1.0) * (x - laid);
+    }
+
     /// Bords humides (voir `StrokeMask.wetEdged`).
     static float wetEdged(float a, float amount) {
         if (amount <= 0.0 || a <= 0.0) { return a; }
@@ -631,6 +646,8 @@ public final class BrushEngine {
                             texture2d<float> original [[texture(1)]],
                             texture2d<float> mask [[texture(2)]],
                             texture2d<float> colors [[texture(3)]],
+                            texture2d<float> strokeGrain [[texture(4)]],
+                            sampler repeatSampler [[sampler(0)]],
                             constant Stroke& stroke [[buffer(0)]],
                             constant int2* tiles [[buffer(1)]],
                             uint3 gid [[thread_position_in_grid]]) {
@@ -639,13 +656,31 @@ public final class BrushEngine {
         if (p.x >= layer.get_width() || p.y >= layer.get_height()) { return; }
         float4 m = mask.read(p);
         float4 before = original.read(p);
-        float alpha = stroke.options.x > 0.5 ? min(m.x, m.y) : m.x;
+        // Même ordre que `StrokeMask.alpha` : bords humides, grain texturé du trait, puis secondaire.
+        float alpha = wetEdged(stroke.options.x > 0.5 ? min(m.x, m.y) : m.x, stroke.lock.w);
         int dual = int(stroke.options.z);
+        if (stroke.grain.x > 0.5 && alpha > 0.0) {
+            float theta = (float(p.y) + 0.5) / float(layer.get_height()) * PI;
+            float phi = ((float(p.x) + 0.5) / float(layer.get_width()) - 0.5) * 2.0 * PI;
+            float st = sin(theta);
+            float3 d = float3(st * sin(phi), cos(theta), -st * cos(phi));
+            float3 wt = abs(d);
+            wt = wt * wt;
+            wt = wt * wt;
+            wt /= (wt.x + wt.y + wt.z);
+            float sc = stroke.grain.y;
+            float lod = stroke.grainExtra.x;
+            float g = wt.x * strokeGrain.sample(repeatSampler, d.yz * sc, level(lod)).r
+                    + wt.y * strokeGrain.sample(repeatSampler, d.xz * sc, level(lod)).r
+                    + wt.z * strokeGrain.sample(repeatSampler, d.xy * sc, level(lod)).r;
+            float laid = alpha;
+            alpha = grainCombine(int(stroke.grain.w), alpha, g, stroke.grain.z);
+            if (dual < 0) { alpha = riseHeld(alpha, laid); }
+        }
         if (dual >= 0) {
             float s = stroke.options.y > 0.5 ? min(m.z, m.w) : m.z;
             alpha = combine(dual, alpha, s);
         }
-        alpha = wetEdged(alpha, stroke.lock.w);
         float4 dst = before;
         if (alpha > 0.0) {
             float3 rgb = stroke.lock.y > 0.5 ? colors.read(p).rgb : stroke.color.rgb;
