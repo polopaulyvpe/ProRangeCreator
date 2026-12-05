@@ -517,7 +517,7 @@ struct ActionsPanel: View {
                     ForEach(Preferences.Theme.allCases, id: \.self) { theme in Button(theme.label) { session.preferences.theme = theme } }
                 } label: { PanelRowLabel("Thème : \(session.preferences.theme.label)") }
                 PanelToggle("Mode gaucher", isOn: $session.preferences.leftHanded)
-                PanelToggle("QuickShape (tracer puis maintenir)", isOn: $session.quickShapeEnabled)
+                PanelToggle("Forme parfaite (tracer puis maintenir)", isOn: $session.quickShapeEnabled)
                 PanelToggle("Pression → taille", isOn: $session.settings.pressureAffectsSize)
                 PanelToggle("Pression → opacité", isOn: $session.settings.pressureAffectsOpacity)
             }

@@ -22,26 +22,43 @@ extension CanvasSession {
         }
     }
 
-    // MARK: - QuickShape
+    // MARK: - Forme parfaite
 
-    /// Commence à surveiller le trait : s'il s'arrête 0,6 s sans bouger, on tente de le remplacer par une ligne ou un cercle.
-    func beginQuickShapeWatch(at d: Vec3, pressure: Double) {
+    /// Point d'écran (en points) d'une position NDC.
+    private func screenPoint(_ ndc: SIMD2<Double>) -> SIMD2<Double> {
+        SIMD2((ndc.x + 1) / 2 * Double(viewSize.width), (1 - ndc.y) / 2 * Double(viewSize.height))
+    }
+
+    private func ndcPoint(_ p: SIMD2<Double>) -> SIMD2<Double> {
+        SIMD2(p.x / max(1, Double(viewSize.width)) * 2 - 1, 1 - p.y / max(1, Double(viewSize.height)) * 2)
+    }
+
+    /// Commence à surveiller le trait : si le stylet reste posé une demi-seconde sans bouger, le trait devient une forme
+    /// parfaite (ligne, cercle, ellipse, polygone, ligne brisée).
+    func beginQuickShapeWatch(at ndc: SIMD2<Double>, pressure: Double) {
         quickShapeApplied = false
-        quickShapePoints = [d]
+        quickShape = nil
+        quickShapeConstrained = false
+        let p = screenPoint(ndc)
+        quickShapePoints = [p]
+        quickShapeHold = (p, CACurrentMediaTime())
         quickShapePressure = pressure
-        quickShapeLastMove = CACurrentMediaTime()
         stopQuickShapeWatch()
-        // La perspective et le plan guident déjà le trait : pas de forme rapide par-dessus.
+        // La perspective et le plan guident déjà le trait : pas de forme parfaite par-dessus.
         guard quickShapeEnabled, !perspective.isEnabled, activePlane == nil, tool == .brush || tool == .eraser else { return }
-        quickShapeTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+        quickShapeTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.quickShapeTick() }
         }
     }
 
-    func noteQuickShapePoint(_ d: Vec3) {
-        guard let last = quickShapePoints.last, Sphere.angle(last, d) > 0.002 else { return }
-        quickShapePoints.append(d)
-        quickShapeLastMove = CACurrentMediaTime()
+    /// Un point du trait. Le stylet « ne bouge pas » tant qu'il reste à moins de 8 points d'écran de là où il s'est posé :
+    /// le léger tremblement d'une main immobile ne relance pas l'attente.
+    func noteQuickShapePoint(_ ndc: SIMD2<Double>) {
+        let p = screenPoint(ndc)
+        if let last = quickShapePoints.last, simd_distance(last, p) < 1 { return }
+        quickShapePoints.append(p)
+        if let hold = quickShapeHold, simd_distance(hold.point, p) <= 8 { return }
+        quickShapeHold = (p, CACurrentMediaTime())
     }
 
     func stopQuickShapeWatch() {
@@ -50,23 +67,60 @@ extension CanvasSession {
     }
 
     private func quickShapeTick() {
-        guard let canvas, canvas.isStroking, !quickShapeApplied,
-              CACurrentMediaTime() - quickShapeLastMove > 0.6, quickShapePoints.count >= 4 else { return }
+        guard let canvas, canvas.isStroking, !quickShapeApplied, let hold = quickShapeHold,
+              CACurrentMediaTime() - hold.time > 0.5, quickShapePoints.count >= 4 else { return }
         stopQuickShapeWatch()
-        guard let shape = QuickShape.fit(quickShapePoints) else { return }
-        // Le trait à main levée disparaît et la forme propre est peinte à sa place, dans le même trait.
-        canvas.cancelStroke()
-        canvas.beginStroke(style: settings.strokeStyle(color: linearColor, mode: tool == .brush ? .paint : .erase))
-        let spacing = max(settings.radius(pressure: quickShapePressure) * settings.spacing, 1e-4)
-        var dabs = symmetricDabs(shape.points(spacing: spacing), pressure: quickShapePressure)
-        if let secondary = settings.resolvedSecondary {
-            previousSecondaryCenter = nil
-            let step = max(secondary.radius(pressure: quickShapePressure) * secondary.spacing, 1e-4)
-            dabs += secondaryDabs(shape.points(spacing: step), pressure: quickShapePressure)
-        }
-        canvas.add(dabs)
+        guard let shape = ScreenShape.fit(quickShapePoints) else { return }
+        quickShape = shape
+        quickShapeGrab = quickShapePoints.last ?? hold.point
+        quickShapePen = quickShapeGrab
         quickShapeApplied = true
-        if case .line = shape { fileMessage = "QuickShape : ligne" } else { fileMessage = "QuickShape : cercle" }
+        paintQuickShape(shape)
+        showToast("Forme : \(shape.label) — glisse pour l'ajuster, un doigt posé pour la rendre parfaite")
+    }
+
+    /// Le stylet, toujours posé, règle la forme : la ligne suit son extrémité, les autres formes grandissent et tournent.
+    func adjustQuickShape(ndc: SIMD2<Double>) {
+        let p = screenPoint(ndc)
+        guard simd_distance(p, quickShapePen) >= 1 else { return }
+        quickShapePen = p
+        repaintQuickShape()
+    }
+
+    /// Un doigt posé (ou levé) pendant le réglage : forme contrainte (cercle parfait, ligne calée tous les 15°).
+    func setQuickShapeConstrained(_ on: Bool) {
+        guard quickShapeApplied, quickShapeConstrained != on else { return }
+        quickShapeConstrained = on
+        repaintQuickShape()
+    }
+
+    private func repaintQuickShape() {
+        guard let shape = quickShape else { return }
+        paintQuickShape(shape.adjusted(from: quickShapeGrab, to: quickShapePen, constrained: quickShapeConstrained))
+    }
+
+    /// Le trait est repeint avec la forme : son contour à l'écran, ramené sur la sphère, puis des dabs à l'espacement du
+    /// pinceau (et de son secondaire), avec la symétrie.
+    private func paintQuickShape(_ shape: ScreenShape) {
+        guard let canvas, canvas.isStroking else { return }
+        let aspect = Double(viewSize.width / max(1, viewSize.height))
+        let directions = shape.outline(step: 2).compactMap { view.direction(atNDC: ndcPoint($0), aspect: aspect) }
+        guard let first = directions.first else { return }
+        func centers(spacing: Double) -> [Vec3] {
+            var sampler = SphericalStrokeSampler()
+            var out = sampler.begin(at: first)
+            for d in directions.dropFirst() { out += sampler.add(d, spacing: spacing) }
+            return out
+        }
+        restartStrokeTracking()
+        let pressure = quickShapePressure
+        var dabs = symmetricDabs(centers(spacing: max(settings.radius(pressure: pressure) * settings.spacing, 1e-4)),
+                                 pressure: pressure)
+        if let secondary = settings.resolvedSecondary {
+            dabs += secondaryDabs(centers(spacing: max(secondary.radius(pressure: pressure) * secondary.spacing, 1e-4)),
+                                  pressure: pressure)
+        }
+        canvas.replaceStroke(with: dabs)
     }
 
     // MARK: - Texte

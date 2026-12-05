@@ -292,7 +292,14 @@ final class CanvasSession {
     /// Mélange humide : une réserve par copie de symétrie, et la toile d'avant le trait d'où elles prennent la couleur.
     @ObservationIgnored private var wetMixers: [WetMixer] = []
     @ObservationIgnored private var wetSampler: LayerSampler?
-    @ObservationIgnored var quickShapePoints: [Vec3] = []
+    /// Forme parfaite : trait en points d'écran, point et instant où le stylet s'est posé sans bouger, forme reconnue,
+    /// point du stylet quand elle est apparue, dernier point du stylet, doigt posé (forme contrainte).
+    @ObservationIgnored var quickShapePoints: [SIMD2<Double>] = []
+    @ObservationIgnored var quickShapeHold: (point: SIMD2<Double>, time: CFTimeInterval)?
+    @ObservationIgnored var quickShape: ScreenShape?
+    @ObservationIgnored var quickShapeGrab = SIMD2<Double>.zero
+    @ObservationIgnored var quickShapePen = SIMD2<Double>.zero
+    @ObservationIgnored var quickShapeConstrained = false
     @ObservationIgnored var quickShapePressure = 1.0
     @ObservationIgnored var quickShapeLastMove: CFTimeInterval = 0
     @ObservationIgnored var quickShapeTimer: Timer?
@@ -305,7 +312,7 @@ final class CanvasSession {
     @ObservationIgnored private var brushPath = SplineStrokeSampler()
     @ObservationIgnored private var secondaryPath = SplineStrokeSampler()
     /// Dabs du trait à masque avec leur distance au départ : l'effilement de fin les reprend au lever.
-    @ObservationIgnored private var strokeRecords: [(dab: SphericalDab, distance: Double)] = []
+    @ObservationIgnored var strokeRecords: [(dab: SphericalDab, distance: Double)] = []
     @ObservationIgnored var previousSecondaryCenter: Vec3?
     @ObservationIgnored private var morphAnimation: (from: Double, to: Double, start: CFTimeInterval)?
     @ObservationIgnored private var rollAnimation: (from: Double, to: Double, start: CFTimeInterval)?
@@ -547,7 +554,7 @@ final class CanvasSession {
             applyClone(centers, pressure: pressure)
         default:
             canvas.add(symmetricDabs(firstDabs) + secondaryDabs(settings.resolvedSecondary == nil ? [] : firstSecondary))
-            beginQuickShapeWatch(at: d, pressure: pressure)
+            beginQuickShapeWatch(at: ndc, pressure: pressure)
         }
     }
 
@@ -573,6 +580,11 @@ final class CanvasSession {
         }
         if tool == .select {
             selectionMoved(ndc: ndc)
+            return
+        }
+        // Forme parfaite apparue : le stylet, toujours posé, la règle au lieu de peindre.
+        if quickShapeApplied, canvas?.isStroking == true {
+            adjustQuickShape(ndc: ndc)
             return
         }
         guard let raw = view.direction(atNDC: ndc, aspect: aspect) else { return }
@@ -607,7 +619,7 @@ final class CanvasSession {
             }
         default:
             canvas.add(advancePaths(StrokeSample(point: d, pressure: pressure, tilt: tilt, azimuth: strokeAzimuth), finishing: false))
-            noteQuickShapePoint(d)
+            noteQuickShapePoint(ndc)
         }
     }
 
@@ -840,6 +852,14 @@ final class CanvasSession {
         refreshHistory()
     }
 
+    /// Le trait est repeint depuis le début (forme parfaite) : longueur, dernier dab et effilement repartent de zéro.
+    func restartStrokeTracking() {
+        previousDabCenter = nil
+        previousSecondaryCenter = nil
+        strokeDistance = 0
+        strokeRecords = []
+    }
+
     /// Plan appliqué aux tampons de l'outil courant (le pinceau et la gomme seulement).
     var activePlane: PaintPlane? { tool == .brush || tool == .eraser ? paintPlane : nil }
 
@@ -1042,8 +1062,17 @@ final class CanvasMTKView: MTKView {
     /// Un trait est en cours (la pipette au doigt ne doit pas l'interrompre : main posée sur l'écran).
     var isDrawing: Bool { drawingTouch != nil }
 
+    /// Doigt posé pendant qu'une forme parfaite est affichée : il la contraint (cercle parfait, angles de 15°).
+    private var constrainTouch: UITouch?
+
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let session = coordinator?.session else { return }
+        if drawingTouch != nil, session.quickShapeApplied,
+           let finger = touches.first(where: { $0.type != .pencil && $0 !== drawingTouch }) {
+            constrainTouch = finger
+            session.setQuickShapeConstrained(true)
+            return
+        }
         // Doigts : réservés à la navigation (reconnaisseurs de gestes), sauf en mode « dessiner au doigt ».
         if fingerDraws, (event?.allTouches?.filter { $0.type != .pencil }.count ?? 0) > 1 {
             session.strokeCancelled()
@@ -1058,7 +1087,7 @@ final class CanvasMTKView: MTKView {
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let session = coordinator?.session, let touch = drawingTouch, touches.contains(touch) else { return }
-        if touch.type != .pencil, (event?.allTouches?.filter { $0.type != .pencil }.count ?? 0) > 1 {
+        if touch.type != .pencil, !session.quickShapeApplied, (event?.allTouches?.filter { $0.type != .pencil }.count ?? 0) > 1 {
             session.strokeCancelled()
             drawingTouch = nil
             return
@@ -1082,12 +1111,21 @@ final class CanvasMTKView: MTKView {
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if let finger = constrainTouch, touches.contains(finger) {
+            constrainTouch = nil
+            coordinator?.session.setQuickShapeConstrained(false)
+        }
         guard let touch = drawingTouch, touches.contains(touch) else { return }
+        constrainTouch = nil
         drawingTouch = nil
         coordinator?.session.strokeEnded()
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if let finger = constrainTouch, touches.contains(finger) {
+            constrainTouch = nil
+            coordinator?.session.setQuickShapeConstrained(false)
+        }
         guard let touch = drawingTouch, touches.contains(touch) else { return }
         drawingTouch = nil
         coordinator?.session.strokeCancelled()
@@ -1247,6 +1285,11 @@ final class CanvasCoordinator: NSObject, UIGestureRecognizerDelegate {
               gesture.state == .began || gesture.state == .changed else { return }
         session.strokeCancelled()
         session.pickColor(ndc: view.ndc(gesture.location(in: view)), aspect: Double(view.bounds.width / max(view.bounds.height, 1)))
+    }
+
+    /// Pendant qu'une forme parfaite est réglée, un doigt la contraint : il ne déplace pas la vue.
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        !(session.quickShapeApplied && session.canvas?.isStroking == true)
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,

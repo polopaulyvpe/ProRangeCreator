@@ -183,7 +183,7 @@ struct ToolOptions: View {
             Menu("Pression") {
                 Toggle("Pression → taille", isOn: $session.settings.pressureAffectsSize)
                 Toggle("Pression → opacité", isOn: $session.settings.pressureAffectsOpacity)
-                Toggle("QuickShape (tracer puis maintenir)", isOn: $session.quickShapeEnabled)
+                Toggle("Forme parfaite (tracer puis maintenir)", isOn: $session.quickShapeEnabled)
             }
             .fixedSize()
             Button("Pinceaux…", systemImage: "paintbrush.pointed") { session.showBrushLibrary = true }
