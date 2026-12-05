@@ -67,9 +67,19 @@ final class ScreenShapeTests: XCTestCase {
     }
 
     func testScribbleAndCurveStayFreehand() {
-        let scribble = (0...60).map { k in SIMD2(300 + 100 * sin(Double(k) * 0.9), 300 + 80 * cos(Double(k) * 1.7)) }
+        let scribble: [SIMD2<Double>] = (0...60).map { k -> SIMD2<Double> in
+            let t = Double(k)
+            let x: Double = 300 + 100 * sin(t * 0.9)
+            let y: Double = 300 + 80 * cos(t * 1.7)
+            return SIMD2(x, y)
+        }
         XCTAssertNil(ScreenShape.fit(scribble))
-        let arc = (0...60).map { k in SIMD2(300 + 150 * cos(Double(k) / 60 * .pi), 300 - 150 * sin(Double(k) / 60 * .pi)) }
+        let arc: [SIMD2<Double>] = (0...60).map { k -> SIMD2<Double> in
+            let angle: Double = Double(k) / 60 * Double.pi
+            let x: Double = 300 + 150 * cos(angle)
+            let y: Double = 300 - 150 * sin(angle)
+            return SIMD2(x, y)
+        }
         XCTAssertNil(ScreenShape.fit(arc), "une courbe ouverte n'est pas une ligne brisée")
     }
 
