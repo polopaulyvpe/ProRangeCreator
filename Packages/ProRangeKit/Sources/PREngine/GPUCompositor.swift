@@ -22,15 +22,85 @@ final class GPUCompositor {
         var tileSide: Int32
     }
 
+    private let basePipeline: any MTLComputePipelineState
+    private let layerTilesPipeline: any MTLComputePipelineState
+
     init?(device: any MTLDevice, queue: any MTLCommandQueue) {
         guard let library = try? device.makeLibrary(source: PanoramaShaders.source + Self.kernels, options: nil),
               let blend = library.makeFunction(name: "compositeTiles"), let fill = library.makeFunction(name: "fillTiles"),
+              let base = library.makeFunction(name: "composeBase"), let layerTiles = library.makeFunction(name: "composeLayerTiles"),
               let blendPipeline = try? device.makeComputePipelineState(function: blend),
-              let fillPipeline = try? device.makeComputePipelineState(function: fill) else { return nil }
+              let fillPipeline = try? device.makeComputePipelineState(function: fill),
+              let basePipeline = try? device.makeComputePipelineState(function: base),
+              let layerTilesPipeline = try? device.makeComputePipelineState(function: layerTiles) else { return nil }
         self.device = device
         self.queue = queue
         self.blendPipeline = blendPipeline
         self.fillPipeline = fillPipeline
+        self.basePipeline = basePipeline
+        self.layerTilesPipeline = layerTilesPipeline
+    }
+
+    /// Image finale quand des calques en mode non Normal sont au-dessus du calque actif (le shader d'affichage ne sait
+    /// composer au-dessus que du Normal) : `target` = `upper` ⊕ (`active` ⊕mode `below`), sur les tuiles données.
+    /// Encodé dans `commands`, après la peinture du calque actif de la même image : aucune attente.
+    /// Les tuiles des calques du dessus sont recopiées dans un tampon (lecture seule pendant le trait).
+    func composeFinal(below: any MTLTexture, active: any MTLTexture, activeMode: PRCore.BlendMode, activeOpacity: Float,
+                      upper: [StackItem], space: BlendSpace, tiles: [TileCoord], into target: any MTLTexture,
+                      commands: any MTLCommandBuffer) {
+        guard !tiles.isEmpty else { return }
+        let side = TileSize.side
+        let perceptual: Int32 = space == .perceptual ? 1 : 0
+        if let encoder = commands.makeComputeCommandEncoder() {
+            var params = BlendParams(mode: Self.modeIndex(activeMode), opacity: activeOpacity, perceptual: perceptual,
+                                     tileSide: Int32(side))
+            encoder.setComputePipelineState(basePipeline)
+            encoder.setTexture(target, index: 0)
+            encoder.setTexture(below, index: 1)
+            encoder.setTexture(active, index: 2)
+            encoder.setBytes(&params, length: MemoryLayout<BlendParams>.stride, index: 0)
+            dispatch(encoder, tiles: tiles, side: side)
+            encoder.endEncoding()
+        }
+        let wanted = Set(tiles)
+        let tileBytes = TileSize.pixelCount * 8
+        for item in upper where item.isVisible && item.opacity > 0 {
+            guard let layer = item.layer else { continue }
+            let painted = tiles.filter { layer.isStored($0) && wanted.contains($0) }
+            guard !painted.isEmpty,
+                  let data = device.makeBuffer(length: painted.count * tileBytes, options: .storageModeShared) else { continue }
+            let base = data.contents()
+            let direct = layer.format == .rgba16Float
+            // Décodage en parallèle (lecture seule du calque), chaque tuile à sa place dans le tampon.
+            DispatchQueue.concurrentPerform(iterations: painted.count) { i in
+                let destination = base.advanced(by: i * tileBytes)
+                if direct {
+                    layer.tileBytes(painted[i]).withUnsafeBytes { destination.copyMemory(from: $0.baseAddress!, byteCount: tileBytes) }
+                } else {
+                    var halves = [Float16](repeating: 0, count: TileSize.pixelCount * 4)
+                    for (k, p) in layer.tileFloatPixels(painted[i]).enumerated() {
+                        halves[k * 4] = Float16(p.x)
+                        halves[k * 4 + 1] = Float16(p.y)
+                        halves[k * 4 + 2] = Float16(p.z)
+                        halves[k * 4 + 3] = Float16(p.w)
+                    }
+                    halves.withUnsafeBytes { destination.copyMemory(from: $0.baseAddress!, byteCount: tileBytes) }
+                }
+            }
+            guard let encoder = commands.makeComputeCommandEncoder() else { return }
+            var params = BlendParams(mode: Self.modeIndex(item.blendMode), opacity: item.opacity, perceptual: perceptual,
+                                     tileSide: Int32(side))
+            encoder.setComputePipelineState(layerTilesPipeline)
+            encoder.setTexture(target, index: 0)
+            encoder.setBytes(&params, length: MemoryLayout<BlendParams>.stride, index: 0)
+            encoder.setBuffer(data, offset: 0, index: 2)
+            dispatch(encoder, tiles: painted, side: side)
+            encoder.endEncoding()
+        }
+    }
+
+    private static func modeIndex(_ mode: PRCore.BlendMode) -> Int32 {
+        Int32(PRCore.BlendMode.allCases.firstIndex(of: mode) ?? 0)
     }
 
     /// Vrai si ces éléments se composent sur le GPU : calques simples (ni groupe, ni masque, ni écrêtage).
@@ -153,6 +223,35 @@ final class GPUCompositor {
         uint2 pos = uint2(origins[gid.z]) + gid.xy;
         if (pos.x >= target.get_width() || pos.y >= target.get_height()) { return; }
         float4 s = layer.read(pos);
+        if (s.w <= 0.0) { return; }
+        float4 b = target.read(pos);
+        target.write(compositeLayer(b, s, p.mode, p.opacity, p.perceptual != 0), pos);
+    }
+
+    // Image finale, base : dessous puis calque actif avec son mode et son opacité (comme le shader d'affichage).
+    kernel void composeBase(texture2d<float, access::write> target [[texture(0)]],
+                            texture2d<float, access::read> below [[texture(1)]],
+                            texture2d<float, access::read> active [[texture(2)]],
+                            constant BlendParams& p [[buffer(0)]],
+                            constant int2* origins [[buffer(1)]],
+                            uint3 gid [[thread_position_in_grid]]) {
+        uint2 pos = uint2(origins[gid.z]) + gid.xy;
+        if (pos.x >= target.get_width() || pos.y >= target.get_height()) { return; }
+        float4 c = below.read(pos);
+        if (p.opacity > 0.0) { c = compositeLayer(c, active.read(pos), p.mode, p.opacity, p.perceptual != 0); }
+        target.write(c, pos);
+    }
+
+    // Image finale, un calque du dessus : ses tuiles sont rangées dans le tampon dans l'ordre de la liste des origines.
+    kernel void composeLayerTiles(texture2d<float, access::read_write> target [[texture(0)]],
+                                  constant BlendParams& p [[buffer(0)]],
+                                  constant int2* origins [[buffer(1)]],
+                                  device const half4* tiles [[buffer(2)]],
+                                  uint3 gid [[thread_position_in_grid]]) {
+        uint2 pos = uint2(origins[gid.z]) + gid.xy;
+        if (pos.x >= target.get_width() || pos.y >= target.get_height()) { return; }
+        uint side = uint(p.tileSide);
+        float4 s = float4(tiles[gid.z * side * side + gid.y * side + gid.x]);
         if (s.w <= 0.0) { return; }
         float4 b = target.read(pos);
         target.write(compositeLayer(b, s, p.mode, p.opacity, p.perceptual != 0), pos);

@@ -293,7 +293,7 @@ struct SphereRotationPanel: View {
         guard session.rotationLayerOnly else {
             return "Déplace le soleil ou recale l'horizon. Tous les calques tournent ensemble ; l'aperçu est immédiat."
         }
-        if session.canvas?.usesFastPath == true {
+        if session.canvas?.showsActiveSeparately == true {
             return "Seul ce calque tourne autour de toi, avec son masque. L'aperçu est immédiat."
         }
         return "Seul ce calque tourne, avec son masque. Il a un masque ou fait partie d'un groupe : le résultat apparaît en appliquant."

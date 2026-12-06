@@ -14,7 +14,12 @@ public final class DisplayTexture {
     public let texture: any MTLTexture
     /// Pixels de calque par pixel d'affichage, sur chaque axe.
     public let factor: Int
+    /// Toutes les mipmaps sont à refaire (premier envoi, changement global).
     private var mipmapsDirty = true
+    /// Tuiles modifiées depuis la dernière mise à jour des mipmaps (mise à jour partielle).
+    private var dirtyTiles = Set<TileCoord>()
+    /// Une vue par niveau de mipmap (créées à la première mise à jour partielle).
+    private var levelViews: [any MTLTexture] = []
     /// Dernière tuile de valeur unique préparée par `fill`.
     private var fillValue: SIMD4<Float>?
     private var fillData: [Float16] = []
@@ -40,8 +45,14 @@ public final class DisplayTexture {
     /// Octets occupés sur le GPU (mipmaps comprises).
     public var allocatedBytes: Int { texture.allocatedSize }
 
-    /// À appeler quand le contenu du niveau 0 a changé sur le GPU (pinceau).
+    /// À appeler quand tout le niveau 0 a pu changer sur le GPU (filtre).
     public func markChanged() { mipmapsDirty = true }
+
+    /// À appeler quand ces tuiles du niveau 0 ont changé (pinceau, composition) : seules leurs mipmaps seront refaites.
+    public func markChanged(_ tiles: some Sequence<TileCoord>) {
+        guard !mipmapsDirty else { return }
+        dirtyTiles.formUnion(tiles)
+    }
 
     /// Tout le calque : tuiles vides remplies d'un coup, tuiles peintes décodées en parallèle (lecture seule), par paquets.
     public func uploadAll(_ layer: TiledLayer) {
@@ -88,7 +99,7 @@ public final class DisplayTexture {
                     texture.replace(region: region, mipmapLevel: 0, withBytes: raw.baseAddress!, bytesPerRow: side * 8)
                 }
             }
-            mipmapsDirty = true
+            markChanged(slice)
             start += chunk
         }
     }
@@ -101,7 +112,7 @@ public final class DisplayTexture {
         data.withUnsafeBytes { raw in
             texture.replace(region: region, mipmapLevel: 0, withBytes: raw.baseAddress!, bytesPerRow: tileSide * 8)
         }
-        mipmapsDirty = true
+        markChanged([coord])
     }
 
     /// Remplit une tuile d'une valeur unique.
@@ -124,7 +135,7 @@ public final class DisplayTexture {
         fillData.withUnsafeBytes { raw in
             texture.replace(region: region, mipmapLevel: 0, withBytes: raw.baseAddress!, bytesPerRow: tileSide * 8)
         }
-        mipmapsDirty = true
+        markChanged([coord])
     }
 
     /// Relit une tuile du niveau 0 (pleine résolution seulement), en octets RGBA16F.
@@ -141,8 +152,23 @@ public final class DisplayTexture {
     }
 
     /// Régénère les mipmaps si le contenu a changé. À appeler avant de dessiner, dans le même tampon de commandes.
-    public func finishUpdates(_ commands: any MTLCommandBuffer) {
-        guard mipmapsDirty, texture.mipmapLevelCount > 1, let blit = commands.makeBlitCommandEncoder() else { return }
+    /// Avec `mipmapper`, seules les mipmaps des tuiles modifiées sont refaites (texture inscriptible, peu de tuiles).
+    public func finishUpdates(_ commands: any MTLCommandBuffer, mipmapper: MipmapUpdater? = nil) {
+        guard texture.mipmapLevelCount > 1, mipmapsDirty || !dirtyTiles.isEmpty else { return }
+        defer { dirtyTiles.removeAll(keepingCapacity: true) }
+        if !mipmapsDirty, let mipmapper, texture.usage.contains(.shaderWrite), dirtyTiles.count <= 192 {
+            if levelViews.isEmpty {
+                levelViews = (0..<texture.mipmapLevelCount).compactMap { level in
+                    texture.makeTextureView(pixelFormat: texture.pixelFormat, textureType: .type2D,
+                                            levels: level..<(level + 1), slices: 0..<1)
+                }
+            }
+            if levelViews.count == texture.mipmapLevelCount {
+                mipmapper.encode(levels: levelViews, tileSide: tileSide, tiles: dirtyTiles, commands: commands)
+                return
+            }
+        }
+        guard let blit = commands.makeBlitCommandEncoder() else { return }
         blit.generateMipmaps(for: texture)
         blit.endEncoding()
         mipmapsDirty = false

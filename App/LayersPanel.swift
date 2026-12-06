@@ -200,8 +200,12 @@ extension CanvasSession {
     }
 
     private func previewPropertyChanged() {
-        if canvas?.usesFastPath == true {
+        if canvas?.showsActiveSeparately == true {
             // Opacité et mode du calque actif sont des uniformes du shader : rien à recomposer.
+            layersVersion += 1
+        } else if let canvas, canvas.usesFastPath, canvas.composesAbove {
+            // Modes non Normal au-dessus : l'image finale est recomposée sur le GPU, sans rafraîchir les caches.
+            canvas.activePropertiesChanged()
             layersVersion += 1
         } else {
             structureChanged()

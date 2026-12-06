@@ -106,7 +106,7 @@ final class StackCanvasTests: XCTestCase {
         stack.items.last.map { top in stack.update(top.id) { $0.blendMode = .multiply } }
         canvas.setNeedsRefresh()
         try frame(canvas, queue)
-        XCTAssertFalse(canvas.usesFastPath, "un Produit au-dessus impose le chemin CPU")
+        XCTAssertTrue(canvas.usesFastPath && canvas.composesAbove, "un Produit au-dessus : image finale composée sur le GPU")
         XCTAssertLessThan(mismatches(try render(canvas, renderer: renderer), reference(stack, space: .perceptual)).count, width * height * 3 / 200)
 
         stack.items.last.map { top in stack.update(top.id) { $0.blendMode = .normal } }
@@ -194,5 +194,80 @@ final class StackCanvasTests: XCTestCase {
                 XCTAssertEqual(gpuPixels[i].x, cpuPixels[i].x, accuracy: 1e-2)
             }
         }
+    }
+
+    /// Mode non Normal au-dessus du calque actif : image finale composée sur le GPU (GPU contre compositeur CPU),
+    /// avant et après un trait du pinceau GPU, pour chaque mode.
+    func testComposedFinalMatchesCPUForEveryModeAbove() throws {
+        let device = try device()
+        let renderer = try PanoramaRenderer(device: device)
+        let queue = try XCTUnwrap(device.makeCommandQueue())
+        let (stack, activeID) = makeStack()
+        let canvas = StackCanvas(stack: stack, device: device)
+        canvas.activeID = activeID
+        let topID = try XCTUnwrap(stack.items.last?.id)
+        stack.update(activeID) { $0.blendMode = .screen; $0.opacity = 0.8 }
+        for mode in BlendMode.allCases where mode != .normal {
+            stack.update(topID) { $0.blendMode = mode; $0.opacity = 0.9 }
+            canvas.setNeedsRefresh()
+            try frame(canvas, queue)
+            XCTAssertTrue(canvas.usesFastPath && canvas.composesAbove, "\(mode) au-dessus : chemin GPU composé attendu")
+            var (count, worst) = mismatches(try render(canvas, renderer: renderer), reference(stack, space: .perceptual))
+            XCTAssertLessThan(count, width * height * 3 / 200, "\(mode) : \(count) écarts > 0,01 (pire \(worst))")
+
+            canvas.beginStroke()
+            canvas.add([SphericalDab(center: Equirect.direction(latitude: 0.1, longitude: -0.4), radius: 0.3, hardness: 0.6,
+                                     color: [0.9, 0.6, 0.2, 1])])
+            try frame(canvas, queue)
+            XCTAssertNotNil(canvas.endStroke())
+            try frame(canvas, queue)
+            (count, worst) = mismatches(try render(canvas, renderer: renderer), reference(stack, space: .perceptual))
+            XCTAssertLessThan(count, width * height * 3 / 200, "\(mode) après un trait : \(count) écarts > 0,01 (pire \(worst))")
+        }
+        // Aperçu de l'opacité du calque actif sans rafraîchir les caches.
+        stack.update(activeID) { $0.opacity = 0.3 }
+        canvas.activePropertiesChanged()
+        try frame(canvas, queue)
+        XCTAssertLessThan(mismatches(try render(canvas, renderer: renderer), reference(stack, space: .perceptual)).count,
+                          width * height * 3 / 200, "opacité changée")
+    }
+
+    /// Doigt (outil qui lit les pixels) : il modifie le calque CPU sans quitter le chemin GPU, et la texture du calque
+    /// actif suit ; annuler rend exactement l'état d'avant.
+    func testSmudgeStaysOnFastPath() throws {
+        let device = try device()
+        let queue = try XCTUnwrap(device.makeCommandQueue())
+        let (stack, activeID) = makeStack()
+        let canvas = StackCanvas(stack: stack, device: device)
+        canvas.activeID = activeID
+        try frame(canvas, queue)
+        XCTAssertTrue(canvas.usesFastPath)
+        let layer = try XCTUnwrap(stack.item(activeID)?.layer)
+        let before = Dictionary(uniqueKeysWithValues: layer.storedTiles.map { ($0, layer.tileBytes($0)) })
+        let from = Equirect.direction(latitude: -0.1, longitude: 0.2)
+        let to = Equirect.direction(latitude: -0.1, longitude: 0.6)
+        let dab = SphericalDab(center: to, radius: 0.3, hardness: 0.5, color: [0, 0, 0, 1])
+
+        canvas.forceCPU = true
+        canvas.beginStroke()
+        canvas.edit { $0.smudge(dab, from: from, strength: 0.9, blur: 0.3) }
+        try frame(canvas, queue)
+        XCTAssertTrue(canvas.usesFastPath, "le doigt ne fait plus passer la toile sur le chemin CPU")
+        for coord in layer.storedTiles { XCTAssertEqual(canvas.active?.readTile(coord), layer.tileBytes(coord), "\(coord)") }
+        canvas.cancelStroke()
+        try frame(canvas, queue)
+        for (coord, bytes) in before {
+            XCTAssertEqual(layer.tileBytes(coord), bytes, "\(coord) restaurée")
+            XCTAssertEqual(canvas.active?.readTile(coord), bytes, "\(coord) affichée")
+        }
+
+        canvas.beginStroke()
+        canvas.edit { $0.smudge(dab, from: from, strength: 0.9) }
+        let result = try XCTUnwrap(canvas.endStroke())
+        XCTAssertEqual(result.layerID, layer.id)
+        XCTAssertFalse(result.deltas.isEmpty)
+        try frame(canvas, queue)
+        for coord in layer.storedTiles { XCTAssertEqual(canvas.active?.readTile(coord), layer.tileBytes(coord), "\(coord)") }
+        canvas.forceCPU = false
     }
 }

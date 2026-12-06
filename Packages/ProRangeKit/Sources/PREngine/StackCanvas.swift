@@ -11,8 +11,15 @@ import PRStorage
 /// Le shader d'affichage fait `dessus ⊕ (actif ⊕mode dessous)`. C'est exact si le calque actif est à la racine, sans masque
 /// ni écrêtage, et si tout ce qui est visible au-dessus est en mode Normal (le Normal est associatif), sans écrêtage sur le calque actif.
 ///
-/// **Chemin CPU** sinon (masque, écrêtage, groupe, mode non Normal au-dessus, peinture du masque, toile > 8K) :
+/// **Chemin GPU composé** (`composesAbove`) : des calques simples au-dessus en mode non Normal (Différence, Ajout…).
+/// La texture *dessus* reçoit alors l'image finale, recomposée sur le GPU à chaque image sous les seules tuiles touchées
+/// (`GPUCompositor.composeFinal`), et c'est elle que l'affichage montre.
+///
+/// **Chemin CPU** sinon (masque, écrêtage, groupe, peinture du masque, sélection, toile > 8K) :
 /// le pinceau peint le calque CPU et les tuiles touchées sont recomposées entièrement sur le CPU dans la texture *dessous*.
+///
+/// Les outils qui lisent les pixels (doigt, clonage, liquéfier, effet : `forceCPU`) modifient le calque CPU ; sur le chemin
+/// GPU, les tuiles touchées sont renvoyées à la texture du calque actif à chaque image (pas de changement de chemin).
 public final class StackCanvas {
     public private(set) var stack: LayerStack
     public var activeID: UUID {
@@ -27,10 +34,9 @@ public final class StackCanvas {
     }
     /// Couleur d'arrière-plan de la pile (nil : cachée, fond transparent).
     public var paper: SIMD3<Float>? { stack.backgroundVisible ? stack.background : nil }
-    /// Outils qui lisent les pixels pendant le trait (doigt, clonage) : chemin CPU imposé.
-    public var forceCPU = false {
-        didSet { if forceCPU != oldValue { setNeedsRefresh() } }
-    }
+    /// Outils qui lisent les pixels pendant le trait (doigt, clonage…) : les traits suivants modifient le calque CPU
+    /// (`edit`), sans changer de chemin d'affichage.
+    public var forceCPU = false
     /// Sélection active : la peinture et les outils y sont limités (chemin CPU), et l'affichage assombrit le reste.
     public var selection: SelectionMask? {
         didSet {
@@ -47,7 +53,17 @@ public final class StackCanvas {
     public let active: DisplayTexture?
     public let above: DisplayTexture?
     public private(set) var usesFastPath = false
+    /// Chemin GPU composé : la texture *dessus* tient l'image finale (calques non Normal au-dessus du calque actif).
+    public private(set) var composesAbove = false
+    /// Vrai si l'affichage montre le calque actif à part (aperçus en direct de sa rotation, de son opacité…).
+    public var showsActiveSeparately: Bool { usesFastPath && !composesAbove }
     private var aboveIsEmpty = true
+    /// Tuiles de l'image finale à recomposer (chemin GPU composé).
+    private var finalDirty = Set<TileCoord>()
+    /// Le trait en cours modifie le calque CPU (chemin CPU, ou outil qui lit les pixels).
+    private var cpuStroke = false
+    /// Le trait en cours est peint par le pinceau GPU dans la texture du calque actif.
+    private var gpuStroke: Bool { usesFastPath && !cpuStroke }
 
     private let brush: BrushEngine?
     private let queue: (any MTLCommandQueue)?
@@ -141,8 +157,9 @@ public final class StackCanvas {
         strokeTiles = []
         strokeStyle = style
         strokeBuffer = style == nil ? nil : StrokeBuffer()
-        if !usesFastPath { target.beginOperation() }
-        if usesFastPath, let style, let brush, let active {
+        cpuStroke = !usesFastPath || forceCPU
+        if cpuStroke { target.beginOperation() }
+        if gpuStroke, let style, let brush, let active {
             let width = active.texture.width, height = active.texture.height
             if strokeMaskTexture == nil {
                 strokeMaskTexture = brush.makeStrokeTexture(width: width, height: height)
@@ -155,7 +172,7 @@ public final class StackCanvas {
     /// Anticipation : dabs des touches prédites du Pencil, montrés à la prochaine image seulement (remplacés par les
     /// suivants, effacés avant chaque nouveau dab réel). Chemin GPU et trait à masque seulement ; vide = aucune.
     public func setPrediction(_ dabs: [SphericalDab]) {
-        guard stroking, usesFastPath, strokeStyle != nil else { return }
+        guard stroking, gpuStroke, strokeStyle != nil else { return }
         predicted = dabs
     }
 
@@ -166,7 +183,7 @@ public final class StackCanvas {
             brush.revertPrediction(tiles: predictionTiles, known: strokeTiles, style: style, space: blendSpace, alphaLock: alphaLocked,
                                    layer: active.texture, original: original, mask: mask, color: strokeColorTexture,
                                    commandBuffer: commands)
-            active.markChanged()
+            activeTextureChanged(predictionTiles)
         }
         predictionTiles = []
     }
@@ -185,7 +202,18 @@ public final class StackCanvas {
                                                  layer: active.texture, original: original, mask: mask, color: strokeColorTexture,
                                                  scratchMask: scratch, scratchColor: predictionColorTexture, known: strokeTiles,
                                                  commandBuffer: commands)
-        active.markChanged()
+        activeTextureChanged(predictionTiles)
+    }
+
+    /// Le pinceau GPU a modifié ces tuiles du calque actif : mipmaps et image finale à refaire dessous.
+    private func activeTextureChanged(_ tiles: Set<TileCoord>) {
+        active?.markChanged(tiles)
+        if composesAbove { finalDirty.formUnion(tiles) }
+    }
+
+    /// Tuiles modifiées sur le calque CPU pendant un trait : renvoyées au GPU à la prochaine image.
+    private func cpuEdited(_ tiles: Set<TileCoord>) {
+        if usesFastPath { activeDirty.formUnion(tiles) } else { compositeDirty.formUnion(tiles) }
     }
 
     /// Verrou alpha du chemin GPU (le même que `flushPending`).
@@ -193,17 +221,16 @@ public final class StackCanvas {
 
     public func add(_ dabs: [SphericalDab]) {
         guard stroking, let target = strokeLayer, !dabs.isEmpty else { return }
-        if usesFastPath {
+        if gpuStroke {
             pending.append(contentsOf: dabs)
         } else {
             let lock = !paintingMask && stack.item(activeID)?.alphaLock == true
             let limit: ((TileCoord) -> [Float]?)? = selection.map { mask in { mask.tileValues($0) } }
             for dab in dabs {
                 if let style = strokeStyle, let buffer = strokeBuffer {
-                    compositeDirty.formUnion(target.stamp(dab, into: buffer, style: style, space: blendSpace, alphaLock: lock,
-                                                          selection: limit))
+                    cpuEdited(target.stamp(dab, into: buffer, style: style, space: blendSpace, alphaLock: lock, selection: limit))
                 } else {
-                    compositeDirty.formUnion(target.stamp(dab, space: blendSpace, alphaLock: lock, selection: limit))
+                    cpuEdited(target.stamp(dab, space: blendSpace, alphaLock: lock, selection: limit))
                 }
             }
         }
@@ -214,7 +241,7 @@ public final class StackCanvas {
     public func replaceStroke(with dabs: [SphericalDab]) {
         guard stroking, let target = strokeLayer, let style = strokeStyle else { return }
         let lock = !paintingMask && stack.item(activeID)?.alphaLock == true
-        if usesFastPath {
+        if gpuStroke {
             guard let brush, let active, let queue, let mask = strokeMaskTexture, let original = strokeOriginalTexture,
                   let commands = queue.makeCommandBuffer() else { return }
             predicted = []
@@ -226,24 +253,23 @@ public final class StackCanvas {
                                                      commandBuffer: commands))
             commands.commit()
             lastCommands = commands
-            active.markChanged()
+            activeTextureChanged(strokeTiles)
         } else if let buffer = strokeBuffer {
-            compositeDirty.formUnion(target.resetStroke(buffer))
+            cpuEdited(target.resetStroke(buffer))
             let limit: ((TileCoord) -> [Float]?)? = selection.map { mask in { mask.tileValues($0) } }
             for dab in dabs {
-                compositeDirty.formUnion(target.stamp(dab, into: buffer, style: style, space: blendSpace, alphaLock: lock,
-                                                      selection: limit))
+                cpuEdited(target.stamp(dab, into: buffer, style: style, space: blendSpace, alphaLock: lock, selection: limit))
             }
         }
     }
 
-    /// Modification libre du calque cible pendant un trait sur le chemin CPU (doigt, clonage) : `body` renvoie les tuiles touchées.
-    /// Avec une sélection, le résultat y est limité.
+    /// Modification libre du calque CPU pendant un trait commencé avec `forceCPU` (doigt, clonage) ou sur le chemin CPU :
+    /// `body` renvoie les tuiles touchées. Avec une sélection, le résultat y est limité.
     public func edit(_ body: (TiledLayer) -> Set<TileCoord>) {
-        guard stroking, !usesFastPath, let target = strokeLayer else { return }
+        guard stroking, cpuStroke, let target = strokeLayer else { return }
         let tiles = body(target)
         if let selection { target.constrainCurrentOperation(to: selection, tiles: tiles) }
-        compositeDirty.formUnion(tiles)
+        cpuEdited(tiles)
     }
 
     /// La sélection a changé (tracé, annulation…) : on la renvoie à l'affichage.
@@ -281,7 +307,16 @@ public final class StackCanvas {
     public func previewFilter(_ operation: FilterOperation) {
         guard let engine = filterEngine, let original = filterOriginal, let result = filterResult else { return }
         try? engine.run(operation, source: original, destination: result)
-        if usesFastPath { active?.markChanged() }
+        if usesFastPath {
+            active?.markChanged()
+            if composesAbove { finalDirty.formUnion(allTiles) }
+        }
+    }
+
+    /// Opacité, mode ou visibilité du calque actif changés (aperçu en direct) : sur le chemin GPU composé, l'image finale
+    /// est à refaire ; sinon ce sont des uniformes du shader, rien à faire.
+    public func activePropertiesChanged() {
+        if usesFastPath, composesAbove { finalDirty.formUnion(allTiles) }
     }
 
     /// Termine : applique le dernier aperçu au calque (deltas enregistrés, limités à la sélection) ou l'abandonne.
@@ -327,7 +362,7 @@ public final class StackCanvas {
         strokeLayer = nil
         strokeBuffer = nil
         defer { strokeStyle = nil }
-        guard usesFastPath, let active, let queue else { return (target.id, target.endOperation()) }
+        guard gpuStroke, let active, let queue else { return (target.id, target.endOperation()) }
 
         if let commands = queue.makeCommandBuffer() {
             predicted = []
@@ -350,7 +385,7 @@ public final class StackCanvas {
         strokeLayer = nil
         strokeBuffer = nil
         strokeStyle = nil
-        if usesFastPath {
+        if gpuStroke {
             pending = []
             predicted = []
             waitForGPU()
@@ -360,7 +395,7 @@ public final class StackCanvas {
         } else {
             for delta in target.endOperation() {
                 target.restore(delta.before, at: delta.coord)
-                compositeDirty.insert(delta.coord)
+                cpuEdited([delta.coord])
             }
         }
     }
@@ -372,12 +407,17 @@ public final class StackCanvas {
         if needsRefresh, !stroking { refresh() }
         if let active, !activeDirty.isEmpty, let layer = stack.item(activeID)?.layer {
             active.upload(layer, tiles: activeDirty)
+            if composesAbove { finalDirty.formUnion(activeDirty) }
             activeDirty.removeAll()
         }
         if !compositeDirty.isEmpty {
             recomposite(compositeDirty)
+            if usesFastPath, composesAbove { finalDirty.formUnion(compositeDirty) }
             compositeDirty.removeAll()
         }
+        let composing = usesFastPath && composesAbove
+        // Beaucoup de tuiles (rafraîchissement, filtre, opacité) : image finale par paquets, avant la peinture de l'image.
+        if composing, finalDirty.count > 64 { composeFinalNow() }
         // Anticipation : effacée avant les nouveaux dabs réels, puis reposée plus loin (une image d'avance sur la main).
         if stroking, usesFastPath, !predictionTiles.isEmpty || !predicted.isEmpty {
             revertPrediction(into: commands)
@@ -386,22 +426,69 @@ public final class StackCanvas {
         } else {
             flushPending(into: commands)
         }
-        below?.finishUpdates(commands)
-        if usesFastPath {
-            active?.finishUpdates(commands)
-            above?.finishUpdates(commands)
+        if composing {
+            // Tuiles peintes dans cette image : recomposées après le pinceau, dans le même tampon de commandes.
+            if !finalDirty.isEmpty {
+                encodeFinal(Array(finalDirty), into: commands)
+                finalDirty.removeAll(keepingCapacity: true)
+            }
+            // Seule l'image finale est affichée.
+            above?.finishUpdates(commands, mipmapper: mipmapper)
+        } else {
+            below?.finishUpdates(commands, mipmapper: mipmapper)
+            if usesFastPath {
+                active?.finishUpdates(commands, mipmapper: mipmapper)
+                above?.finishUpdates(commands, mipmapper: mipmapper)
+            }
         }
         if selection != nil { selectionTexture?.finishUpdates(commands) }
         if hasFloating { floatingTexture?.finishUpdates(commands) }
         lastCommands = commands
     }
 
+    /// Mipmaps partielles (tuiles modifiées seulement).
+    private lazy var mipmapper: MipmapUpdater? = queue.flatMap { MipmapUpdater(device: $0.device) }
+
+    /// Encode l'image finale (chemin GPU composé) sous ces tuiles.
+    private func encodeFinal(_ tiles: [TileCoord], into commands: any MTLCommandBuffer) {
+        guard let gpu = gpuCompositor, let below, let active, let above, let index = rootIndexOfActive,
+              let item = stack.item(activeID) else { return }
+        let upper = Array(stack.children(of: nil).dropFirst(index + 1))
+        gpu.composeFinal(below: below.texture, active: active.texture, activeMode: item.blendMode,
+                         activeOpacity: item.isVisible ? item.opacity : 0, upper: upper, space: blendSpace, tiles: tiles,
+                         into: above.texture, commands: commands)
+        above.markChanged(tiles)
+    }
+
+    /// Toutes les tuiles de l'image finale en attente, par paquets de 48 (mémoire bornée), en attendant chaque paquet.
+    private func composeFinalNow() {
+        guard let queue else { return }
+        waitForGPU()
+        let tiles = Array(finalDirty)
+        finalDirty.removeAll()
+        var start = 0
+        while start < tiles.count {
+            let slice = Array(tiles[start..<min(tiles.count, start + 48)])
+            if let commands = queue.makeCommandBuffer() {
+                encodeFinal(slice, into: commands)
+                commands.commit()
+                commands.waitUntilCompleted()
+            }
+            start += 48
+        }
+    }
+
     /// Textures et uniformes de composition pour le renderer.
     public func panoramaLayers() -> PanoramaLayers? {
         guard let below else { return nil }
-        var layers = usesFastPath
-            ? PanoramaLayers(below: below.texture, active: active?.texture, above: aboveIsEmpty ? nil : above?.texture)
-            : PanoramaLayers(below: below.texture)
+        var layers: PanoramaLayers
+        if usesFastPath, composesAbove, let above {
+            layers = PanoramaLayers(below: above.texture)
+        } else if usesFastPath {
+            layers = PanoramaLayers(below: below.texture, active: active?.texture, above: aboveIsEmpty ? nil : above?.texture)
+        } else {
+            layers = PanoramaLayers(below: below.texture)
+        }
         if selection != nil { layers.selection = selectionTexture?.texture }
         if hasFloating { layers.floating = floatingTexture?.texture }
         return layers
@@ -410,7 +497,7 @@ public final class StackCanvas {
     public func configure(_ uniforms: inout ViewUniforms) {
         // Fond caché : alpha nul, le shader montre un damier sous les calques.
         uniforms.paper = paper.map { [$0.x, $0.y, $0.z, 1] } ?? .zero
-        guard usesFastPath, let item = stack.item(activeID) else {
+        guard usesFastPath, !composesAbove, let item = stack.item(activeID) else {
             uniforms.setLayers(activeOpacity: 0, mode: .normal, aboveEnabled: false, space: blendSpace)
             return
         }
@@ -424,13 +511,20 @@ public final class StackCanvas {
         stack.children(of: nil).firstIndex { $0.id == activeID }
     }
 
+    /// Chemin GPU possible ? Met aussi `composesAbove` à jour (modes non Normal au-dessus, composés sur le GPU).
     private func fastPathPossible() -> Bool {
-        guard brush != nil, !forceCPU, selection == nil, !paintingMask, let item = stack.item(activeID), let layer = item.layer,
+        composesAbove = false
+        guard brush != nil, selection == nil, !paintingMask, let item = stack.item(activeID), let layer = item.layer,
               layer.format == .rgba16Float, item.parent == nil, !item.isClipped, item.mask == nil,
               let index = rootIndexOfActive else { return false }
         let aboveItems = stack.children(of: nil).dropFirst(index + 1)
         if let first = aboveItems.first, first.isClipped { return false }
-        return aboveItems.allSatisfy { !$0.isVisible || $0.blendMode == .normal }
+        let visible = aboveItems.filter(\.isVisible)
+        if visible.allSatisfy({ $0.blendMode == .normal }) { return true }
+        // Calques simples au-dessus (ni groupe, ni masque, ni écrêtage) : image finale composée sur le GPU.
+        guard gpuCompositor != nil, below?.isFullResolution == true, above != nil, GPUCompositor.supports(visible) else { return false }
+        composesAbove = true
+        return true
     }
 
     private var allTiles: [TileCoord] {
@@ -449,6 +543,7 @@ public final class StackCanvas {
             aboveIsEmpty = !stack.children(of: nil).dropFirst(index + 1).contains { $0.isVisible }
         }
         recomposite(Set(allTiles))
+        finalDirty = usesFastPath && composesAbove ? Set(allTiles) : []
     }
 
     /// Compositeur GPU des caches (créé à la première recomposition) ; nil sans GPU.
@@ -467,20 +562,22 @@ public final class StackCanvas {
             guard let index = rootIndexOfActive, let above else { return false }
             let lower = Array(roots[0..<index])
             let upper = Array(roots[(index + 1)...])
-            guard GPUCompositor.supports(lower), GPUCompositor.supports(upper) else { return false }
+            // Chemin composé : le dessus n'est pas mis en cache, il entre dans l'image finale.
+            let withAbove = !aboveIsEmpty && !composesAbove
+            guard GPUCompositor.supports(lower), !withAbove || GPUCompositor.supports(upper) else { return false }
             waitForGPU()
             gpu.composite(lower, base: paperPixel, space: blendSpace, tiles: list, into: below.texture)
-            below.markChanged()
-            if !aboveIsEmpty {
+            below.markChanged(list)
+            if withAbove {
                 gpu.composite(upper, base: .zero, space: blendSpace, tiles: list, into: above.texture)
-                above.markChanged()
+                above.markChanged(list)
             }
             return true
         }
         guard GPUCompositor.supports(roots) else { return false }
         waitForGPU()
         gpu.composite(roots, base: paperPixel, space: blendSpace, tiles: list, into: below.texture)
-        below.markChanged()
+        below.markChanged(list)
         return true
     }
 
@@ -496,7 +593,7 @@ public final class StackCanvas {
         let space = blendSpace
         let fast = usesFastPath
         let index = rootIndexOfActive
-        let withAbove = !aboveIsEmpty
+        let withAbove = !aboveIsEmpty && !composesAbove
         var empty: [TileCoord] = []
         var painted: [TileCoord] = []
         for coord in tiles {
@@ -505,7 +602,7 @@ public final class StackCanvas {
         for coord in empty {
             // Rien de peint ici : papier dessous, rien dessus.
             below?.fill(coord, with: paperPixel)
-            if fast { above?.fill(coord, with: .zero) }
+            if fast, !composesAbove { above?.fill(coord, with: .zero) }
         }
         let chunk = 48
         var start = 0
@@ -540,15 +637,17 @@ public final class StackCanvas {
     private func flushPending(into commands: any MTLCommandBuffer) {
         guard let brush, let active, !pending.isEmpty else { return }
         let lock = stack.item(activeID)?.alphaLock == true
+        let touched: Set<TileCoord>
         if let style = strokeStyle, let mask = strokeMaskTexture, let original = strokeOriginalTexture {
-            strokeTiles.formUnion(brush.encodeStroke(pending, style: style, space: blendSpace, alphaLock: lock, layer: active.texture,
-                                                     original: original, mask: mask, color: strokeColorTexture, known: strokeTiles,
-                                                     commandBuffer: commands))
+            touched = brush.encodeStroke(pending, style: style, space: blendSpace, alphaLock: lock, layer: active.texture,
+                                         original: original, mask: mask, color: strokeColorTexture, known: strokeTiles,
+                                         commandBuffer: commands)
         } else {
-            strokeTiles.formUnion(brush.encode(pending, space: blendSpace, alphaLock: lock, into: active.texture, commandBuffer: commands))
+            touched = brush.encode(pending, space: blendSpace, alphaLock: lock, into: active.texture, commandBuffer: commands)
         }
+        strokeTiles.formUnion(touched)
         pending = []
-        active.markChanged()
+        activeTextureChanged(touched)
     }
 
     private func waitForGPU() {

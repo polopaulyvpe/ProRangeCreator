@@ -16,6 +16,29 @@ public final class LayerSampler {
         self.layer = layer
     }
 
+    /// Décode d'avance ces tuiles, en parallèle (lecture seule du calque). À faire avant de partager le lecteur entre fils
+    /// avec `copy`.
+    public func prefetch(_ coords: some Sequence<TileCoord>) {
+        let missing = Array(Set(coords).filter { cache[$0] == nil })
+        guard !missing.isEmpty else { return }
+        let source = layer
+        let zero = zeroTile
+        var decoded = [[SIMD4<Float>]](repeating: [], count: missing.count)
+        decoded.withUnsafeMutableBufferPointer { out in
+            DispatchQueue.concurrentPerform(iterations: missing.count) { i in
+                out[i] = source.isStored(missing[i]) ? source.tileFloatPixels(missing[i]) : zero
+            }
+        }
+        for (i, coord) in missing.enumerated() { cache[coord] = decoded[i] }
+    }
+
+    /// Lecteur indépendant qui partage les tuiles déjà décodées (copie à la demande) : un par fil de calcul.
+    public func copy() -> LayerSampler {
+        let other = LayerSampler(layer)
+        other.cache = cache
+        return other
+    }
+
     public func texel(_ x: Int, _ y: Int) -> SIMD4<Float> {
         let w = layer.width
         let xx = ((x % w) + w) % w
@@ -173,7 +196,6 @@ extension TiledLayer {
     public func smudge(_ dab: SphericalDab, from previous: Vec3, strength: Float, blur: Float = 0,
                        keepCoverage: Bool = false) -> Set<TileCoord> {
         let back = Sphere.rotation(from: dab.center, to: previous)
-        let sampler = LayerSampler(self)
         let reach = Double(min(1, max(0, blur))) * dab.radius * 0.5
         let taps: [SIMD2<Double>] = reach > 0
             ? [.zero] + (0..<6).map { k -> SIMD2<Double> in
@@ -181,7 +203,8 @@ extension TiledLayer {
                 return [cos(angle) * reach, sin(angle) * reach]
             }
             : [.zero]
-        return transfer(dab, coverageSource: { d, _ in
+        return transfer(dab, source: LayerSampler(self), sourceCenter: previous, sourceMargin: reach,
+                        sample: { sampler, d, _ in
             let source = back * d
             guard taps.count > 1 else { return sampler.sample(direction: source) }
             let frame = TangentFrame(center: source)
@@ -200,7 +223,8 @@ extension TiledLayer {
     /// Clonage : chaque texel du dab reçoit la couleur de `source` lue à travers `rotation` (direction peinte → direction source).
     @discardableResult
     public func clone(_ dab: SphericalDab, from source: LayerSampler, rotation: simd_double3x3) -> Set<TileCoord> {
-        transfer(dab, coverageSource: { d, _ in source.sample(direction: rotation * d) }) { dst, src, a in
+        transfer(dab, source: source, sourceCenter: rotation * dab.center,
+                 sample: { sampler, d, _ in sampler.sample(direction: rotation * d) }) { dst, src, a in
             let sa = a * dab.color.w
             return src * sa + dst * (1 - sa)
         }
@@ -212,7 +236,6 @@ extension TiledLayer {
     /// La couverture du dab (dureté comprise) sert de fondu : aucun déplacement au bord, donc pas de couture visible.
     @discardableResult
     public func liquify(_ dab: SphericalDab, mode: LiquifyMode, from previous: Vec3, strength: Float) -> Set<TileCoord> {
-        let sampler = LayerSampler(self)
         let center = dab.center
         let frame = TangentFrame(center: center)
         let stepAxis = simd_cross(center, previous)
@@ -232,12 +255,13 @@ extension TiledLayer {
             case .expand:
                 return frame.unproject(frame.project(d) * (1 - 0.5 * w))
             }
-        }, sampler: sampler)
+        })
     }
 
     /// Variante de `transfer` pour les déformations : le texel prend la valeur lue à la direction source donnée par `map`.
-    private func transfer(_ dab: SphericalDab, map: (Vec3, Float) -> Vec3, sampler: LayerSampler) -> Set<TileCoord> {
-        transfer(dab, coverageSource: { d, a in sampler.sample(direction: map(d, a)) }) { _, src, _ in src }
+    private func transfer(_ dab: SphericalDab, map: (Vec3, Float) -> Vec3) -> Set<TileCoord> {
+        transfer(dab, source: LayerSampler(self), sourceCenter: dab.center,
+                 sample: { sampler, d, a in sampler.sample(direction: map(d, a)) }) { _, src, _ in src }
     }
 
     // MARK: - Pose d'une image (texte, image plate)
@@ -291,24 +315,49 @@ extension TiledLayer {
     }
 
     /// Calcule d'abord toutes les nouvelles valeurs (lecture), puis écrit : un dab ne lit jamais ce qu'il vient d'écrire.
-    private func transfer(_ dab: SphericalDab, coverageSource source: (Vec3, Float) -> SIMD4<Float>,
+    /// Le calcul est réparti par bandes de rangées sur tous les cœurs : chaque bande a ses lecteurs (copies de `source`
+    /// et du lecteur de ce calque, tuiles décodées d'avance et partagées), l'écriture reste sur le fil appelant.
+    /// `sample` lit la couleur source du texel de direction d avec le lecteur donné ; `sourceCenter` et `sourceMargin`
+    /// situent la zone lue (pour décoder ses tuiles d'avance).
+    private func transfer(_ dab: SphericalDab, source: LayerSampler, sourceCenter: Vec3, sourceMargin: Double = 0,
+                          sample: (LayerSampler, Vec3, Float) -> SIMD4<Float>,
                           blend: (SIMD4<Float>, SIMD4<Float>, Float) -> SIMD4<Float>) -> Set<TileCoord> {
         let evaluator = DabEvaluator(dab, pixelAngle: geometry.pixelAngle)
         let span = evaluator.span(in: geometry)
-        var updates: [TileCoord: [(index: Int, value: SIMD4<Float>)]] = [:]
-        let reader = LayerSampler(self)
-        for y in span.rows {
-            for columns in span.columns {
-                for x in columns {
-                    let d = geometry.direction(x: x, y: y)
-                    let a = evaluator.coverage(at: d)
-                    guard a > 0 else { continue }
-                    let dst = reader.texel(x, y)
-                    let value = blend(dst, source(d, a), a)
-                    let coord = TileCoord.containing(x: x, y: y)
-                    updates[coord, default: []].append(((y % TileSize.side) * TileSize.side + x % TileSize.side, value))
+        let geometry = geometry
+        let side = TileSize.side
+        // Lecteur de l'état d'avant le dab : la source elle-même si elle lit ce calque (doigt, liquéfier).
+        let sharesSource = source.layer === self
+        let reader = sharesSource ? source : LayerSampler(self)
+        let sourceSpan = EquirectSpan(center: sourceCenter, radius: evaluator.reach + sourceMargin, width: width, height: height)
+        reader.prefetch(Self.spanTiles(span))
+        source.prefetch(Self.spanTiles(sourceSpan))
+        let rows = Array(span.rows)
+        let bands = max(1, min(rows.count / 16, ProcessInfo.processInfo.activeProcessorCount))
+        typealias Change = (coord: TileCoord, index: Int, value: SIMD4<Float>)
+        var results = [[Change]](repeating: [], count: bands)
+        results.withUnsafeMutableBufferPointer { out in
+            DispatchQueue.concurrentPerform(iterations: bands) { band in
+                let localReader = reader.copy()
+                let localSource = sharesSource ? localReader : source.copy()
+                var changes: [Change] = []
+                for y in rows[(rows.count * band / bands)..<(rows.count * (band + 1) / bands)] {
+                    for columns in span.columns {
+                        for x in columns {
+                            let d = geometry.direction(x: x, y: y)
+                            let a = evaluator.coverage(at: d)
+                            guard a > 0 else { continue }
+                            let value = blend(localReader.texel(x, y), sample(localSource, d, a), a)
+                            changes.append((TileCoord.containing(x: x, y: y), (y % side) * side + x % side, value))
+                        }
+                    }
                 }
+                out[band] = changes
             }
+        }
+        var updates: [TileCoord: [(index: Int, value: SIMD4<Float>)]] = [:]
+        for band in results {
+            for change in band { updates[change.coord, default: []].append((change.index, change.value)) }
         }
         for (coord, changes) in updates {
             var pixels = tileFloatPixels(coord)
@@ -316,6 +365,18 @@ extension TiledLayer {
             replaceTile(coord, withPixels: pixels)
         }
         return Set(updates.keys)
+    }
+
+    /// Tuiles couvertes par une zone équirectangulaire.
+    private static func spanTiles(_ span: EquirectSpan) -> Set<TileCoord> {
+        let side = TileSize.side
+        var tiles = Set<TileCoord>()
+        for ty in (span.rows.lowerBound / side)...(span.rows.upperBound / side) {
+            for columns in span.columns {
+                for tx in (columns.lowerBound / side)...(columns.upperBound / side) { tiles.insert(TileCoord(x: tx, y: ty)) }
+            }
+        }
+        return tiles
     }
 
     // MARK: - Rotation (référence CPU)
