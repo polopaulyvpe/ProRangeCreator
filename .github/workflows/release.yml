@@ -1,0 +1,95 @@
+# Lancé à la main : archive signée de l'app et envoi sur App Store Connect (TestFlight, puis soumission à Apple).
+# Signature automatique par une clé d'API App Store Connect : aucun certificat ni profil à gérer à la main.
+# Secrets à créer par Paul dans GitHub (Settings > Secrets and variables > Actions), voir docs/APP-STORE.md :
+#   APPLE_TEAM_ID         identifiant d'équipe (10 caractères, page Membership du compte développeur)
+#   ASC_KEY_ID            identifiant de la clé d'API (App Store Connect > Utilisateurs et accès > Intégrations)
+#   ASC_ISSUER_ID         identifiant de l'émetteur, sur la même page
+#   ASC_KEY_P8_BASE64     le fichier AuthKey_XXXX.p8, encodé en base64
+name: Publication App Store
+
+on:
+  workflow_dispatch:
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  release:
+    name: Archiver, signer et envoyer sur App Store Connect
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: Vérifier les secrets
+        env:
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          KEY: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: |
+          for name in TEAM KEY_ID ISSUER KEY; do
+            if [ -z "${!name}" ]; then echo "Secret manquant : voir docs/APP-STORE.md"; exit 1; fi
+          done
+      - name: Générer le projet Xcode
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Clé d'API
+        env:
+          KEY: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: |
+          echo "$KEY" | base64 --decode > "$RUNNER_TEMP/AuthKey.p8"
+          chmod 600 "$RUNNER_TEMP/AuthKey.p8"
+      - name: Archiver (Release, signature automatique)
+        env:
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          # Numéro de build : celui du lancement, toujours croissant (App Store Connect refuse deux fois le même).
+          xcodebuild archive \
+            -project ProRangeCreator.xcodeproj \
+            -scheme ProRangeCreator \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/ProRangeCreator.xcarchive" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" \
+            -authenticationKeyID "$KEY_ID" \
+            -authenticationKeyIssuerID "$ISSUER" \
+            DEVELOPMENT_TEAM="$TEAM" \
+            CODE_SIGN_STYLE=Automatic \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}"
+      - name: Exporter et envoyer sur App Store Connect
+        env:
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$TEAM</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>uploadSymbols</key><true/>
+          </dict>
+          </plist>
+          EOF
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/ProRangeCreator.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" \
+            -authenticationKeyID "$KEY_ID" \
+            -authenticationKeyIssuerID "$ISSUER"
+      - name: Effacer la clé
+        if: always()
+        run: rm -f "$RUNNER_TEMP/AuthKey.p8"

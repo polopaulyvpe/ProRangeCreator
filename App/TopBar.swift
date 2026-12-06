@@ -543,6 +543,10 @@ struct ActionsPanel: View {
                 helpLine("Déplier", "voir tout le panorama à plat")
             }
             .padding(14)
+            PanelRow("Licences et confidentialité…", symbol: "info.circle") {
+                session.showActions = false
+                session.showAbout = true
+            }
         }
     }
 

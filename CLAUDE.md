@@ -2,7 +2,7 @@
 
 App iPad native (Swift 6 + Metal) pour peindre des HDRI équirectangulaires 2:1, « Procreate pour les HDRI ».
 Cahier des charges complet : [docs/CAHIER-DES-CHARGES.md](docs/CAHIER-DES-CHARGES.md) (écrit sous le nom de travail « Zenith »).
-Usage personnel de Paul, aucune publication. Aucune IA générative dans l'app. Ne rien copier de Procreate (nom, icônes, assets).
+Publication prévue sur l'App Store (voir docs/APP-STORE.md) : rester conforme (manifeste de confidentialité, licences dans l'app, aucune donnée collectée). Aucune IA générative dans l'app. Ne rien copier de Procreate (nom, icônes, assets).
 
 ## Contraintes matérielles (décisives)
 

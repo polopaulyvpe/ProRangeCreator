@@ -1,0 +1,69 @@
+import SwiftUI
+
+/// À propos : version, confidentialité, et les licences du code et des pinceaux repris d'autres projets
+/// (la licence MIT de ProCraft demande que sa notice accompagne l'app).
+struct AboutSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    private var version: String {
+        let info = Bundle.main.infoDictionary
+        let marketing = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        return "\(marketing) (\(build))"
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    LabeledContent("Version", value: version)
+                }
+                Section("Confidentialité") {
+                    Text("""
+                    ProRange Creator ne collecte aucune donnée personnelle, n'utilise ni publicité ni pistage, et n'envoie \
+                    rien sur Internet. Tes projets, pinceaux et réglages restent sur ton iPad, dans le dossier de l'app \
+                    (visible dans l'app Fichiers). Les photos et fichiers que tu importes ne sont lus que lorsque tu les \
+                    choisis. Une image n'est enregistrée dans Photos que si tu le demandes depuis le menu de partage.
+                    """)
+                    .font(.callout)
+                }
+                Section("Licences") {
+                    Text(Self.notice)
+                        .font(.caption)
+                        .textSelection(.enabled)
+                }
+            }
+            .navigationTitle("Licences et confidentialité")
+            .toolbar { Button("Fermer") { dismiss() } }
+        }
+    }
+
+    /// Notices des projets dont l'app reprend du code ou des pinceaux (voir NOTICE.md dans le dépôt).
+    static let notice = """
+    ProCraft — https://github.com/artcraft-android/procraft
+    Le lissage du tracé, la vitesse du trait, la lecture des pinceaux Photoshop, GIMP et Krita, les bords humides, \
+    les modes de fusion du grain et du pinceau double sont portés du moteur de ProCraft. Les pinceaux des jeux \
+    « ProCraft » (réglages, formes et grains) ont été écrits par ProCraft lui-même.
+
+    MIT License
+
+    Copyright (c) 2026 ArtCraft Team and the ProCraft contributors
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated \
+    documentation files (the "Software"), to deal in the Software without restriction, including without limitation \
+    the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and \
+    to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all copies or substantial portions of \
+    the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO \
+    THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE \
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF \
+    CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS \
+    IN THE SOFTWARE.
+
+    Procreate, Photoshop, GIMP et Krita sont des marques de leurs propriétaires respectifs. ProRange Creator n'est \
+    affilié à aucun d'eux : il sait seulement lire leurs fichiers de pinceaux.
+    """
+}

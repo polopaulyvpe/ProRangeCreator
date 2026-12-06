@@ -264,6 +264,7 @@ final class CanvasSession {
     var showTimelapse = false
     var interfaceHidden = false
     var showPreferences = false
+    var showAbout = false
     var preferences = Preferences.decode(UserDefaults.standard.data(forKey: "preferences")) {
         didSet { UserDefaults.standard.set(preferences.encoded(), forKey: "preferences") }
     }
@@ -1449,6 +1450,7 @@ struct CanvasScreen: View {
         .sheet(isPresented: $session.showExport, onDismiss: { session.exportActiveLayerOnly = false }) { ExportSheet(session: session, kind: session.exportKind) }
         .sheet(isPresented: $session.showTimelapse) { TimelapseSheet(session: session) }
         .sheet(isPresented: $session.showPreferences) { PreferencesSheet(session: session) }
+        .sheet(isPresented: $session.showAbout) { AboutSheet() }
         .sheet(isPresented: $session.showSnapshots) { SnapshotsSheet(session: session) }
         .sheet(isPresented: $session.showTextSheet) { TextSheet(session: session) }
         .sheet(isPresented: $session.showBrushLibrary) { BrushLibrarySheet(session: session) }
