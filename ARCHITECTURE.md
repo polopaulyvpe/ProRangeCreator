@@ -301,7 +301,9 @@ Fichier binaire en ajout seul, de la forme `[tag][longueur][JSON]` (trait, gomme
   - Le shader calcule `dessus ⊕Normal (actif ⊕mode,opacité dessous)`. C'est exact parce que le Normal est associatif dans notre représentation : chaque étape ré-encode la couleur droite.
   - Testé contre le compositeur CPU pour les **26 modes** et les deux espaces.
   - Changer l'opacité ou le mode du calque actif ne change qu'un uniforme ; changer de calque reconstruit les caches.
-- **Chemin CPU** sinon (mode non Normal au-dessus, masque, écrêtage, groupe, peinture du masque, toile > 8K) : le pinceau CPU peint, et les tuiles touchées sont recomposées entièrement à chaque image dans la texture *dessous*. C'est exact, mais plus lent sur les gros traits.
+- **Chemin GPU composé** (`composesAbove`) : des calques simples (ni groupe, ni masque, ni écrêtage) en mode non Normal au-dessus du calque actif. Le pinceau GPU peint toujours l'actif ; la texture *dessus* reçoit l'image finale `dessus ⊕modes (actif ⊕mode dessous)`, recomposée à chaque image sur le GPU sous les seules tuiles touchées (`GPUCompositor.composeFinal`, tuiles des calques du dessus recopiées dans un tampon), et l'affichage ne montre qu'elle. Opacité ou mode de l'actif : toute l'image finale est recomposée (par paquets de 48 tuiles), sans rafraîchir les caches. Testé contre le compositeur CPU pour chaque mode, avant et après un trait.
+- **Chemin CPU** sinon (masque, écrêtage, groupe, peinture du masque, sélection, toile > 8K) : le pinceau CPU peint, et les tuiles touchées sont recomposées entièrement à chaque image dans la texture *dessous*. C'est exact, mais plus lent sur les gros traits.
+- **Mipmaps partielles** (`MipmapUpdater`) : seules les mipmaps des tuiles modifiées sont recalculées (moyenne 2 × 2 niveau par niveau), au lieu de toute la texture 8K à chaque image ; au-delà de 192 tuiles, `generateMipmaps`. Référence CPU `MipmapUpdater.downsample`, testée contre le GPU.
 - Mémoire GPU à 8K : trois textures RGBA16F avec mipmaps, soit environ 1,1 Go.
 
 ## Outils sphériques (phase 5)
@@ -329,7 +331,7 @@ Méthode validée au point de contrôle :
   - une première touche définit la source ;
   - le trait recopie à travers la rotation qui amène son point de départ sur la source ;
   - la lecture se fait dans un instantané pris au début du trait.
-- Le doigt et le clonage passent par le **chemin CPU** (`StackCanvas.forceCPU`, puis `edit`), car ils lisent les pixels pendant le trait.
+- Le doigt, le clonage, liquéfier et l'effet modifient le **calque CPU** (`StackCanvas.forceCPU`, puis `edit`), car ils lisent les pixels pendant le trait. Ils ne changent plus de chemin d'affichage : sur le chemin GPU, les tuiles touchées sont renvoyées à la texture du calque actif à chaque image. Chaque dab est calculé par bandes de rangées sur tous les cœurs (lecteurs copiés, tuiles décodées d'avance), l'écriture reste séquentielle.
 
 ### Lot B (fait)
 
