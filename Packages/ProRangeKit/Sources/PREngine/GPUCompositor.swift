@@ -10,13 +10,14 @@ import PRStorage
 /// **Cache de tuiles** : chaque tuile de calque envoyée au GPU est gardée (un tampon de 512 Ko) avec la version du calque,
 /// et réutilisée tant que le calque ne change pas. Peindre sous de nombreux calques de fusion ne recopie donc plus rien
 /// à chaque image. Au-delà du budget, les tuiles les plus anciennes sont libérées.
-/// Les piles avec groupes, masques ou écrêtage restent au compositeur CPU (`LayerCompositor`).
+/// Groupes, masques et écrêtage : `runProgram` exécute un `CompositionProgram` (accumulateurs par niveau de groupe).
 final class GPUCompositor {
     private let device: any MTLDevice
     private let queue: any MTLCommandQueue
     private let fillPipeline: any MTLComputePipelineState
     private let basePipeline: any MTLComputePipelineState
     private let layerTilesPipeline: any MTLComputePipelineState
+    private let library: any MTLLibrary
 
     struct BlendParams {
         var mode: Int32
@@ -59,6 +60,7 @@ final class GPUCompositor {
         self.fillPipeline = fillPipeline
         self.basePipeline = basePipeline
         self.layerTilesPipeline = layerTilesPipeline
+        self.library = library
     }
 
     /// Vrai si ces éléments se composent sur le GPU : calques simples (ni groupe, ni masque, ni écrêtage).
@@ -113,6 +115,190 @@ final class GPUCompositor {
         dispatch(encoder, tiles: tiles)
         encoder.endEncoding()
         encodeLayers(upper, space: space, tiles: tiles, into: target, commands: commands)
+    }
+
+    // MARK: - Programme (groupes, masques, écrêtage)
+
+    struct ProgramParams {
+        var mode: Int32
+        var opacity: Float
+        var perceptual: Int32
+        var tileSide: Int32
+        /// 0 : pas de facteur ; 1 : tampon de facteur ; 2 : facteur nul (tuile absente).
+        var factorMode: Int32
+        /// Couche : écrêtage sur l'alpha vivant ; élément vivant : source lue dans l'accumulateur enfant.
+        var flag: Int32
+        var columns: Int32
+    }
+
+    private struct ProgramPipelines {
+        let load: any MTLComputePipelineState
+        let clear: any MTLComputePipelineState
+        let layer: any MTLComputePipelineState
+        let live: any MTLComputePipelineState
+        let store: any MTLComputePipelineState
+    }
+
+    /// Accumulateurs du programme : un atlas de 8 × 8 tuiles par niveau d'imbrication, et l'alpha vivant.
+    static let atlasColumns = 8
+    static let atlasSlots = atlasColumns * atlasColumns
+    private var atlases: [any MTLTexture] = []
+    private var liveAtlas: (any MTLTexture)?
+    private lazy var dummyBuffer: (any MTLBuffer)? = device.makeBuffer(length: 16, options: .storageModeShared)
+
+    private lazy var programPipelines: ProgramPipelines? = {
+        func pipeline(_ name: String) -> (any MTLComputePipelineState)? {
+            guard let function = library.makeFunction(name: name) else { return nil }
+            return try? device.makeComputePipelineState(function: function)
+        }
+        guard let load = pipeline("programLoad"), let clear = pipeline("programClear"), let layer = pipeline("programLayer"),
+              let live = pipeline("programLive"), let store = pipeline("programStore") else { return nil }
+        return ProgramPipelines(load: load, clear: clear, layer: layer, live: live, store: store)
+    }()
+
+    /// Vrai si le programme de composition est utilisable (kernels compilés).
+    var supportsPrograms: Bool { programPipelines != nil }
+
+    private func prepareAtlases(levels: Int) -> Bool {
+        let size = Self.atlasColumns * TileSize.side
+        func make(_ format: MTLPixelFormat) -> (any MTLTexture)? {
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: size, height: size, mipmapped: false)
+            descriptor.usage = [.shaderRead, .shaderWrite]
+            descriptor.storageMode = .private
+            return device.makeTexture(descriptor: descriptor)
+        }
+        while atlases.count < levels {
+            guard let texture = make(.rgba16Float) else { return false }
+            atlases.append(texture)
+        }
+        if liveAtlas == nil { liveAtlas = make(.r16Float) }
+        return liveAtlas != nil
+    }
+
+    /// Image finale par le programme : niveau racine = `below`, puis chaque opération, tuile par tuile, dans `target`.
+    /// Encodé dans `commands` (après la peinture du calque actif de la même image) : aucune attente.
+    func runProgram(_ program: CompositionProgram, below: any MTLTexture, active: any MTLTexture, space: BlendSpace,
+                    tiles: [TileCoord], into target: any MTLTexture, commands: any MTLCommandBuffer) {
+        guard !tiles.isEmpty, let pipes = programPipelines, prepareAtlases(levels: program.depth + 1),
+              let liveAtlas, let dummy = dummyBuffer else { return }
+        pass &+= 1
+        // Tampons des tuiles de chaque source et de chaque facteur (depuis le cache).
+        var tables: [ObjectIdentifier: [TileCoord: any MTLBuffer]] = [:]
+        func load(_ layer: TiledLayer) {
+            let id = ObjectIdentifier(layer)
+            guard tables[id] == nil else { return }
+            let found = buffers(layer, tiles.filter { layer.isStored($0) })
+            var table: [TileCoord: any MTLBuffer] = [:]
+            for (coord, buffer) in zip(found.coords, found.buffers) { table[coord] = buffer }
+            tables[id] = table
+        }
+        for op in program.ops {
+            switch op {
+            case .layer(let layer, _, _, _): load(layer)
+            case .active(_, _, let factor), .endGroup(_, _, let factor): if let factor { load(factor) }
+            case .beginGroup: break
+            }
+        }
+        evictIfNeeded()
+
+        let side = TileSize.side
+        let groups = MTLSize(width: side / 16, height: side / 16, depth: 1)
+        let group = MTLSize(width: 16, height: 16, depth: 1)
+        let paramsLength = MemoryLayout<ProgramParams>.stride
+        var start = 0
+        while start < tiles.count {
+            let chunk = Array(tiles[start..<min(tiles.count, start + Self.atlasSlots)])
+            start += Self.atlasSlots
+            guard let encoder = commands.makeComputeCommandEncoder() else { return }
+            var params = ProgramParams(mode: 0, opacity: 1, perceptual: space == .perceptual ? 1 : 0, tileSide: Int32(side),
+                                       factorMode: 0, flag: 0, columns: Int32(Self.atlasColumns))
+            encoder.setComputePipelineState(pipes.load)
+            encoder.setTexture(atlases[0], index: 0)
+            encoder.setTexture(below, index: 1)
+            encoder.setBytes(&params, length: paramsLength, index: 0)
+            dispatch(encoder, tiles: chunk)
+
+            var level = 0
+            for op in program.ops {
+                switch op {
+                case .layer(let layer, let mode, let opacity, let clip):
+                    guard opacity > 0, let table = tables[ObjectIdentifier(layer)], !table.isEmpty else { continue }
+                    params.mode = Self.modeIndex(mode)
+                    params.opacity = opacity
+                    params.flag = clip ? 1 : 0
+                    encoder.setComputePipelineState(pipes.layer)
+                    encoder.setTexture(atlases[level], index: 0)
+                    encoder.setTexture(liveAtlas, index: 1)
+                    encoder.setBytes(&params, length: paramsLength, index: 0)
+                    for (slot, coord) in chunk.enumerated() {
+                        guard let buffer = table[coord] else { continue }
+                        var index = UInt32(slot)
+                        encoder.setBytes(&index, length: MemoryLayout<UInt32>.stride, index: 1)
+                        encoder.setBuffer(buffer, offset: 0, index: 2)
+                        encoder.dispatchThreadgroups(groups, threadsPerThreadgroup: group)
+                    }
+                case .beginGroup:
+                    level += 1
+                    encoder.setComputePipelineState(pipes.clear)
+                    encoder.setTexture(atlases[level], index: 0)
+                    encoder.setBytes(&params, length: paramsLength, index: 0)
+                    encoder.dispatchThreadgroups(MTLSize(width: side / 16, height: side / 16, depth: chunk.count),
+                                                 threadsPerThreadgroup: group)
+                case .active(let mode, let opacity, let factor):
+                    params.flag = 0
+                    encodeLive(encoder, pipes.live, params: &params, mode: mode, opacity: opacity, factor: factor, tables: tables,
+                               source: active, target: atlases[level], live: liveAtlas, dummy: dummy, chunk: chunk)
+                case .endGroup(let mode, let opacity, let factor):
+                    guard level > 0 else { continue }
+                    params.flag = 1
+                    encodeLive(encoder, pipes.live, params: &params, mode: mode, opacity: opacity, factor: factor, tables: tables,
+                               source: atlases[level], target: atlases[level - 1], live: liveAtlas, dummy: dummy, chunk: chunk)
+                    level -= 1
+                }
+            }
+
+            encoder.setComputePipelineState(pipes.store)
+            encoder.setTexture(target, index: 0)
+            encoder.setTexture(atlases[0], index: 1)
+            encoder.setBytes(&params, length: paramsLength, index: 0)
+            dispatch(encoder, tiles: chunk)
+            encoder.endEncoding()
+        }
+    }
+
+    /// Élément vivant (calque actif ou groupe qui le contient) : source × facteur fondue sur `target`, alpha vivant écrit.
+    private func encodeLive(_ encoder: any MTLComputeCommandEncoder, _ pipeline: any MTLComputePipelineState,
+                            params: inout ProgramParams, mode: PRCore.BlendMode, opacity: Float, factor: TiledLayer?,
+                            tables: [ObjectIdentifier: [TileCoord: any MTLBuffer]], source: any MTLTexture,
+                            target: any MTLTexture, live: any MTLTexture, dummy: any MTLBuffer, chunk: [TileCoord]) {
+        let side = TileSize.side
+        params.mode = Self.modeIndex(mode)
+        params.opacity = opacity
+        encoder.setComputePipelineState(pipeline)
+        encoder.setTexture(target, index: 0)
+        encoder.setTexture(live, index: 1)
+        encoder.setTexture(source, index: 2)
+        let table = factor.flatMap { tables[ObjectIdentifier($0)] }
+        for (slot, coord) in chunk.enumerated() {
+            var buffer = dummy
+            if factor == nil {
+                params.factorMode = 0
+            } else if let found = table?[coord] {
+                params.factorMode = 1
+                buffer = found
+            } else {
+                params.factorMode = 2
+            }
+            var index = UInt32(slot)
+            var origin = SIMD2<Int32>(Int32(coord.x * side), Int32(coord.y * side))
+            encoder.setBytes(&params, length: MemoryLayout<ProgramParams>.stride, index: 0)
+            encoder.setBytes(&index, length: MemoryLayout<UInt32>.stride, index: 1)
+            encoder.setBuffer(buffer, offset: 0, index: 2)
+            encoder.setBytes(&origin, length: MemoryLayout<SIMD2<Int32>>.stride, index: 3)
+            encoder.dispatchThreadgroups(MTLSize(width: side / 16, height: side / 16, depth: 1),
+                                         threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
+        }
+        params.factorMode = 0
     }
 
     // MARK: - Détails
@@ -282,6 +468,96 @@ final class GPUCompositor {
         uint2 pos = uint2(origins[gid.z]) + gid.xy;
         if (pos.x >= target.get_width() || pos.y >= target.get_height()) { return; }
         target.write(value, pos);
+    }
+
+    // MARK: Programme (groupes, masques, écrêtage)
+
+    struct ProgramParams {
+        int mode;
+        float opacity;
+        int perceptual;
+        int tileSide;
+        int factorMode;
+        int flag;
+        int columns;
+    };
+
+    static uint2 atlasPosition(uint slot, uint2 xy, uint side, uint columns) {
+        return uint2((slot % columns) * side, (slot / columns) * side) + xy;
+    }
+
+    // Niveau racine : l'image du dessous sous chaque tuile.
+    kernel void programLoad(texture2d<float, access::write> acc [[texture(0)]],
+                            texture2d<float, access::read> below [[texture(1)]],
+                            constant ProgramParams& p [[buffer(0)]],
+                            constant int2* origins [[buffer(1)]],
+                            uint3 gid [[thread_position_in_grid]]) {
+        uint2 pos = uint2(origins[gid.z]) + gid.xy;
+        float4 c = float4(0.0);
+        if (pos.x < below.get_width() && pos.y < below.get_height()) { c = below.read(pos); }
+        acc.write(c, atlasPosition(gid.z, gid.xy, uint(p.tileSide), uint(p.columns)));
+    }
+
+    // Groupe vivant ouvert : accumulateur transparent.
+    kernel void programClear(texture2d<float, access::write> acc [[texture(0)]],
+                             constant ProgramParams& p [[buffer(0)]],
+                             uint3 gid [[thread_position_in_grid]]) {
+        acc.write(float4(0.0), atlasPosition(gid.z, gid.xy, uint(p.tileSide), uint(p.columns)));
+    }
+
+    // Source fixe (tampon RGBA16F d'une tuile), écrêtée sur l'alpha vivant si demandé, fondue sur l'accumulateur.
+    kernel void programLayer(texture2d<float, access::read_write> acc [[texture(0)]],
+                             texture2d<float, access::read> live [[texture(1)]],
+                             constant ProgramParams& p [[buffer(0)]],
+                             constant uint& slot [[buffer(1)]],
+                             device const half4* tile [[buffer(2)]],
+                             uint2 gid [[thread_position_in_grid]]) {
+        uint side = uint(p.tileSide);
+        uint2 a = atlasPosition(slot, gid, side, uint(p.columns));
+        float4 s = float4(tile[gid.y * side + gid.x]);
+        if (p.flag != 0) { s *= live.read(a).x; }
+        if (s.w <= 0.0) { return; }
+        acc.write(compositeLayer(acc.read(a), s, p.mode, p.opacity, p.perceptual != 0), a);
+    }
+
+    // Élément vivant : calque actif (texture du pinceau) ou accumulateur du groupe fermé, × facteur, fondu ;
+    // son alpha devient l'alpha vivant (écrêtage des éléments suivants).
+    kernel void programLive(texture2d<float, access::read_write> acc [[texture(0)]],
+                            texture2d<float, access::write> live [[texture(1)]],
+                            texture2d<float, access::read> source [[texture(2)]],
+                            constant ProgramParams& p [[buffer(0)]],
+                            constant uint& slot [[buffer(1)]],
+                            device const half4* factor [[buffer(2)]],
+                            constant int2& origin [[buffer(3)]],
+                            uint2 gid [[thread_position_in_grid]]) {
+        uint side = uint(p.tileSide);
+        uint2 a = atlasPosition(slot, gid, side, uint(p.columns));
+        float4 s = float4(0.0);
+        if (p.flag != 0) {
+            s = source.read(a);
+        } else {
+            uint2 pos = uint2(origin) + gid;
+            if (pos.x < source.get_width() && pos.y < source.get_height()) { s = source.read(pos); }
+        }
+        if (p.factorMode == 1) {
+            s *= clamp(float(factor[gid.y * side + gid.x].x), 0.0, 1.0);
+        } else if (p.factorMode == 2) {
+            s = float4(0.0);
+        }
+        live.write(float4(s.w), a);
+        if (s.w <= 0.0) { return; }
+        acc.write(compositeLayer(acc.read(a), s, p.mode, p.opacity, p.perceptual != 0), a);
+    }
+
+    // Résultat du niveau racine écrit dans l'image finale.
+    kernel void programStore(texture2d<float, access::write> target [[texture(0)]],
+                             texture2d<float, access::read> acc [[texture(1)]],
+                             constant ProgramParams& p [[buffer(0)]],
+                             constant int2* origins [[buffer(1)]],
+                             uint3 gid [[thread_position_in_grid]]) {
+        uint2 pos = uint2(origins[gid.z]) + gid.xy;
+        if (pos.x >= target.get_width() || pos.y >= target.get_height()) { return; }
+        target.write(acc.read(atlasPosition(gid.z, gid.xy, uint(p.tileSide), uint(p.columns))), pos);
     }
     """
 }

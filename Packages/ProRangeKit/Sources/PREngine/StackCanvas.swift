@@ -15,7 +15,11 @@ import PRStorage
 /// La texture *dessus* reçoit alors l'image finale, recomposée sur le GPU à chaque image sous les seules tuiles touchées
 /// (`GPUCompositor.composeFinal`), et c'est elle que l'affichage montre.
 ///
-/// **Chemin CPU** sinon (masque, écrêtage, groupe, peinture du masque, sélection, toile > 8K) :
+/// **Chemin GPU général** (`usesProgram`) : calque actif dans un groupe, masqué ou écrêté, ou groupes, masques, écrêtage
+/// au-dessus. Un `CompositionProgram` refait la composition CPU sur le GPU sous les tuiles touchées : ce qui ne dépend pas
+/// du calque actif est aplati une fois sur le CPU (copies gardées tant que leur contenu ne change pas).
+///
+/// **Chemin CPU** sinon (peinture du masque, sélection, toile > 8K) :
 /// le pinceau peint le calque CPU et les tuiles touchées sont recomposées entièrement sur le CPU dans la texture *dessous*.
 ///
 /// Les outils qui lisent les pixels (doigt, clonage, liquéfier, effet : `forceCPU`) modifient le calque CPU ; sur le chemin
@@ -58,6 +62,11 @@ public final class StackCanvas {
     /// Vrai si l'affichage montre le calque actif à part (aperçus en direct de sa rotation, de son opacité…).
     public var showsActiveSeparately: Bool { usesFastPath && !composesAbove }
     private var aboveIsEmpty = true
+    /// Chemin GPU général : l'image finale est calculée par un programme de composition (groupes, masques, écrêtage).
+    private var usesProgram = false
+    /// Programme en cours (reconstruit après un rafraîchissement ou un changement hors du calque actif).
+    private var program: CompositionProgram?
+    private let programBuilder = CompositionProgramBuilder()
     /// Tuiles de l'image finale à recomposer (chemin GPU composé).
     private var finalDirty = Set<TileCoord>()
     /// Le trait en cours modifie le calque CPU (chemin CPU, ou outil qui lit les pixels).
@@ -349,6 +358,7 @@ public final class StackCanvas {
     /// Opacité, mode ou visibilité du calque actif changés (aperçu en direct) : sur le chemin GPU composé, l'image finale
     /// est à refaire ; sinon ce sont des uniformes du shader, rien à faire.
     public func activePropertiesChanged() {
+        program = nil
         if usesFastPath, composesAbove { finalDirty.formUnion(allTiles) }
     }
 
@@ -445,6 +455,8 @@ public final class StackCanvas {
             activeDirty.removeAll()
         }
         if !compositeDirty.isEmpty {
+            // Un autre calque a changé : les copies aplaties du programme sont à revoir.
+            program = nil
             recomposite(compositeDirty)
             if usesFastPath, composesAbove { finalDirty.formUnion(compositeDirty) }
             compositeDirty.removeAll()
@@ -487,6 +499,14 @@ public final class StackCanvas {
     private func encodeFinal(_ tiles: [TileCoord], into commands: any MTLCommandBuffer) {
         guard let gpu = gpuCompositor, let below, let active, let above, let index = rootIndexOfActive,
               let item = stack.item(activeID) else { return }
+        if usesProgram {
+            if program == nil { program = programBuilder.build(stack: stack, activeID: activeID, space: blendSpace) }
+            guard let program else { return }
+            gpu.runProgram(program, below: below.texture, active: active.texture, space: blendSpace, tiles: tiles,
+                           into: above.texture, commands: commands)
+            above.markChanged(tiles)
+            return
+        }
         let upper = Array(stack.children(of: nil).dropFirst(index + 1))
         gpu.composeFinal(below: below.texture, active: active.texture, activeMode: item.blendMode,
                          activeOpacity: item.isVisible ? item.opacity : 0, upper: upper, space: blendSpace, tiles: tiles,
@@ -541,23 +561,37 @@ public final class StackCanvas {
 
     // MARK: - Caches
 
+    /// Indice, parmi les éléments racine, du calque actif ou du groupe racine qui le contient.
     private var rootIndexOfActive: Int? {
-        stack.children(of: nil).firstIndex { $0.id == activeID }
+        var id = activeID
+        while let parent = stack.item(id)?.parent { id = parent }
+        return stack.children(of: nil).firstIndex { $0.id == id }
     }
 
     /// Chemin GPU possible ? Met aussi `composesAbove` à jour (modes non Normal au-dessus, composés sur le GPU).
     private func fastPathPossible() -> Bool {
         composesAbove = false
+        usesProgram = false
+        program = nil
         guard brush != nil, selection == nil, !paintingMask, let item = stack.item(activeID), let layer = item.layer,
-              layer.format == .rgba16Float, item.parent == nil, !item.isClipped, item.mask == nil,
-              let index = rootIndexOfActive else { return false }
-        let aboveItems = stack.children(of: nil).dropFirst(index + 1)
-        if let first = aboveItems.first, first.isClipped { return false }
-        let visible = aboveItems.filter(\.isVisible)
-        if visible.allSatisfy({ $0.blendMode == .normal }) { return true }
-        // Calques simples au-dessus (ni groupe, ni masque, ni écrêtage) : image finale composée sur le GPU.
-        guard gpuCompositor != nil, below?.isFullResolution == true, above != nil, GPUCompositor.supports(visible) else { return false }
+              layer.format == .rgba16Float, let index = rootIndexOfActive else { return false }
+        if item.parent == nil, !item.isClipped, item.mask == nil {
+            let aboveItems = stack.children(of: nil).dropFirst(index + 1)
+            if aboveItems.first?.isClipped != true {
+                let visible = aboveItems.filter(\.isVisible)
+                if visible.allSatisfy({ $0.blendMode == .normal }) { return true }
+                // Calques simples au-dessus (ni groupe, ni masque, ni écrêtage) : image finale composée sur le GPU.
+                if gpuCompositor != nil, below?.isFullResolution == true, above != nil, GPUCompositor.supports(visible) {
+                    composesAbove = true
+                    return true
+                }
+            }
+        }
+        // Cas général (calque actif dans un groupe, masqué ou écrêté ; groupes, masques, écrêtage au-dessus) :
+        // programme de composition exécuté sur le GPU.
+        guard let gpu = gpuCompositor, gpu.supportsPrograms, below?.isFullResolution == true, above != nil else { return false }
         composesAbove = true
+        usesProgram = true
         return true
     }
 

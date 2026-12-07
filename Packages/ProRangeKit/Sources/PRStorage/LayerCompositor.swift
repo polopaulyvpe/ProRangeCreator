@@ -19,6 +19,17 @@ public enum LayerCompositor {
         compositeChildren(of: nil, in: stack, coord: coord, range: rootRange, base: base(paper), space: space)
     }
 
+    /// Composite, sur transparent, des enfants `range` d'un groupe (ou de la racine si `parent` est nil).
+    public static func compositeChildrenTile(_ coord: TileCoord, stack: LayerStack, parent: UUID?, range: Range<Int>,
+                                             space: BlendSpace) -> [SIMD4<Float>] {
+        compositeChildren(of: parent, in: stack, coord: coord, range: range, base: base(nil), space: space)
+    }
+
+    /// Pixels d'un élément sur une tuile (masque compris, groupe composé sur transparent), ou nil s'il n'a rien ici.
+    public static func sourceTile(of item: StackItem, in stack: LayerStack, coord: TileCoord, space: BlendSpace) -> [SIMD4<Float>]? {
+        source(of: item, in: stack, coord: coord, space: space)
+    }
+
     static func base(_ paper: SIMD3<Float>?) -> [SIMD4<Float>] {
         let value = paper.map { SIMD4<Float>($0.x, $0.y, $0.z, 1) } ?? .zero
         return [SIMD4<Float>](repeating: value, count: TileSize.pixelCount)

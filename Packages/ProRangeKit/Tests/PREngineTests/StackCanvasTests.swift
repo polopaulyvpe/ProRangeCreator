@@ -114,7 +114,7 @@ final class StackCanvasTests: XCTestCase {
         stack.item(activeID)!.mask!.stamp(SphericalDab(center: [0, 0, -1], radius: 0.5, hardness: 1, color: [0, 0, 0, 1]))
         canvas.setNeedsRefresh()
         try frame(canvas, queue)
-        XCTAssertFalse(canvas.usesFastPath, "un masque impose le chemin CPU")
+        XCTAssertTrue(canvas.usesFastPath && canvas.composesAbove, "un masque : programme de composition sur le GPU")
         XCTAssertLessThan(mismatches(try render(canvas, renderer: renderer), reference(stack, space: .perceptual)).count, width * height * 3 / 200)
 
         // Peinture du masque (chemin CPU) : le trait modifie le masque et s'annule proprement.
@@ -230,6 +230,113 @@ final class StackCanvasTests: XCTestCase {
         try frame(canvas, queue)
         XCTAssertLessThan(mismatches(try render(canvas, renderer: renderer), reference(stack, space: .perceptual)).count,
                           width * height * 3 / 200, "opacité changée")
+    }
+
+    /// Chemin GPU général (programme de composition) : calque actif masqué, écrêté, dans des groupes imbriqués ; groupes,
+    /// masques et écrêtage au-dessus. L'image finale suit le compositeur CPU, avant et après un trait.
+    func testProgramMatchesCPUForGroupsMasksAndClipping() throws {
+        let device = try device()
+        let renderer = try PanoramaRenderer(device: device)
+        let queue = try XCTUnwrap(device.makeCommandQueue())
+
+        func paint(_ item: StackItem?, _ latitude: Double, _ longitude: Double, _ color: SIMD4<Float>) {
+            item?.layer?.stamp(SphericalDab(center: Equirect.direction(latitude: latitude, longitude: longitude), radius: 0.7,
+                                            hardness: 0.5, color: color))
+        }
+        func hide(_ stack: LayerStack, _ id: UUID, _ latitude: Double, _ longitude: Double) {
+            stack.addMask(id)
+            stack.item(id)?.mask?.stamp(SphericalDab(center: Equirect.direction(latitude: latitude, longitude: longitude),
+                                                     radius: 0.5, hardness: 0.7, color: [0, 0, 0, 1]))
+        }
+
+        // Calque actif masqué, un calque écrêté sur lui ; au-dessus, un groupe en Différence et un calque masqué en Ajout.
+        func maskedActive() -> (String, LayerStack, UUID) {
+            let (stack, activeID) = makeStack()
+            hide(stack, activeID, 0.1, 0.5)
+            let clipped = stack.addLayer(above: activeID)
+            paint(clipped, 0, 0.3, [0.2, 0.8, 0.9, 1])
+            stack.update(clipped!.id) { $0.isClipped = true; $0.blendMode = .multiply }
+            let first = stack.addLayer()
+            paint(first, 0.2, -0.4, [0.9, 0.3, 0.1, 0.8])
+            let second = stack.addLayer()
+            paint(second, -0.2, -0.2, [0.1, 0.4, 0.9, 1])
+            stack.update(second!.id) { $0.blendMode = .screen }
+            let group = stack.group([first!.id, second!.id])!
+            stack.update(group.id) { $0.blendMode = .difference; $0.opacity = 0.8 }
+            let masked = stack.addLayer()
+            paint(masked, 0, 1, [0.5, 0.5, 0.2, 1])
+            hide(stack, masked!.id, 0, 1.2)
+            stack.update(masked!.id) { $0.blendMode = .add }
+            return ("actif masqué", stack, activeID)
+        }
+
+        // Calque actif dans un groupe masqué en Incrustation : un frère dessous, un frère écrêté sur lui en Différence,
+        // et à la racine un calque écrêté sur le groupe.
+        func activeInGroup() -> (String, LayerStack, UUID) {
+            let (stack, activeID) = makeStack()
+            let lower = stack.addLayer(above: stack.items[0].id)
+            paint(lower, 0.1, 0.1, [0.7, 0.2, 0.9, 0.9])
+            stack.update(lower!.id) { $0.blendMode = .overlay }
+            let clipped = stack.addLayer(above: activeID)
+            paint(clipped, -0.1, 0.5, [0.9, 0.9, 0.2, 1])
+            stack.update(clipped!.id) { $0.isClipped = true; $0.blendMode = .difference }
+            let group = stack.group([lower!.id, activeID, clipped!.id])!
+            stack.update(group.id) { $0.blendMode = .overlay; $0.opacity = 0.85 }
+            hide(stack, group.id, 0.2, 0.2)
+            let onGroup = stack.addLayer(above: group.id)
+            paint(onGroup, 0, 0.4, [0.3, 0.6, 0.3, 1])
+            stack.update(onGroup!.id) { $0.isClipped = true; $0.blendMode = .multiply }
+            return ("actif dans un groupe", stack, activeID)
+        }
+
+        // Calque actif écrêté sur le calque du dessous, suivi d'un autre calque écrêté sur la même base.
+        func clippedActive() -> (String, LayerStack, UUID) {
+            let (stack, activeID) = makeStack()
+            stack.update(activeID) { $0.isClipped = true; $0.blendMode = .hardLight }
+            let next = stack.addLayer(above: activeID)
+            paint(next, 0.1, -0.2, [0.2, 0.3, 0.9, 1])
+            stack.update(next!.id) { $0.isClipped = true; $0.blendMode = .subtract }
+            return ("actif écrêté", stack, activeID)
+        }
+
+        // Groupes imbriqués : actif en Densité couleur + dans un groupe en Produit, lui-même dans un groupe en Écran avec un frère.
+        func nestedGroups() -> (String, LayerStack, UUID) {
+            let (stack, activeID) = makeStack()
+            stack.update(activeID) { $0.blendMode = .colorBurn }
+            let inner = stack.group([activeID])!
+            stack.update(inner.id) { $0.blendMode = .multiply }
+            let sibling = stack.addLayer(above: inner.id)
+            paint(sibling, -0.2, 0.6, [0.8, 0.4, 0.1, 0.7])
+            let outer = stack.group([inner.id, sibling!.id])!
+            stack.update(outer.id) { $0.blendMode = .screen; $0.opacity = 0.9 }
+            return ("groupes imbriqués", stack, activeID)
+        }
+
+        for (name, stack, activeID) in [maskedActive(), activeInGroup(), clippedActive(), nestedGroups()] {
+            let canvas = StackCanvas(stack: stack, device: device)
+            canvas.activeID = activeID
+            try frame(canvas, queue)
+            XCTAssertTrue(canvas.usesFastPath && canvas.composesAbove, "\(name) : programme GPU attendu")
+            var (count, worst) = mismatches(try render(canvas, renderer: renderer), reference(stack, space: .perceptual))
+            XCTAssertLessThan(count, width * height * 3 / 200, "\(name) : \(count) écarts > 0,01 (pire \(worst))")
+
+            canvas.beginStroke()
+            canvas.add([SphericalDab(center: Equirect.direction(latitude: 0.1, longitude: 0.3), radius: 0.4, hardness: 0.6,
+                                     color: [0.9, 0.6, 0.2, 1])])
+            try frame(canvas, queue)
+            XCTAssertTrue(canvas.usesFastPath, "\(name) : le trait reste sur le GPU")
+            XCTAssertNotNil(canvas.endStroke())
+            try frame(canvas, queue)
+            (count, worst) = mismatches(try render(canvas, renderer: renderer), reference(stack, space: .perceptual))
+            XCTAssertLessThan(count, width * height * 3 / 200, "\(name) après un trait : \(count) écarts > 0,01 (pire \(worst))")
+
+            // Opacité du calque actif changée en aperçu, sans rafraîchir les caches.
+            stack.update(activeID) { $0.opacity = 0.5 }
+            canvas.activePropertiesChanged()
+            try frame(canvas, queue)
+            (count, worst) = mismatches(try render(canvas, renderer: renderer), reference(stack, space: .perceptual))
+            XCTAssertLessThan(count, width * height * 3 / 200, "\(name) opacité : \(count) écarts > 0,01 (pire \(worst))")
+        }
     }
 
     /// Doigt (outil qui lit les pixels) : il modifie le calque CPU sans quitter le chemin GPU, et la texture du calque
