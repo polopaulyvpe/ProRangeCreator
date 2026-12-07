@@ -310,6 +310,7 @@ Fichier binaire en ajout seul, de la forme `[tag][longueur][JSON]` (trait, gomme
 - **Cache GPU des tuiles de calques** (`GPUCompositor`) : chaque tuile de calque envoyée au GPU (dessous, dessus, image finale) est gardée dans un tampon de 512 Ko avec la version du calque (`TiledLayer.contentVersion`) et réutilisée tant qu'il ne change pas. Peindre sous de nombreux calques de fusion ne recopie plus rien à chaque image ; changer de calque réutilise aussi les tuiles déjà envoyées. Budget 512 Mo, tuiles les plus anciennes libérées au-delà. Les dispatchs d'un même encodeur s'exécutent dans l'ordre (calque après calque).
 - **Mipmaps partielles** (`MipmapUpdater`) : seules les mipmaps des tuiles modifiées sont recalculées (moyenne 2 × 2 niveau par niveau), au lieu de toute la texture 8K à chaque image ; au-delà de 192 tuiles, `generateMipmaps`. Référence CPU `MipmapUpdater.downsample`, testée contre le GPU.
 - Mémoire GPU à 8K : trois textures RGBA16F avec mipmaps, soit environ 1,1 Go.
+- **Zoom au pixel près** : le zoom va jusqu'à 12 pixels de la toile sur la hauteur de l'écran (`ViewState.fovLimits`, `unfoldedSpanLimits`, selon `canvasWidth`). Au-delà de 3 pixels d'écran par pixel de toile, le shader échantillonne au plus proche : pixels nets, sans lissage (test `testCloseZoomShowsCrispPixels`).
 
 ## Outils sphériques (phase 5)
 

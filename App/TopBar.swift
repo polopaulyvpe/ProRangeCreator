@@ -192,7 +192,7 @@ struct ViewModeControl: View {
                     Toggle("Horizon verrouillé", isOn: Binding(get: { session.horizonLocked }, set: { session.setHorizonLocked($0) }))
                 }
             } label: {
-                Text(session.mode == .unfolded ? session.mode.label : "\(session.mode.label) · \(Int(session.fovDegrees))°")
+                Text(session.mode == .unfolded ? session.mode.label : "\(session.mode.label) · \(session.fovLabel)")
                     .font(.callout)
                     .monospacedDigit()
                     .foregroundStyle(.white.opacity(0.75))

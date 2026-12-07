@@ -120,11 +120,17 @@ final class CanvasSession {
     var lastExportURLs: [URL] = []
     @ObservationIgnored var exportCancel: CancelFlag?
     /// Lu à chaque image et modifié par les gestes : hors observation pour ne pas redessiner SwiftUI en continu.
-    @ObservationIgnored var view = ViewState()
+    @ObservationIgnored var view: ViewState = {
+        var state = ViewState()
+        state.canvasWidth = CanvasSession.canvasWidth
+        return state
+    }()
 
     private(set) var mode: ViewMode = .sphere
     private(set) var horizonLocked = false
     private(set) var fovDegrees = 90.0
+    /// Champ de vision affiché, au dixième de degré sous 10° (zoom jusqu'au pixel près).
+    var fovLabel: String { fovDegrees < 10 ? String(format: "%.1f°", fovDegrees) : "\(Int(fovDegrees))°" }
     private(set) var canUndo = false
     private(set) var canRedo = false
     var recentColors: [SIMD3<Double>] = []
@@ -933,6 +939,8 @@ final class CanvasSession {
         layerSelection = []
         if let copied = copiedLayer, copied.width != newStack.width || copied.height != newStack.height { copiedLayer = nil }
         stack = newStack
+        // Le zoom maximal dépend de la résolution : jusqu'au pixel près.
+        view.canvasWidth = newStack.width
         history = UndoRedoManager(maxSteps: preferences.historyLimit)
         // Les textures d'affichage ont la taille de la toile : une autre résolution (projet 4K après un 8K,
         // résolution réduite) demande une toile neuve, sinon le calque n'occupe qu'une partie de la texture.
@@ -1556,7 +1564,7 @@ struct CanvasToolbar: View {
                         .fixedSize()
                 }
                 if session.mode != .unfolded {
-                    Text("Champ \(Int(session.fovDegrees))°")
+                    Text("Champ \(session.fovLabel)")
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
                 }

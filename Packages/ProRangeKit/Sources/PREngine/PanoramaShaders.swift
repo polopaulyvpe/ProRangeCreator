@@ -358,9 +358,16 @@ enum PanoramaShaders {
         }
         bool perceptual = u.layer.w < 0.5;
         // Dessous (papier et calques inférieurs déjà composés), puis calque actif avec son mode, puis dessus (tout en Normal).
-        float4 c = pano.sample(s, uv, level(lod));
-        if (u.layer.x > 0.0) { c = compositeLayer(c, active.sample(s, activeUV, level(lod)), int(u.layer.y), u.layer.x, perceptual); }
-        if (u.layer.z > 0.5) { c = compositeLayer(c, above.sample(s, uv, level(lod)), 0, 1.0, perceptual); }
+        // Très près (un pixel de la toile couvre au moins 3 pixels de l'écran) : pixels nets, sans lissage.
+        bool crisp = pixelAngle * 3.0 < texelAngle;
+        float4 c = crisp ? pano.sample(nearestS, uv) : pano.sample(s, uv, level(lod));
+        if (u.layer.x > 0.0) {
+            float4 a = crisp ? active.sample(nearestS, activeUV) : active.sample(s, activeUV, level(lod));
+            c = compositeLayer(c, a, int(u.layer.y), u.layer.x, perceptual);
+        }
+        if (u.layer.z > 0.5) {
+            c = compositeLayer(c, crisp ? above.sample(nearestS, uv) : above.sample(s, uv, level(lod)), 0, 1.0, perceptual);
+        }
         // Arrière-plan : sa couleur, ou un damier gris quand il est caché (alpha nul).
         float3 paperColor = u.paper.rgb;
         if (u.paper.a < 0.5) {

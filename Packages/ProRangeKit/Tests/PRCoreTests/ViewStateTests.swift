@@ -87,10 +87,17 @@ final class ViewStateTests: XCTestCase {
 
     func testGestures() {
         var view = ViewState()
-        view.zoom(by: 10)
-        XCTAssertEqual(view.fov, ViewState.fovRange.lowerBound, accuracy: 1e-12)
-        view.zoom(by: 0.01)
+        // Zoom jusqu'au pixel près : 12 pixels de la toile sur la hauteur de l'écran au plus près.
+        for width in [2048, 4096, 8192] {
+            view.canvasWidth = width
+            view.zoom(by: 1e6)
+            XCTAssertEqual(view.fov, 12 * 2 * .pi / Double(width), accuracy: 1e-12, "\(width)")
+        }
+        view.zoom(by: 1e-6)
         XCTAssertEqual(view.fov, ViewState.fovRange.upperBound, accuracy: 1e-12)
+        view.mode = .unfolded
+        view.zoom(by: 1e6)
+        XCTAssertEqual(view.unfoldedSpan * Double(view.canvasWidth / 2), 12, accuracy: 1e-9, "12 pixels en hauteur en vue dépliée")
 
         view = ViewState()
         view.pan(byNDC: [0.2, 0], aspect: 1)

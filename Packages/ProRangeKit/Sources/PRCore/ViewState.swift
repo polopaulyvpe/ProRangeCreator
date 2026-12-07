@@ -133,6 +133,8 @@ public struct ProjectionParameters: Sendable, Equatable {
 public struct ViewState: Sendable, Equatable {
     public static let fovRange: ClosedRange<Double> = (20 * .pi / 180)...(150 * .pi / 180)
     public static let unfoldedSpanRange: ClosedRange<Double> = 0.05...1.25
+    /// Zoom maximal : environ 12 pixels de la toile sur la hauteur de l'écran (chaque pixel bien visible).
+    public static let closestPixels = 12.0
     private static let maxPitch = 89.9 * .pi / 180
 
     public var mode: ViewMode = .sphere
@@ -160,6 +162,21 @@ public struct ViewState: Sendable, Equatable {
 
     /// Avancement du morphing sphère → plan (animé par l'app lors du dépliage).
     public var morph = 0.0
+
+    /// Largeur de la toile en pixels (360°) : fixe le zoom maximal, jusqu'au pixel près.
+    public var canvasWidth = 4096
+
+    /// Champ de vision permis : du grand angle jusqu'à `closestPixels` pixels de la toile sur la hauteur de l'écran.
+    public var fovLimits: ClosedRange<Double> {
+        let closest = Self.closestPixels * 2 * .pi / Double(max(canvasWidth, 64))
+        return min(closest, Self.fovRange.lowerBound)...Self.fovRange.upperBound
+    }
+
+    /// Étendue permise en vue dépliée (part de la hauteur de la toile sur la hauteur de l'écran).
+    public var unfoldedSpanLimits: ClosedRange<Double> {
+        let closest = 2 * Self.closestPixels / Double(max(canvasWidth, 64))
+        return min(closest, Self.unfoldedSpanRange.lowerBound)...Self.unfoldedSpanRange.upperBound
+    }
 
     public init() {}
 
@@ -218,9 +235,9 @@ public struct ViewState: Sendable, Equatable {
     public mutating func zoom(by scale: Double) {
         guard scale > 0 else { return }
         switch mode {
-        case .sphere: fov = Self.clamp(fov / scale, Self.fovRange)
-        case .unfolded: unfoldedSpan = Self.clamp(unfoldedSpan / scale, Self.unfoldedSpanRange)
-        case .flat: flatFov = Self.clamp(flatFov / scale, Self.fovRange)
+        case .sphere: fov = Self.clamp(fov / scale, fovLimits)
+        case .unfolded: unfoldedSpan = Self.clamp(unfoldedSpan / scale, unfoldedSpanLimits)
+        case .flat: flatFov = Self.clamp(flatFov / scale, fovLimits)
         }
     }
 

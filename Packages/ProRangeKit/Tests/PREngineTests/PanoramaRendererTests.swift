@@ -50,6 +50,25 @@ final class PanoramaRendererTests: XCTestCase {
         XCTAssertEqual(out, pixels)
     }
 
+    /// Zoom au pixel près : quand un pixel de la toile couvre plusieurs pixels de l'écran, il est montré net
+    /// (filtrage linéaire demandé, mais chaque pixel affiché est exactement un texel, sans mélange).
+    func testCloseZoomShowsCrispPixels() throws {
+        let device = try device()
+        let renderer = try PanoramaRenderer(device: device)
+        let (texture, pixels) = try makeTestTexture(device, width: 64, height: 32)
+        let texels = Set(stride(from: 0, to: pixels.count, by: 4).map { Array(pixels[$0..<($0 + 4)]) })
+        var view = ViewState()
+        view.mode = .unfolded
+        view.morph = 1
+        view.canvasWidth = 64
+        view.unfoldedSpan = 0.25 // 8 texels sur 64 pixels de haut : 8 pixels d'écran par texel
+        let uniforms = ViewUniforms(view.parameters(aspect: 2), viewportHeight: 64, textureHeight: 32)
+        let out = try renderer.renderOffscreen(panorama: texture, width: 128, height: 64, uniforms: uniforms)
+        var blended = 0
+        for i in stride(from: 0, to: out.count, by: 4) where !texels.contains(Array(out[i..<(i + 4)])) { blended += 1 }
+        XCTAssertEqual(blended, 0, "pixels lissés au lieu d'être nets")
+    }
+
     /// En vue sphère, chaque pixel montre le texel visé par la direction de référence CPU.
     func testSphereViewMatchesCPUDirections() throws {
         let device = try device()
