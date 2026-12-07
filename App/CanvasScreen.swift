@@ -47,7 +47,8 @@ enum PaintTool: String, CaseIterable {
     }
 
     /// Outils qui lisent les pixels pendant le trait : chemin CPU.
-    var needsCPU: Bool { self == .smudge || self == .clone || self == .liquify || self == .effect }
+    // Le doigt n'en fait pas partie : il a son kernel GPU (`StackCanvas.smudge`).
+    var needsCPU: Bool { self == .clone || self == .liquify || self == .effect }
 }
 
 /// État de l'écran Toile : un calque, l'historique, la vue, les outils et l'affichage.

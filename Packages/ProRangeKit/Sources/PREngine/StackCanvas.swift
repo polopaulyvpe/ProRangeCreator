@@ -263,6 +263,39 @@ public final class StackCanvas {
         }
     }
 
+    /// Doigt : sur le chemin GPU, les dabs sont posés par le kernel `smudgeDab` à la prochaine image (aucun calcul CPU) ;
+    /// sinon, sur le calque CPU (`TiledLayer.smudge`, la référence).
+    public func smudge(_ dabs: [BrushEngine.SmudgeDab], blur: Float, keepCoverage: Bool) {
+        guard stroking, !dabs.isEmpty else { return }
+        if gpuStroke, brush != nil {
+            pendingSmudge.append(contentsOf: dabs)
+            smudgeBlur = blur
+            smudgeKeepsCoverage = keepCoverage
+        } else {
+            for item in dabs {
+                edit { $0.smudge(item.dab, from: item.previous, strength: item.strength, blur: blur, keepCoverage: keepCoverage) }
+            }
+        }
+    }
+
+    private var pendingSmudge: [BrushEngine.SmudgeDab] = []
+    private var smudgeBlur: Float = 0
+    private var smudgeKeepsCoverage = false
+
+    /// Pose les dabs du doigt en attente sur la texture du calque actif ; l'instantané réutilise la copie d'avant le trait.
+    private func flushSmudge(into commands: any MTLCommandBuffer) {
+        guard let brush, let active, !pendingSmudge.isEmpty else { return }
+        if strokeOriginalTexture == nil {
+            strokeOriginalTexture = brush.makeStrokeTexture(width: active.texture.width, height: active.texture.height)
+        }
+        guard let snapshot = strokeOriginalTexture else { return }
+        let touched = brush.encodeSmudge(pendingSmudge, blur: smudgeBlur, keepCoverage: smudgeKeepsCoverage,
+                                         layer: active.texture, snapshot: snapshot, commandBuffer: commands)
+        pendingSmudge = []
+        strokeTiles.formUnion(touched)
+        activeTextureChanged(touched)
+    }
+
     /// Modification libre du calque CPU pendant un trait commencé avec `forceCPU` (doigt, clonage) ou sur le chemin CPU :
     /// `body` renvoie les tuiles touchées. Avec une sélection, le résultat y est limité.
     public func edit(_ body: (TiledLayer) -> Set<TileCoord>) {
@@ -387,6 +420,7 @@ public final class StackCanvas {
         strokeStyle = nil
         if gpuStroke {
             pending = []
+            pendingSmudge = []
             predicted = []
             waitForGPU()
             activeDirty.formUnion(strokeTiles.union(predictionTiles))
@@ -635,6 +669,11 @@ public final class StackCanvas {
     }
 
     private func flushPending(into commands: any MTLCommandBuffer) {
+        flushBrush(into: commands)
+        flushSmudge(into: commands)
+    }
+
+    private func flushBrush(into commands: any MTLCommandBuffer) {
         guard let brush, let active, !pending.isEmpty else { return }
         let lock = stack.item(activeID)?.alphaLock == true
         let touched: Set<TileCoord>

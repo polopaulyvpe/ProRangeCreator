@@ -75,17 +75,19 @@ extension CanvasSession {
     func applySmudge(_ centers: [Vec3], pressure: Double) {
         let blur = Float(smudgeBlur)
         let keep = smudgeKeepsCoverage
+        // Tous les dabs de l'événement d'un coup : sur le chemin GPU, ils sont posés par le kernel à la prochaine image.
+        var dabs: [BrushEngine.SmudgeDab] = []
         for center in centers {
             let images = symmetry.images(of: center)
             for (i, image) in images.enumerated() where i < smudgePrevious.count {
                 let previous = smudgePrevious[i]
                 let dab = dab(at: image, pressure: pressure)
                 // La pression (opacité du dab) dose aussi le doigt : appuyer fort traîne plus.
-                let strength = Float(smudgeStrength) * dab.color.w
-                canvas?.edit { $0.smudge(dab, from: previous, strength: strength, blur: blur, keepCoverage: keep) }
+                dabs.append(BrushEngine.SmudgeDab(dab: dab, previous: previous, strength: Float(smudgeStrength) * dab.color.w))
                 smudgePrevious[i] = image
             }
         }
+        canvas?.smudge(dabs, blur: blur, keepCoverage: keep)
     }
 
     /// Comme le pinceau : la couleur utilisée rejoint les récentes.

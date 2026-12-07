@@ -270,4 +270,46 @@ final class StackCanvasTests: XCTestCase {
         for coord in layer.storedTiles { XCTAssertEqual(canvas.active?.readTile(coord), layer.tileBytes(coord), "\(coord)") }
         canvas.forceCPU = false
     }
+
+    /// Doigt sur le GPU (`smudgeDab`) contre la référence CPU (`TiledLayer.smudge`), avec et sans flou.
+    func testGPUSmudgeMatchesCPU() throws {
+        let device = try device()
+        let queue = try XCTUnwrap(device.makeCommandQueue())
+        for (blur, keep) in [(Float(0), false), (Float(0.5), true)] {
+            let (stack, activeID) = makeStack()
+            let canvas = StackCanvas(stack: stack, device: device)
+            canvas.activeID = activeID
+            try frame(canvas, queue)
+            XCTAssertTrue(canvas.usesFastPath)
+            let layer = try XCTUnwrap(stack.item(activeID)?.layer)
+            let cpu = layer.duplicate()
+            let centers = (0..<6).map { Equirect.direction(latitude: -0.15 + 0.03 * Double($0), longitude: 0.1 + 0.08 * Double($0)) }
+            var dabs: [BrushEngine.SmudgeDab] = []
+            for i in 1..<centers.count {
+                let dab = SphericalDab(center: centers[i], radius: 0.25, hardness: 0.4, color: [0, 0, 0, 1])
+                cpu.smudge(dab, from: centers[i - 1], strength: 0.8, blur: blur, keepCoverage: keep)
+                dabs.append(BrushEngine.SmudgeDab(dab: dab, previous: centers[i - 1], strength: 0.8))
+            }
+            canvas.beginStroke()
+            canvas.smudge(dabs, blur: blur, keepCoverage: keep)
+            try frame(canvas, queue)
+            let result = try XCTUnwrap(canvas.endStroke())
+            XCTAssertFalse(result.deltas.isEmpty)
+            var count = 0
+            var total = 0
+            var worst: Float = 0
+            for coord in Set(cpu.storedTiles).union(layer.storedTiles) {
+                let gpu = layer.tileFloatPixels(coord)
+                let reference = cpu.tileFloatPixels(coord)
+                for i in gpu.indices {
+                    let diff = simd_abs(gpu[i] - reference[i]).max()
+                    worst = max(worst, diff)
+                    if diff > 0.01 { count += 1 }
+                    total += 1
+                }
+            }
+            XCTAssertLessThan(count, total / 200, "flou \(blur) : \(count) écarts > 0,01 sur \(total) (pire \(worst))")
+            XCTAssertLessThan(worst, 0.15, "flou \(blur)")
+        }
+    }
 }

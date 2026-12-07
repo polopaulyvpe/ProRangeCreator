@@ -37,7 +37,29 @@ public final class BrushEngine {
         var grainExtra: SIMD4<Float> // niveau de réduction, inutilisés
     }
 
+    /// Paramètres de `smudgeDab` (doigt).
+    struct GPUSmudge {
+        var m0: SIMD4<Float>       // colonnes de la rotation dab → dab précédent
+        var m1: SIMD4<Float>
+        var m2: SIMD4<Float>
+        var params: SIMD4<Float>   // force (× opacité), rayon du flou (radians), garder la couverture, inutilisé
+    }
+
+    /// Un dab du doigt : la couleur est reprise autour de `previous` (centre du dab précédent).
+    public struct SmudgeDab: Sendable {
+        public var dab: SphericalDab
+        public var previous: Vec3
+        public var strength: Float
+
+        public init(dab: SphericalDab, previous: Vec3, strength: Float) {
+            self.dab = dab
+            self.previous = previous
+            self.strength = strength
+        }
+    }
+
     public let device: any MTLDevice
+    private let smudgePipeline: any MTLComputePipelineState
     private let pipeline: any MTLComputePipelineState
     private let maskPipeline: any MTLComputePipelineState
     private let maskColorPipeline: any MTLComputePipelineState
@@ -61,6 +83,7 @@ public final class BrushEngine {
         maskPipeline = try pipeline("stampMask")
         maskColorPipeline = try pipeline("stampMaskColor")
         applyPipeline = try pipeline("applyStroke")
+        smudgePipeline = try pipeline("smudgeDab")
         func sampler(_ mode: MTLSamplerAddressMode) throws -> any MTLSamplerState {
             let desc = MTLSamplerDescriptor()
             desc.minFilter = .linear
@@ -344,6 +367,49 @@ public final class BrushEngine {
         let side = TileSize.side
         let group = MTLSize(width: 16, height: 16, depth: 1)
         encoder.dispatchThreadgroups(MTLSize(width: side / 16, height: side / 16, depth: coords.count), threadsPerThreadgroup: group)
+    }
+
+    /// Doigt sur le GPU (référence CPU : `TiledLayer.smudge`). Pour chaque dab, dans l'ordre : les tuiles du dab et de la
+    /// zone source sont recopiées de `layer` dans `snapshot` (état d'avant ce dab), puis chaque texel du dab mélange sa
+    /// couleur avec celle lue (bilinéaire, flou à 7 points) à travers la rotation dab → dab précédent.
+    /// `blur` (0 à 1) et `keepCoverage` comme sur le CPU. Renvoie les tuiles modifiées.
+    @discardableResult
+    public func encodeSmudge(_ dabs: [SmudgeDab], blur: Float, keepCoverage: Bool, layer: any MTLTexture,
+                             snapshot: any MTLTexture, commandBuffer: any MTLCommandBuffer) -> Set<TileCoord> {
+        var touched = Set<TileCoord>()
+        let width = layer.width, height = layer.height
+        let pixelAngle = Double.pi / Double(height)
+        for item in dabs {
+            let prepared = prepare(item.dab, width: width, height: height, space: .perceptual, alphaLock: false)
+            guard !prepared.regions.isEmpty else { continue }
+            let reach = Double(min(1, max(0, blur))) * item.dab.radius * 0.5
+            let evaluator = DabEvaluator(item.dab, pixelAngle: pixelAngle)
+            let source = EquirectSpan(center: item.previous, radius: evaluator.reach + reach + 2 * pixelAngle,
+                                      width: width, height: height)
+            var copied = Set(prepared.tiles)
+            for columns in source.columns {
+                copied.formUnion(Self.tiles(columns: columns, rows: source.rows))
+            }
+            if let blit = commandBuffer.makeBlitCommandEncoder() {
+                for coord in copied { copyTile(coord, from: layer, to: snapshot, blit: blit) }
+                blit.endEncoding()
+            }
+            guard let encoder = commandBuffer.makeComputeCommandEncoder() else { break }
+            let back = Sphere.rotation(from: item.dab.center, to: item.previous)
+            func column(_ v: SIMD3<Double>) -> SIMD4<Float> { SIMD4<Float>(Float(v.x), Float(v.y), Float(v.z), 0) }
+            var params = GPUSmudge(m0: column(back.columns.0), m1: column(back.columns.1), m2: column(back.columns.2),
+                                   params: SIMD4<Float>(item.strength, Float(reach), keepCoverage ? 1 : 0, 0))
+            encoder.setComputePipelineState(smudgePipeline)
+            encoder.setTexture(layer, index: 0)
+            encoder.setTexture(snapshot, index: 3)
+            encoder.setBytes(&params, length: MemoryLayout<GPUSmudge>.stride, index: 1)
+            encoder.setSamplerState(clampSampler, index: 0)
+            encoder.setSamplerState(repeatSampler, index: 1)
+            dispatch([prepared], encoder: encoder)
+            encoder.endEncoding()
+            touched.formUnion(prepared.tiles)
+        }
+        return touched
     }
 
     static let source = """
@@ -690,6 +756,81 @@ public final class BrushEngine {
             if (stroke.lock.x > 0.5) { dst = lockAlpha(dst, before); }
         }
         layer.write(dst, p);
+    }
+
+    struct Smudge {
+        float4 m0;
+        float4 m1;
+        float4 m2;
+        float4 params;
+    };
+
+    // Texel de l'instantané, longitude bouclée, latitude bornée (comme `LayerSampler.texel`).
+    static float4 snapshotTexel(texture2d<float, access::read> t, int x, int y) {
+        int w = int(t.get_width());
+        int h = int(t.get_height());
+        x = ((x % w) + w) % w;
+        y = clamp(y, 0, h - 1);
+        return t.read(uint2(x, y));
+    }
+
+    // Lecture bilinéaire dans une direction (comme `LayerSampler.sample(direction:)`).
+    static float4 snapshotSample(texture2d<float, access::read> t, float3 d) {
+        float u = atan2(d.x, -d.z) / (2.0 * PI) + 0.5;
+        float v = acos(clamp(d.y, -1.0, 1.0)) / PI;
+        float fx = u * float(t.get_width()) - 0.5;
+        float fy = v * float(t.get_height()) - 0.5;
+        float x0 = floor(fx);
+        float y0 = floor(fy);
+        float tx = fx - x0;
+        float ty = fy - y0;
+        int ix = int(x0);
+        int iy = int(y0);
+        float4 top = mix(snapshotTexel(t, ix, iy), snapshotTexel(t, ix + 1, iy), tx);
+        float4 bottom = mix(snapshotTexel(t, ix, iy + 1), snapshotTexel(t, ix + 1, iy + 1), tx);
+        return mix(top, bottom, ty);
+    }
+
+    // Doigt : chaque texel du dab reprend la couleur lue à travers la rotation vers le dab précédent (voir `TiledLayer.smudge`).
+    kernel void smudgeDab(texture2d<float, access::write> layer [[texture(0)]],
+                          texture2d<float> shape [[texture(1)]],
+                          texture2d<float> grain [[texture(2)]],
+                          texture2d<float, access::read> snapshot [[texture(3)]],
+                          constant Dab& dab [[buffer(0)]],
+                          constant Smudge& sm [[buffer(1)]],
+                          sampler clampSampler [[sampler(0)]],
+                          sampler repeatSampler [[sampler(1)]],
+                          uint2 gid [[thread_position_in_grid]]) {
+        int width = int(layer.get_width());
+        int height = int(layer.get_height());
+        uint2 p = uint2(0, 0);
+        float a = 0.0;
+        float ceiling = 0.0;
+        if (!dabTexel(dab, width, height, gid, shape, grain, clampSampler, repeatSampler, p, a, ceiling)) { return; }
+        float theta = (float(p.y) + 0.5) / float(height) * PI;
+        float phi = ((float(p.x) + 0.5) / float(width) - 0.5) * 2.0 * PI;
+        float s = sin(theta);
+        float3 d = float3(s * sin(phi), cos(theta), -s * cos(phi));
+        float3 c = normalize(sm.m0.xyz * d.x + sm.m1.xyz * d.y + sm.m2.xyz * d.z);
+        float reach = sm.params.y;
+        float4 src = snapshotSample(snapshot, c);
+        if (reach > 0.0) {
+            float3 east = cross(c, float3(0.0, 1.0, 0.0));
+            east = length(east) < 1e-6 ? float3(1.0, 0.0, 0.0) : normalize(east);
+            float3 north = cross(east, c);
+            for (int k = 0; k < 6; k++) {
+                float angle = float(k) * PI / 3.0;
+                float3 dir = east * cos(angle) + north * sin(angle);
+                src += snapshotSample(snapshot, c * cos(reach) + dir * sin(reach));
+            }
+            src /= 7.0;
+        }
+        float4 dst = snapshot.read(p);
+        float4 mixed = dst + (src - dst) * (a * sm.params.x);
+        if (sm.params.z > 0.5 && mixed.w < dst.w) {
+            mixed = mixed.w > 1e-6 ? float4(mixed.rgb * (dst.w / mixed.w), dst.w) : dst;
+        }
+        layer.write(mixed, p);
     }
     """
 }
