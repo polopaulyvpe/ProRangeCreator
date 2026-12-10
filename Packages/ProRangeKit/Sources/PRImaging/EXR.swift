@@ -144,7 +144,7 @@ public enum EXRWriter {
                 let k = name == "R" ? 0 : name == "G" ? 1 : name == "B" ? 2 : 3
                 for x in 0..<width {
                     let v = band[row + x][k]
-                    if pixelType == .half { w.append(Float16(v)) } else { w.append(v) }
+                    if pixelType == .half { w.append(Float16(min(65504, max(-65504, v)))) } else { w.append(v) }
                 }
             }
         }

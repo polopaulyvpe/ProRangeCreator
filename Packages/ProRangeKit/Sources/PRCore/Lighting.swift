@@ -169,16 +169,31 @@ public struct LightSource: Codable, Equatable, Sendable {
     /// Plus grande valeur gardée dans un calque 16 bits (demi-flottant, max 65 504) : au-delà, la source est écrêtée.
     public static let halfFloatLimit: Float = 65000
 
-    /// Radiance la plus forte de la source (pour le ciel : celle de son soleil).
-    public var peakRadiance: Float {
-        guard kind == .sky else { return radiance.max() }
-        guard let sunEV else { return 0 }
-        var disc = self
-        disc.kind = .sun
-        disc.ev = sunEV
+    /// Soleil d'un ciel physique (disque à énergie constante), nil pour les autres sources ou un ciel sans soleil.
+    public var skySun: LightSource? {
+        guard kind == .sky, let sunEV else { return nil }
+        var disc = LightSource(kind: .sun, longitude: longitude, latitude: latitude)
+        disc.size = size
         disc.softness = 0.1
+        disc.kelvin = kelvin
+        disc.usesKelvin = usesKelvin
+        disc.color = color
+        disc.ev = sunEV
         disc.constantEnergy = true
-        return disc.radiance.max()
+        return disc
+    }
+
+    /// Source qui émet la radiance la plus forte : elle-même, ou le soleil du ciel.
+    public var emitter: LightSource? { kind == .sky ? skySun : self }
+
+    /// Radiance la plus forte de la source (pour le ciel : celle de son soleil).
+    public var peakRadiance: Float { emitter?.radiance.max() ?? 0 }
+
+    /// Radiance retirée par l'écrêtage des calques 16 bits (nulle si la source tient) : rendue à l'export flottant.
+    public var clippedExcess: SIMD3<Float> {
+        guard let emitter else { return .zero }
+        let r = emitter.radiance
+        return r - pointwiseMin(r, SIMD3<Float>(repeating: Self.halfFloatLimit))
     }
 
     /// Vrai si la source dépasse ce qu'un calque 16 bits peut garder : l'agrandir ou baisser son intensité.
@@ -286,15 +301,7 @@ public struct PhysicalSky: Sendable {
         }
         let g = irradiance * (light.groundAlbedo / Double.pi)
         ground = SIMD3<Float>(Float(g.x), Float(g.y), Float(g.z))
-        if let sunEV = light.sunEV {
-            var disc = LightSource(kind: .sun, longitude: light.longitude, latitude: light.latitude)
-            disc.size = light.size
-            disc.softness = 0.1
-            disc.kelvin = light.kelvin
-            disc.usesKelvin = light.usesKelvin
-            disc.color = light.color
-            disc.ev = sunEV
-            disc.constantEnergy = true
+        if let disc = light.skySun {
             sunDisc = disc
             sunRadiance = pointwiseMin(disc.radiance, SIMD3<Float>(repeating: LightSource.halfFloatLimit))
         }

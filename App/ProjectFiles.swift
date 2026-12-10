@@ -362,6 +362,9 @@ struct ExportSheet: View {
     @State private var exposure = 0.0
     @State private var toneMapping: ToneMapping = .clip
     @State private var upscale = false
+    @State private var fullPower = true
+    /// Lumières plus fortes que ce que gardent les calques 16 bits (soleil réel, lampes).
+    private var hasClippedLights: Bool { session.stack.items.contains { $0.isVisible && $0.light?.exceedsHalfFloat == true } }
 
     private var upscaling: Bool { upscale && layout == .equirectangular }
 
@@ -384,7 +387,8 @@ struct ExportSheet: View {
                                      orientation: ExportOrientation(yawDegrees: base.yawDegrees + extraYaw, flipHorizontal: flip),
                                      layout: layout,
                                      display: DisplayTransform(exposure: exposure, toneMapping: toneMapping),
-                                     upscale: upscaling ? 2 : 1)
+                                     upscale: upscaling ? 2 : 1,
+                                     fullPowerLights: fullPower)
     }
 
     private var availableDownscales: [Int] { [1, 2, 4, 8, 16].filter { session.stack.width / $0 >= 512 } }
@@ -392,6 +396,7 @@ struct ExportSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                renderSection
                 formatSection
                 Section("Contenu") {
                     Picker("Calques", selection: $activeLayerOnly) {
@@ -449,9 +454,36 @@ struct ExportSheet: View {
             .onAppear {
                 exposure = session.exposure
                 toneMapping = session.toneMapping
+                if hasClippedLights { pixelType = .float }
             }
         }
         .interactiveDismissDisabled(session.isExporting)
+    }
+
+    /// HDRI d'éclairage pour Blender, Maya, 3ds Max, Cinema 4D, Houdini, Unreal, Unity… : réglages conseillés en un geste.
+    private var renderSection: some View {
+        Section {
+            Button("Réglages HDRI pour la 3D", systemImage: "cube.transparent") {
+                kind = .exr
+                pixelType = .float
+                compression = .zip
+                includeAlpha = false
+                includePaper = true
+                layout = .equirectangular
+                fullPower = true
+            }
+            if hasClippedLights {
+                Toggle("Lumières à pleine puissance", isOn: $fullPower)
+                if fullPower, !format.keepsFullFloat {
+                    Text("Ce format plafonne à 65 504 : choisis EXR 32 bits, TIFF 32 bits ou Radiance pour garder le soleil entier.")
+                        .font(.caption).foregroundStyle(.orange)
+                }
+            }
+        } header: {
+            Text("Pour la 3D")
+        } footer: {
+            Text("EXR 32 bits linéaire (Rec.709), ZIP, sans alpha, équirectangulaire 2:1 : se charge tel quel dans un World de Blender, un aiSkyDomeLight de Maya, un dôme V-Ray ou Corona, Redshift, Octane, Karma ou Unreal. Les lumières à pleine puissance gardent l'énergie réelle du soleil (ombres nettes) au lieu de l'écrêter à 65 000. Si l'image arrive tournée dans ton logiciel, corrige-la avec le décalage de lacet.")
+        }
     }
 
     private var formatSection: some View {

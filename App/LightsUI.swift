@@ -68,7 +68,7 @@ extension CanvasSession {
 
     private func warnIfClipped(_ light: LightSource) {
         if light.exceedsHalfFloat {
-            showToast("Lumière plus forte que ce que garde un calque 16 bits : écrêtée. Agrandis-la ou baisse son intensité.")
+            showToast("Lumière plus forte que ce que garde un calque 16 bits : écrêtée à l'écran, rendue entière à l'export EXR 32 bits.")
         }
     }
 
@@ -278,7 +278,7 @@ struct LightsPanel: View {
             Text(String(format: "Radiance au centre : %.4g · angle solide : %.3g sr", Double(Photometry.luminance(draft.kind == .sky ? .zero : draft.radiance)), draft.solidAngle))
                 .font(.caption).foregroundStyle(.white.opacity(0.6))
             if draft.exceedsHalfFloat {
-                Text("Trop forte pour un calque 16 bits (max 65 000) : elle sera écrêtée. Agrandis-la ou baisse son intensité.")
+                Text("Plus forte qu'un calque 16 bits (max 65 000) : écrêtée dans l'app, rendue à pleine puissance à l'export EXR 32 bits, TIFF 32 bits ou Radiance.")
                     .font(.caption).foregroundStyle(.orange)
             }
         }

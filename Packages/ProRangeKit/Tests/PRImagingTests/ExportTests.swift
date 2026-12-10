@@ -220,3 +220,46 @@ final class ExportTests: XCTestCase {
         return pixels
     }
 }
+
+extension ExportTests {
+    /// Soleil plus fort que les calques 16 bits : l'export flottant à pleine puissance rend toute son énergie
+    /// (éclairement de face ≈ 2^EV), l'export ordinaire reste écrêté à 65 000.
+    func testFullPowerLightsKeepTheSunEnergy() throws {
+        var sun = LightSource(kind: .sun, longitude: 0, latitude: 0.6)
+        sun.size = 3 * .pi / 180
+        sun.ev = 16
+        XCTAssertTrue(sun.exceedsHalfFloat)
+        let layer = TiledLayer(name: "Soleil", width: 512, height: 256)
+        var item = StackItem(kind: .layer(layer), name: "Soleil")
+        item.light = sun
+        LightRasterizer.render(sun, into: layer)
+        let stack = LayerStack(width: 512, height: 256, items: [item])
+
+        func energy(_ fullPower: Bool) throws -> (Double, Float) {
+            let url = directory.appendingPathComponent("sun-\(fullPower).exr")
+            try PanoramaExporter.export(stack, as: .exr(.float, .zip, includeAlpha: false),
+                                        options: PanoramaExportOptions(paper: nil, fullPowerLights: fullPower), to: url)
+            let image = try EXRReader.read(url)
+            var sum = 0.0
+            var peak: Float = 0
+            let pixelAngle = (2 * Double.pi / 512) * (Double.pi / 256)
+            for y in 0..<256 {
+                let latitude = (0.5 - (Double(y) + 0.5) / 256) * Double.pi
+                for x in 0..<512 {
+                    let p = image.pixels[y * 512 + x]
+                    let luminance = Photometry.luminance(SIMD3<Float>(p.x, p.y, p.z))
+                    sum += Double(luminance) * cos(latitude) * pixelAngle
+                    peak = max(peak, max(p.x, max(p.y, p.z)))
+                }
+            }
+            return (sum, peak)
+        }
+
+        let (full, fullPeak) = try energy(true)
+        XCTAssertEqual(full / exp2(16), 1, accuracy: 0.12, "énergie du soleil rendue")
+        XCTAssertGreaterThan(fullPeak, 1e6)
+        let (clipped, clippedPeak) = try energy(false)
+        XCTAssertLessThanOrEqual(clippedPeak, LightSource.halfFloatLimit * 1.001)
+        XCTAssertLessThan(clipped, full / 100)
+    }
+}

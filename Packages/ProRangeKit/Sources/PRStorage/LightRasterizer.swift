@@ -88,4 +88,61 @@ public enum LightRasterizer {
         }
         return result
     }
+
+    /// Lumière écrêtée de la pile, prête à être rendue à pleine puissance.
+    public struct ClippedLight: Sendable {
+        public let light: LightSource
+        /// Radiance qui manque aux pixels du calque (× couverture), opacité du calque et des groupes comprise.
+        public let excess: SIMD3<Float>
+        public let tiles: Set<TileCoord>
+    }
+
+    /// Lumières visibles (calque et groupes parents) dont l'écrêtage 16 bits a retiré de l'énergie.
+    public static func clippedLights(in stack: LayerStack) -> [ClippedLight] {
+        let byID = Dictionary(stack.items.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var result: [ClippedLight] = []
+        for item in stack.items {
+            guard let light = item.light, item.isVisible, !item.isReference, light.exceedsHalfFloat else { continue }
+            var opacity = item.opacity
+            var visible = true
+            var parent = item.parent
+            while let id = parent, let group = byID[id] {
+                visible = visible && group.isVisible
+                opacity *= group.opacity
+                parent = group.parent
+            }
+            guard visible, opacity > 0, let emitter = light.emitter else { continue }
+            let excess = light.clippedExcess * opacity
+            result.append(ClippedLight(light: light, excess: excess,
+                                       tiles: affectedTiles(emitter, width: stack.width, height: stack.height)))
+        }
+        return result
+    }
+
+    /// Ajoute aux pixels composés d'une tuile l'énergie que l'écrêtage avait retirée (export flottant).
+    /// Approximation : ce qui est peint par-dessus la lumière ne la masque pas pour cette part.
+    public static func addExcess(_ lights: [ClippedLight], to pixels: inout [SIMD4<Float>], at coord: TileCoord,
+                                 width: Int, height: Int) {
+        let side = TileSize.side
+        let offsets: [(Double, Double)] = [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)]
+        for clipped in lights where clipped.tiles.contains(coord) {
+            guard let emitter = clipped.light.emitter else { continue }
+            for y in 0..<side {
+                let py = coord.y * side + y
+                guard py < height else { continue }
+                for x in 0..<side {
+                    let px = coord.x * side + x
+                    guard px < width else { continue }
+                    var cover = 0.0
+                    for (sx, sy) in offsets {
+                        let d = Equirect.direction(u: (Double(px) + sx) / Double(width), v: (Double(py) + sy) / Double(height))
+                        cover += emitter.coverage(d)
+                    }
+                    guard cover > 0 else { continue }
+                    let add = clipped.excess * Float(cover / 4)
+                    pixels[y * side + x] += SIMD4<Float>(add.x, add.y, add.z, 0)
+                }
+            }
+        }
+    }
 }

@@ -23,6 +23,16 @@ public enum PanoramaFormat: Hashable, Sendable {
         }
     }
 
+    /// Garde les valeurs au-delà de 65 504 (flottant 32 bits ou RGBE) : nécessaire pour un soleil à pleine puissance.
+    public var keepsFullFloat: Bool {
+        switch self {
+        case let .exr(pixelType, _, _): pixelType == .float
+        case .hdr: true
+        case let .tiff(bitsPerSample, _): bitsPerSample == 32
+        case .png, .jpeg: false
+        }
+    }
+
     /// Format d'écran (8/16 bits entiers) : on y applique `DisplayTransform` ; les autres gardent le HDR linéaire.
     public var isDisplayReferred: Bool {
         switch self {
@@ -43,9 +53,14 @@ public struct PanoramaExportOptions: Sendable {
     public var display: DisplayTransform
     /// Agrandissement de l'équirectangulaire (1 ou 2) : image plus grande que la toile, sans détail en plus.
     public var upscale: Int
+    /// Lumières à pleine puissance : le soleil et les sources plus fortes que 65 000 ne sont pas écrêtés
+    /// (EXR 32 bits, TIFF 32 bits, Radiance ; ignoré par les autres formats).
+    public var fullPowerLights: Bool
 
     public init(downscale: Int = 1, paper: SIMD3<Float>? = [1, 1, 1], orientation: ExportOrientation = .identity,
-                layout: PanoramaLayout = .equirectangular, display: DisplayTransform = DisplayTransform(), upscale: Int = 1) {
+                layout: PanoramaLayout = .equirectangular, display: DisplayTransform = DisplayTransform(), upscale: Int = 1,
+                fullPowerLights: Bool = false) {
+        self.fullPowerLights = fullPowerLights
         self.downscale = downscale
         self.paper = paper
         self.orientation = orientation
@@ -65,14 +80,22 @@ public struct LayerRowSource {
     private let empty: SIMD4<Float>
 
     /// Toute la pile : modes de fusion, masques, groupes et écrêtage, sur le papier (ou transparent si `paper` est nil).
-    public init(stack: LayerStack, downscale: Int = 1, paper: SIMD3<Float>?, space: BlendSpace = .perceptual) {
+    /// `fullPowerLights` : les lumières écrêtées par les calques 16 bits retrouvent leur vraie radiance (export flottant).
+    public init(stack: LayerStack, downscale: Int = 1, paper: SIMD3<Float>?, space: BlendSpace = .perceptual,
+                fullPowerLights: Bool = false) {
         precondition(downscale >= 1 && downscale.nonzeroBitCount == 1 && downscale <= TileSize.side, "réduction invalide")
         sourceWidth = stack.width
         sourceHeight = stack.height
         self.downscale = downscale
         let occupied = LayerCompositor.occupiedTiles(stack)
+        let lights = fullPowerLights ? LightRasterizer.clippedLights(in: stack) : []
         tile = { coord in
-            occupied.contains(coord) ? LayerCompositor.compositeTile(coord, stack: stack, paper: paper, space: space) : nil
+            guard occupied.contains(coord) else { return nil }
+            var pixels = LayerCompositor.compositeTile(coord, stack: stack, paper: paper, space: space)
+            if !lights.isEmpty {
+                LightRasterizer.addExcess(lights, to: &pixels, at: coord, width: stack.width, height: stack.height)
+            }
+            return pixels
         }
         empty = paper.map { SIMD4<Float>($0.x, $0.y, $0.z, 1) } ?? .zero
     }
@@ -151,7 +174,8 @@ public enum PanoramaExporter {
     @discardableResult
     public static func export(_ stack: LayerStack, as format: PanoramaFormat, options: PanoramaExportOptions = .init(),
                               space: BlendSpace = .perceptual, to url: URL, progress: @escaping ExportProgress = { _ in true }) throws -> [URL] {
-        try export(LayerRowSource(stack: stack, downscale: options.downscale, paper: options.paper, space: space),
+        try export(LayerRowSource(stack: stack, downscale: options.downscale, paper: options.paper, space: space,
+                                  fullPowerLights: options.fullPowerLights && format.keepsFullFloat),
                    as: format, options: options, to: url, progress: progress)
     }
 
