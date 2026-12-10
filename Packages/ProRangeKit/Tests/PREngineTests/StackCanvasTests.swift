@@ -232,6 +232,24 @@ final class StackCanvasTests: XCTestCase {
                           width * height * 3 / 200, "opacité changée")
     }
 
+    /// Panorama en radiances pour l'aperçu d'éclairage et les mesures : valeurs > 1 gardées (pas d'écrêtage ni d'exposition).
+    func testEnvironmentKeepsHDRValues() throws {
+        let device = try device()
+        let renderer = try PanoramaRenderer(device: device)
+        let queue = try XCTUnwrap(device.makeCommandQueue())
+        let stack = LayerStack(width: width, height: height)
+        stack.items[0].layer!.fill([3, 1.5, 0.25, 1])
+        let canvas = StackCanvas(stack: stack, device: device)
+        try frame(canvas, queue)
+        let environment = try XCTUnwrap(canvas.environment(renderer: renderer, width: 64))
+        XCTAssertEqual(environment.count, 64 * 32)
+        for c in environment {
+            XCTAssertEqual(c.x, 3, accuracy: 0.01)
+            XCTAssertEqual(c.y, 1.5, accuracy: 0.01)
+            XCTAssertEqual(c.z, 0.25, accuracy: 0.01)
+        }
+    }
+
     /// Chemin GPU général (programme de composition) : calque actif masqué, écrêté, dans des groupes imbriqués ; groupes,
     /// masques et écrêtage au-dessus. L'image finale suit le compositeur CPU, avant et après un trait.
     func testProgramMatchesCPUForGroupsMasksAndClipping() throws {

@@ -154,6 +154,8 @@ public enum ProjectPackage {
         public var isLocked: Bool? = nil
         public var isReference: Bool? = nil
         public var isCollapsed: Bool? = nil
+        /// Source de lumière modifiable du calque (absente : calque de pixels ordinaire).
+        public var light: LightSource? = nil
     }
 
     /// Enregistre une pile complète (calques, masques, groupes, propriétés).
@@ -163,7 +165,7 @@ public enum ProjectPackage {
             ItemRecord(id: item.id, isGroup: item.isGroup, name: item.name, opacity: item.opacity, isVisible: item.isVisible,
                        blendMode: item.blendMode, alphaLock: item.alphaLock, isClipped: item.isClipped, parent: item.parent,
                        layerID: item.layer?.id, maskID: item.mask?.id, isLocked: item.isLocked, isReference: item.isReference,
-                       isCollapsed: item.isCollapsed)
+                       isCollapsed: item.isCollapsed, light: item.light)
         }
         try save(layers: stack.allTiledLayers, to: url, createdAt: createdAt, items: records,
                  background: stack.background, backgroundVisible: stack.backgroundVisible,
@@ -195,6 +197,7 @@ public enum ProjectPackage {
                 item.isLocked = record.isLocked ?? false
                 item.isReference = record.isReference ?? false
                 item.isCollapsed = record.isCollapsed ?? false
+                item.light = record.light
                 return item
             }
         } else {

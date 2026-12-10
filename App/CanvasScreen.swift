@@ -160,6 +160,22 @@ final class CanvasSession {
     var secondaryColor: SIMD3<Double> = [0.95, 0.85, 0.3]
     var toneMapping: ToneMapping = .clip
     var exposure = 0.0
+    /// Intensité HDR de la couleur, en EV : la couleur peinte vaut couleur × 2^EV (lampes, soleil, reflets).
+    var colorEV = 0.0
+    /// Zébrures sur les zones écrêtées à l'affichage (luminance exposée ≥ 1).
+    var zebra = false
+    /// Panneau des lumières (soleil, disque, softbox, ciel physique) et aperçu d'éclairage (sphères, mesures).
+    var showLights = false
+    var showLightingPreview = false {
+        didSet { if showLightingPreview { scheduleLightingRefresh() } }
+    }
+    var lightingSpheres: [CGImage] = []
+    var lightingStats: LuminanceStats?
+    /// Radiance au centre de la vue (sonde), en RGB linéaire.
+    var probe: SIMD3<Float>?
+    @ObservationIgnored var lightingTask: Task<Void, Never>?
+    /// Lumière du calque actif en cours de réglage (montrée avant d'être validée dans l'historique).
+    var editingLight: LightSource?
     var showColorPicker = false
 
     // Outils sphériques (voir SphereToolsUI.swift)
@@ -473,7 +489,7 @@ final class CanvasSession {
 
     /// Couleur courante en RGB linéaire.
     var linearColor: SIMD3<Float> {
-        ColorTransfer.toLinear(SIMD3<Float>(Float(color.x), Float(color.y), Float(color.z)))
+        ColorTransfer.toLinear(SIMD3<Float>(Float(color.x), Float(color.y), Float(color.z))) * Float(exp2(colorEV))
     }
 
     func dab(at center: Vec3, pressure: Double, strokeAngle: Double = 0, random: DabRandom = .none,
@@ -973,6 +989,7 @@ final class CanvasSession {
         canvas?.paintingMask = paintingMask
         canvas?.setNeedsRefresh()
         scheduleReferenceRefresh()
+        scheduleLightingRefresh()
         if let available = MemoryBudgetManager.systemAvailableBytes() {
             guaranteedLayers = stack.guaranteedLayers(availableBytes: available)
         }
@@ -1001,6 +1018,7 @@ final class CanvasSession {
         historyRevision += 1
         scheduleAutosave()
         scheduleReferenceRefresh()
+        scheduleLightingRefresh()
     }
 
     // MARK: - Couleur
@@ -1184,6 +1202,7 @@ final class CanvasCoordinator: NSObject, UIGestureRecognizerDelegate {
         canvas.configure(&uniforms)
         uniforms.setContentRotation(session.showRotation ? session.previewRotation : nil, activeOnly: session.rotationLayerOnly)
         uniforms.setGuides(enabled: session.guidesEnabled || session.isNavigating, spacingDegrees: session.guideSpacing)
+        uniforms.setAnalysis(zebra: session.zebra)
         // Pendant une transformation, pas de hachures : seule la boîte est montrée.
         uniforms.setSelection(visible: session.hasSelection && session.transform == nil, freeTransform: session.transform,
                               time: CACurrentMediaTime(), filter: session.transformFilter)
@@ -1435,6 +1454,18 @@ struct CanvasScreen: View {
                     .padding(.trailing, 16)
                     .padding(.bottom, 90)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            }
+            if session.showLights, !session.interfaceHidden {
+                LightsPanel(session: session)
+                    .padding(.leading, 90)
+                    .padding(.bottom, 90)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            }
+            if session.showLightingPreview, !session.interfaceHidden {
+                LightingPreviewPanel(session: session)
+                    .padding(.trailing, 16)
+                    .padding(.top, 70)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
             }
             ColorDropSwatch(session: session)
                 .ignoresSafeArea()

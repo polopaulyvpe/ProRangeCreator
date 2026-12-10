@@ -115,6 +115,12 @@ public struct ViewUniforms {
         setSelection(visible: visible, freeTransform: FreeTransform(distort))
     }
 
+    /// Zébrures sur les zones dont la luminance exposée atteint `threshold`, et sortie brute (radiance linéaire, papier
+    /// compris, sans exposition ni courbe : aperçu d'éclairage et mesures).
+    public mutating func setAnalysis(zebra: Bool, threshold: Double = 1, raw: Bool = false) {
+        tParams = [zebra ? 1 : 0, raw ? 1 : 0, Float(threshold), 0]
+    }
+
     public mutating func setGuides(enabled: Bool, spacingDegrees: Double = 15, opacity: Double = 0.45) {
         guides = [enabled ? 1 : 0, Float(spacingDegrees), Float(opacity), 0]
     }

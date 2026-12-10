@@ -29,7 +29,7 @@ enum PanoramaShaders {
         float4 tMoveInv0;   // inverse du déplacement, en colonnes
         float4 tMoveInv1;
         float4 tMoveInv2;
-        float4 tParams;     // inutilisé
+        float4 tParams;     // analyse : zébrures, sortie brute, seuil des zébrures, inutilisé
         float4 tH0;         // homographie inverse (colonnes) : plan → carré unité
         float4 tH1;
         float4 tH2;
@@ -369,6 +369,8 @@ enum PanoramaShaders {
             c = compositeLayer(c, crisp ? above.sample(nearestS, uv) : above.sample(s, uv, level(lod)), 0, 1.0, perceptual);
         }
         // Arrière-plan : sa couleur, ou un damier gris quand il est caché (alpha nul).
+        // Sortie brute (aperçu d'éclairage, mesures) : radiance linéaire, papier compris, sans exposition ni courbe.
+        if (u.tParams.y > 0.5) { return float4(c.rgb + (u.paper.a < 0.5 ? float3(0.0) : u.paper.rgb * (1.0 - c.a)), 1.0); }
         float3 paperColor = u.paper.rgb;
         if (u.paper.a < 0.5) {
             float2 cell = floor(in.position.xy / 16.0);
@@ -376,7 +378,13 @@ enum PanoramaShaders {
         }
         c.rgb += paperColor * (1.0 - c.a);
         c.rgb = floating.rgb + c.rgb * (1.0 - floating.a);
-        float3 shown = toneMap(c.rgb * exp2(u.display.x), int(u.display.y));
+        float3 exposed = c.rgb * exp2(u.display.x);
+        float3 shown = toneMap(exposed, int(u.display.y));
+        // Zébrures : zones dont la luminance exposée atteint le seuil (écrêtées à l'affichage).
+        if (u.tParams.x > 0.5 && dot(exposed, float3(0.2126, 0.7152, 0.0722)) >= u.tParams.z) {
+            float band = fract((in.position.x - in.position.y) / 14.0);
+            shown = band < 0.5 ? float3(0.0) : float3(1.0, 0.25, 0.6);
+        }
         // Hors sélection : hachures diagonales grises qui défilent lentement.
         if (u.selection.x > 0.5) {
             float outside = 1.0 - clamp(selectionValue, 0.0, 1.0);

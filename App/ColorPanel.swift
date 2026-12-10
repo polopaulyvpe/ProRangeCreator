@@ -66,6 +66,7 @@ struct ColorPanel: View {
     @State private var hsb: HSBColor
     @State private var harmony: ColorHarmony = .complementary
     @State private var hexText: String
+    @State private var kelvin = 5500.0
     private let previous: SIMD3<Double>
 
     init(session: CanvasSession) {
@@ -116,6 +117,7 @@ struct ColorPanel: View {
             }
             .frame(minHeight: 330, alignment: .top)
             if tab != .palettes { historyRow }
+            hdrRow
             HStack(spacing: 0) {
                 ForEach(ColorTab.allCases, id: \.self) { t in
                     Button { tab = t } label: {
@@ -284,6 +286,31 @@ struct ColorPanel: View {
         session.color = hsb.rgb
     }
 
+
+    /// Intensité HDR (la couleur peinte vaut couleur × 2^EV : lampes, soleil, reflets) et couleur par température.
+    private var hdrRow: some View {
+        VStack(spacing: 6) {
+            HStack {
+                Text("Intensité HDR").frame(width: 108, alignment: .leading)
+                Slider(value: $session.colorEV, in: 0...16, step: 0.25)
+                Text(String(format: "+%.2f EV", session.colorEV)).monospacedDigit().frame(width: 84, alignment: .trailing)
+            }
+            HStack {
+                Text("Température").frame(width: 108, alignment: .leading)
+                Slider(value: $kelvin, in: 1000...20000, step: 100) { editing in if !editing { applyKelvin() } }
+                Text("\(Int(kelvin)) K").monospacedDigit().frame(width: 84, alignment: .trailing)
+            }
+        }
+        .font(.system(size: 14))
+        .foregroundStyle(.white.opacity(0.85))
+    }
+
+    /// Couleur d'un corps noir à la température choisie (sa composante la plus forte à 1).
+    private func applyKelvin() {
+        let c = ColorTemperature.linearRGB(kelvin: kelvin)
+        let encoded = ColorTransfer.toEncoded(c / max(c.max(), 1e-6))
+        set(SIMD3<Double>(Double(encoded.x), Double(encoded.y), Double(encoded.z)))
+    }
     private func set(_ c: SIMD3<Double>) {
         session.color = c
         hsb = HSBColor(rgb: c)

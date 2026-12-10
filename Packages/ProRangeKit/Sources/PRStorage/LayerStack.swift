@@ -30,6 +30,8 @@ public struct StackItem: Identifiable {
     public var isReference = false
     /// Groupe replié dans le panneau (ses enfants sont cachés de la liste, pas de la toile).
     public var isCollapsed = false
+    /// Calque de lumière : la source qui a produit ses pixels, modifiable (soleil, disque, softbox, ciel physique).
+    public var light: LightSource?
 
     public init(id: UUID = UUID(), kind: Kind, name: String, parent: UUID? = nil) {
         self.id = id
@@ -129,6 +131,7 @@ public final class LayerStack: HistoryTarget {
         copy.isClipped = items[i].isClipped
         copy.mask = items[i].mask?.duplicate()
         copy.isLocked = items[i].isLocked
+        copy.light = items[i].light
         items.insert(copy, at: i + 1)
         return copy
     }

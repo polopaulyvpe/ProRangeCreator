@@ -460,13 +460,18 @@ struct ActionsPanel: View {
                 } label: { PanelRowLabel("Affichage : \(session.toneMapping.label)") }
                 HStack {
                     Text("Exposition").foregroundStyle(.white.opacity(0.85))
-                    Slider(value: $session.exposure, in: -4...4)
-                    Text(String(format: "%+.1f", session.exposure)).monospacedDigit().frame(width: 40)
+                    Slider(value: $session.exposure, in: -16...6)
+                    Text(String(format: "%+.1f", session.exposure)).monospacedDigit().frame(width: 48)
                 }
                 .padding(.horizontal, 14).padding(.vertical, 8)
+                PanelToggle("Zébrures (zones écrêtées)", isOn: $session.zebra)
                 Menu {
                     ForEach(BlendSpace.allCases, id: \.self) { space in Button(space.label) { session.setBlendSpace(space) } }
                 } label: { PanelRowLabel("Fusion : \(session.blendSpace.label)") }
+            }
+            PanelSection {
+                PanelRow("Lumières (soleil, softbox, ciel)…") { session.showActions = false; session.showLights = true }
+                PanelToggle("Aperçu d'éclairage et mesures", isOn: $session.showLightingPreview)
             }
             PanelSection {
                 PanelRow("Instantanés…") { session.showActions = false; session.showSnapshots = true }
