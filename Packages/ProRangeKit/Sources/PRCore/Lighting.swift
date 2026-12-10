@@ -22,21 +22,24 @@ public enum ColorTemperature {
 
     /// Point du lieu de Planck (Kim et al. 2002, valable de 1 667 K à 25 000 K).
     static func chromaticity(_ kelvin: Double) -> SIMD2<Double> {
-        let t = min(25000, max(1667, kelvin))
-        let t2 = t * t, t3 = t2 * t
-        let x = t <= 4000
-            ? -0.2661239e9 / t3 - 0.2343589e6 / t2 + 0.8776956e3 / t + 0.179910
-            : -3.0258469e9 / t3 + 2.1070379e6 / t2 + 0.2226347e3 / t + 0.240390
-        let x2 = x * x, x3 = x2 * x
+        let t: Double = Swift.min(25000, Swift.max(1667, kelvin))
+        let k: Double = 1000 / t
+        // x = a·k³ + b·k² + c·k + d, avec k = 1000 / T.
+        let x: Double
+        if t <= 4000 {
+            x = ((-0.2661239 * k - 0.2343589) * k + 0.8776956) * k + 0.179910
+        } else {
+            x = ((-3.0258469 * k + 2.1070379) * k + 0.2226347) * k + 0.240390
+        }
         let y: Double
         if t <= 2222 {
-            y = -1.1063814 * x3 - 1.34811020 * x2 + 2.18555832 * x - 0.20219683
+            y = ((-1.1063814 * x - 1.34811020) * x + 2.18555832) * x - 0.20219683
         } else if t <= 4000 {
-            y = -0.9549476 * x3 - 1.37418593 * x2 + 2.09137015 * x - 0.16748867
+            y = ((-0.9549476 * x - 1.37418593) * x + 2.09137015) * x - 0.16748867
         } else {
-            y = 3.0817580 * x3 - 5.87338670 * x2 + 3.75112997 * x - 0.37001483
+            y = ((3.0817580 * x - 5.87338670) * x + 3.75112997) * x - 0.37001483
         }
-        return [x, y]
+        return SIMD2<Double>(x, y)
     }
 
     static func rgb(xy: SIMD2<Double>) -> SIMD3<Double> {
@@ -68,7 +71,7 @@ public enum ColorTemperature {
         guard sum > 1e-9, Y > 0 else { return nil }
         let x = X / sum, y = Y / sum
         let n = (x - 0.3320) / (0.1858 - y)
-        let cct = 449 * n * n * n + 3525 * n * n + 6823.3 * n + 5520.33
+        let cct: Double = ((449 * n + 3525) * n + 6823.3) * n + 5520.33
         return min(range.upperBound, max(range.lowerBound, cct))
     }
 }
@@ -150,7 +153,8 @@ public struct LightSource: Codable, Equatable, Sendable {
             let r = max(1e-6, size / 2 * (1 - softness / 2))
             return 2 * .pi * (1 - cos(r))
         case .rectangle:
-            let a = max(1e-6, size / 2 * (1 - softness / 2)), b = max(1e-6, height / 2 * (1 - softness / 2))
+            let shrink: Double = 1 - softness / 2
+            let a: Double = Swift.max(1e-6, size / 2 * shrink), b: Double = Swift.max(1e-6, height / 2 * shrink)
             return 4 * asin(sin(a) * sin(b))
         }
     }
@@ -184,7 +188,10 @@ public struct LightSource: Codable, Equatable, Sendable {
     public var reach: Double {
         switch kind {
         case .sun, .disc: return size / 2
-        case .rectangle: return atan(sqrt(pow(tan(min(1.5, size / 2)), 2) + pow(tan(min(1.5, height / 2)), 2)))
+        case .rectangle:
+            let tx: Double = tan(Swift.min(1.5, size / 2))
+            let ty: Double = tan(Swift.min(1.5, height / 2))
+            return atan((tx * tx + ty * ty).squareRoot())
         case .sky: return .pi
         }
     }
@@ -241,22 +248,26 @@ public struct PhysicalSky: Sendable {
 
     public init(_ light: LightSource) {
         self.light = light
-        let latitude = max(0.5 * .pi / 180, light.latitude)
+        let minimumLatitude: Double = 0.5 * Double.pi / 180
+        let latitude = Swift.max(minimumLatitude, light.latitude)
         sun = Equirect.direction(latitude: latitude, longitude: light.longitude)
-        thetaS = .pi / 2 - latitude
-        let t = min(12, max(1.7, light.turbidity))
+        thetaS = Double.pi / 2 - latitude
+        let t: Double = Swift.min(12, Swift.max(1.7, light.turbidity))
+        func line(_ a: Double, _ b: Double) -> Double { a * t + b }
         coefficients = [
-            (0.1787 * t - 1.4630, -0.3554 * t + 0.4275, -0.0227 * t + 5.3251, 0.1206 * t - 2.5771, -0.0670 * t + 0.3703),
-            (-0.0193 * t - 0.2592, -0.0665 * t + 0.0008, -0.0004 * t + 0.2125, -0.0641 * t - 0.8989, -0.0033 * t + 0.0452),
-            (-0.0167 * t - 0.2608, -0.0950 * t + 0.0092, -0.0079 * t + 0.2102, -0.0441 * t - 1.6537, -0.0109 * t + 0.0529),
+            (line(0.1787, -1.4630), line(-0.3554, 0.4275), line(-0.0227, 5.3251), line(0.1206, -2.5771), line(-0.0670, 0.3703)),
+            (line(-0.0193, -0.2592), line(-0.0665, 0.0008), line(-0.0004, 0.2125), line(-0.0641, -0.8989), line(-0.0033, 0.0452)),
+            (line(-0.0167, -0.2608), line(-0.0950, 0.0092), line(-0.0079, 0.2102), line(-0.0441, -1.6537), line(-0.0109, 0.0529)),
         ]
-        let s = thetaS, s2 = s * s, s3 = s2 * s
-        let chi = (4.0 / 9 - t / 120) * (.pi - 2 * s)
-        let yz = (4.0453 * t - 4.9710) * tan(chi) - 0.2155 * t + 2.4192
-        let xz = t * t * (0.00166 * s3 - 0.00375 * s2 + 0.00209 * s) + t * (-0.02903 * s3 + 0.06377 * s2 - 0.03202 * s + 0.00394)
-            + (0.11693 * s3 - 0.21196 * s2 + 0.06052 * s + 0.25886)
-        let yzc = t * t * (0.00275 * s3 - 0.00610 * s2 + 0.00317 * s) + t * (-0.04214 * s3 + 0.08970 * s2 - 0.04153 * s + 0.00516)
-            + (0.15346 * s3 - 0.26756 * s2 + 0.06670 * s + 0.26688)
+        let s: Double = thetaS
+        func cubic(_ a: Double, _ b: Double, _ c: Double, _ d: Double) -> Double { ((a * s + b) * s + c) * s + d }
+        let chiA: Double = 4.0 / 9 - t / 120
+        let chi: Double = chiA * (Double.pi - 2 * s)
+        let yz: Double = line(4.0453, -4.9710) * tan(chi) - 0.2155 * t + 2.4192
+        let xz: Double = t * t * cubic(0.00166, -0.00375, 0.00209, 0) + t * cubic(-0.02903, 0.06377, -0.03202, 0.00394)
+            + cubic(0.11693, -0.21196, 0.06052, 0.25886)
+        let yzc: Double = t * t * cubic(0.00275, -0.00610, 0.00317, 0) + t * cubic(-0.04214, 0.08970, -0.04153, 0.00516)
+            + cubic(0.15346, -0.26756, 0.06670, 0.26688)
         zenith = [max(0.01, yz), xz, yzc]
         normalization = coefficients.map { Self.perez($0, theta: 0, gamma: s) }
         // Sol : éclairement du ciel (pondéré par le cosinus) × albédo / π.
@@ -264,15 +275,16 @@ public struct PhysicalSky: Sendable {
         let steps = 24
         for i in 0..<steps {
             for j in 0..<(steps * 2) {
-                let elevation = (Double(i) + 0.5) / Double(steps) * .pi / 2
-                let azimuth = (Double(j) + 0.5) / Double(steps * 2) * 2 * .pi - .pi
+                let elevation: Double = (Double(i) + 0.5) / Double(steps) * (Double.pi / 2)
+                let azimuth: Double = (Double(j) + 0.5) / Double(steps * 2) * (2 * Double.pi) - Double.pi
                 let d = Equirect.direction(latitude: elevation, longitude: azimuth)
-                let weight = sin(elevation) * cos(elevation) * (.pi / 2 / Double(steps)) * (2 * .pi / Double(steps * 2))
+                let cell: Double = (Double.pi / 2 / Double(steps)) * (2 * Double.pi / Double(steps * 2))
+                let weight: Double = sin(elevation) * cos(elevation) * cell
                 let value = skyRadiance(d)
                 irradiance += SIMD3<Double>(Double(value.x), Double(value.y), Double(value.z)) * weight
             }
         }
-        let g = irradiance * light.groundAlbedo / .pi
+        let g = irradiance * (light.groundAlbedo / Double.pi)
         ground = SIMD3<Float>(Float(g.x), Float(g.y), Float(g.z))
         if let sunEV = light.sunEV {
             var disc = LightSource(kind: .sun, longitude: light.longitude, latitude: light.latitude)
@@ -290,7 +302,10 @@ public struct PhysicalSky: Sendable {
 
     private static func perez(_ c: (Double, Double, Double, Double, Double), theta: Double, gamma: Double) -> Double {
         let cosTheta = max(0.02, cos(theta))
-        return (1 + c.0 * exp(c.1 / cosTheta)) * (1 + c.2 * exp(c.3 * gamma) + c.4 * cos(gamma) * cos(gamma))
+        let cosGamma: Double = cos(gamma)
+        let first: Double = 1 + c.0 * exp(c.1 / cosTheta)
+        let second: Double = 1 + c.2 * exp(c.3 * gamma) + c.4 * cosGamma * cosGamma
+        return first * second
     }
 
     /// Radiance du ciel seul (sans sol ni soleil) dans la direction `d`, luminance du zénith = 2^EV.
@@ -327,8 +342,10 @@ public struct SphericalHarmonics9: Sendable {
 
     static func basis(_ d: Vec3) -> [Float] {
         let x = Float(d.x), y = Float(d.y), z = Float(d.z)
-        return [0.282095, 0.488603 * y, 0.488603 * z, 0.488603 * x,
-                1.092548 * x * y, 1.092548 * y * z, 0.315392 * (3 * z * z - 1), 1.092548 * x * z, 0.546274 * (x * x - y * y)]
+        let b4: Float = 1.092548 * x * y, b5: Float = 1.092548 * y * z
+        let b6: Float = 0.315392 * (3 * z * z - 1), b7: Float = 1.092548 * x * z
+        let b8: Float = 0.546274 * (x * x - y * y)
+        return [0.282095, 0.488603 * y, 0.488603 * z, 0.488603 * x, b4, b5, b6, b7, b8]
     }
 
     /// Projection d'un panorama équirectangulaire de radiances (ligne par ligne, du zénith au nadir).
@@ -349,7 +366,8 @@ public struct SphericalHarmonics9: Sendable {
 
     /// Éclairement reçu par une surface de normale `n`.
     public func irradiance(_ n: Vec3) -> SIMD3<Float> {
-        let a: [Float] = [.pi, 2 * .pi / 3, 2 * .pi / 3, 2 * .pi / 3, .pi / 4, .pi / 4, .pi / 4, .pi / 4, .pi / 4]
+        let third: Float = 2 * Float.pi / 3, quarter: Float = Float.pi / 4
+        let a: [Float] = [Float.pi, third, third, third, quarter, quarter, quarter, quarter, quarter]
         let b = Self.basis(n)
         var e = SIMD3<Float>.zero
         for k in 0..<9 { e += coefficients[k] * (a[k] * b[k]) }
@@ -465,7 +483,7 @@ public struct LuminanceStats: Sendable {
         let scale = exp2(exposure)
         var total = 0.0
         for y in 0..<height {
-            let theta = (Double(y) + 0.5) / Double(height) * .pi
+            let theta: Double = (Double(y) + 0.5) / Double(height) * Double.pi
             let weight = sin(theta)
             for x in 0..<width {
                 let c = environment[y * width + x]
@@ -477,7 +495,9 @@ public struct LuminanceStats: Sendable {
                 let ev = log2(lum)
                 minEV = min(minEV ?? ev, ev)
                 maxEV = max(maxEV ?? ev, ev)
-                let index = Int((min(Self.evRange.upperBound - 1e-9, max(Self.evRange.lowerBound, ev)) - Self.evRange.lowerBound) / Self.binWidth)
+                let low: Double = Self.evRange.lowerBound, high: Double = Self.evRange.upperBound - 1e-9
+                let clamped: Double = Swift.min(high, Swift.max(low, ev))
+                let index = Int((clamped - low) / Self.binWidth)
                 bins[min(count - 1, max(0, index))] += weight
             }
         }
@@ -485,6 +505,7 @@ public struct LuminanceStats: Sendable {
             bins = bins.map { $0 / total }
             clippedFraction /= total
         }
-        groundIrradiance *= (2 * .pi / Double(width)) * (.pi / Double(height))
+        let pixelArea: Double = (2 * Double.pi / Double(width)) * (Double.pi / Double(height))
+        groundIrradiance *= pixelArea
     }
 }

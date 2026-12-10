@@ -65,8 +65,12 @@ public enum LightRasterizer {
         }
         // Bande de latitudes, puis de longitudes (toutes près d'un pôle).
         let top = light.latitude + reach, bottom = light.latitude - reach
-        let rowTop = max(0, Int(floor((0.5 - min(.pi / 2, top) / .pi) * Double(height))))
-        let rowBottom = min(height - 1, Int(floor((0.5 - max(-.pi / 2, bottom) / .pi) * Double(height))))
+        let halfPi: Double = .pi / 2
+        let rows = Double(height)
+        let vTop: Double = 0.5 - min(halfPi, top) / Double.pi
+        let vBottom: Double = 0.5 - max(-halfPi, bottom) / Double.pi
+        let rowTop = max(0, Int(floor(vTop * rows)))
+        let rowBottom = min(height - 1, Int(floor(vBottom * rows)))
         var columns: [Int]
         if top >= .pi / 2 || bottom <= -.pi / 2 {
             columns = Array(0..<width)
