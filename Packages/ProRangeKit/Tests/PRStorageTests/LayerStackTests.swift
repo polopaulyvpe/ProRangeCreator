@@ -169,7 +169,7 @@ final class LayerStackTests: XCTestCase {
         let url = directory.appendingPathComponent("P.prrange")
         try ProjectPackage.save(stack: stack, to: url)
         let (manifest, loaded) = try ProjectPackage.loadStack(from: url)
-        XCTAssertEqual(manifest.formatVersion, 2)
+        XCTAssertEqual(manifest.formatVersion, 3, "projet v3 depuis l'animation")
         XCTAssertEqual(loaded.items.map(\.id), stack.items.map(\.id))
         XCTAssertEqual(loaded.items.map(\.name), stack.items.map(\.name))
         XCTAssertEqual(loaded.item(top.id)?.blendMode, .overlay)
