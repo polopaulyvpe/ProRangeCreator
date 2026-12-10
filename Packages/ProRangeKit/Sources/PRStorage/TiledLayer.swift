@@ -29,6 +29,8 @@ public final class TiledLayer {
     private var tiles: [TileCoord: Content] = [:]
     /// Change à chaque écriture de tuile (vignettes et caches à refaire seulement pour les calques modifiés).
     public private(set) var contentVersion = 0
+    /// Identité de cet objet (différente pour deux chargements d'un même calque) : sert à l'enregistrement incrémental.
+    public let instanceToken = UUID()
     /// États d'avant des tuiles touchées pendant l'opération en cours.
     private var recording: [TileCoord: TileState]?
 

@@ -51,6 +51,9 @@ public final class StackCanvas {
     /// Texture de la sélection pour l'affichage, et contenu flottant pendant une transformation.
     public let selectionTexture: DisplayTexture?
     public let floatingTexture: DisplayTexture?
+    /// Pelures d'oignon de l'animation (résolution d'aperçu).
+    public let onionTexture: DisplayTexture?
+    public private(set) var hasOnion = false
     public private(set) var hasFloating = false
 
     public let below: DisplayTexture?
@@ -117,6 +120,7 @@ public final class StackCanvas {
         }
         selectionTexture = preview()
         floatingTexture = preview()
+        onionTexture = preview()
         let fullResolution = belowTexture?.isFullResolution == true && stack.format == .rgba16Float
         brush = fullResolution ? device.flatMap { try? BrushEngine(device: $0) } : nil
         queue = device?.makeCommandQueue()
@@ -398,6 +402,13 @@ public final class StackCanvas {
         if let layer { floatingTexture.uploadAll(layer) }
     }
 
+    /// Pelures d'oignon à montrer par-dessus la toile (dessins des images voisines, déjà teintés), ou nil pour les cacher.
+    public func setOnion(_ layer: TiledLayer?) {
+        guard let onionTexture else { return }
+        hasOnion = layer != nil
+        if let layer { onionTexture.uploadAll(layer) }
+    }
+
     /// Termine le trait : renvoie le calque modifié et ses deltas (vides si rien n'a changé).
     public func endStroke() -> (layerID: UUID, deltas: [TileDelta])? {
         guard stroking, let target = strokeLayer else { return nil }
@@ -489,6 +500,7 @@ public final class StackCanvas {
         }
         if selection != nil { selectionTexture?.finishUpdates(commands) }
         if hasFloating { floatingTexture?.finishUpdates(commands) }
+        if hasOnion { onionTexture?.finishUpdates(commands) }
         lastCommands = commands
     }
 
@@ -545,12 +557,14 @@ public final class StackCanvas {
         }
         if selection != nil { layers.selection = selectionTexture?.texture }
         if hasFloating { layers.floating = floatingTexture?.texture }
+        if hasOnion { layers.onion = onionTexture?.texture }
         return layers
     }
 
     public func configure(_ uniforms: inout ViewUniforms) {
         // Fond caché : alpha nul, le shader montre un damier sous les calques.
         uniforms.paper = paper.map { [$0.x, $0.y, $0.z, 1] } ?? .zero
+        uniforms.tParams.w = hasOnion ? 1 : 0
         guard usesFastPath, !composesAbove, let item = stack.item(activeID) else {
             uniforms.setLayers(activeOpacity: 0, mode: .normal, aboveEnabled: false, space: blendSpace)
             return

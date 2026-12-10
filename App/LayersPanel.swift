@@ -13,9 +13,12 @@ extension CanvasSession {
 
     /// Refuse une modification des pixels du calque actif s'il est verrouillé, avec un message.
     func refuseIfLocked() -> Bool {
-        guard activeIsLocked else { return false }
-        showToast("Le calque est verrouillé")
-        return true
+        if activeIsLocked {
+            showToast("Le calque est verrouillé")
+            return true
+        }
+        // Calque animé : refusé s'il montre un calque calculé ; image par image sans cellule ici : une cellule est créée.
+        return refuseAnimatedPaint()
     }
 
     /// Enregistre un changement de structure (instantané avant / après) dans l'historique.
@@ -219,6 +222,8 @@ extension CanvasSession {
         let old = before.first { $0.id == id }
         let new = stack.item(id)
         guard let old, let new, old.opacity != new.opacity || old.blendMode != new.blendMode else { return }
+        // Calque animé en opacité (ou clé automatique) : la nouvelle opacité devient une clé à l'image courante.
+        if old.opacity != new.opacity { keyOpacityIfAnimated(id) }
         history.record(HistoryEntry(name: old.blendMode != new.blendMode ? "Mode de fusion" : "Opacité", layerID: id, deltas: [],
                                     structure: (before, stack.items)))
         refreshHistory()

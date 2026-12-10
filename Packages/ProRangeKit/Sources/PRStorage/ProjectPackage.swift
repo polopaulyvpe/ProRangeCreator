@@ -4,7 +4,7 @@ import PRCore
 /// Paquet de projet `.prrange` (dossier) :
 /// `manifest.json`, `layers/{id}/tiles/0/{x}_{y}.tile.lzfse|.uniform` (via `TileStore`), `journal.bin` (timelapse).
 public enum ProjectPackage {
-    public static let formatVersion = 2
+    public static let formatVersion = 3
 
     public struct Manifest: Codable, Sendable, Equatable {
         public var formatVersion: Int
@@ -23,6 +23,8 @@ public enum ProjectPackage {
         /// Regards enregistrés et perspective 360. Absents dans les projets plus anciens.
         public var bookmarks: [ViewBookmark]? = nil
         public var perspective: PerspectiveSettings? = nil
+        /// Ligne de temps (v3). Absente : projet sans animation.
+        public var timeline: Timeline? = nil
     }
 
     public struct LayerRecord: Codable, Sendable, Equatable {
@@ -54,7 +56,8 @@ public enum ProjectPackage {
     /// Enregistre les calques. Écrit dans un dossier temporaire puis remplace l'ancien paquet (le journal est conservé).
     public static func save(layers: [TiledLayer], to url: URL, createdAt: Date = Date(), items: [ItemRecord]? = nil,
                             background: SIMD3<Float>? = nil, backgroundVisible: Bool? = nil,
-                            bookmarks: [ViewBookmark]? = nil, perspective: PerspectiveSettings? = nil) throws {
+                            bookmarks: [ViewBookmark]? = nil, perspective: PerspectiveSettings? = nil,
+                            timeline: Timeline? = nil) throws {
         guard let first = layers.first else { throw Failure.noLayers }
         let fm = FileManager.default
         let staging = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).saving")
@@ -63,8 +66,26 @@ public enum ProjectPackage {
 
         // Tuiles en clair compressées une fois et gardées compressées : la sauvegarde suivante n'a qu'à écrire.
         for layer in layers { layer.packResidentTiles() }
+        // Enregistrement incrémental : un calque inchangé depuis le dernier enregistrement de ce paquet est recopié
+        // (clone APFS, instantané) au lieu d'être recompressé et réécrit tuile par tuile.
+        let previous = SavedVersions.shared.versions(for: url)
+        var saved: [UUID: SavedVersions.Mark] = [:]
+        try fm.createDirectory(at: staging.appendingPathComponent("layers"), withIntermediateDirectories: true)
         for layer in layers {
-            let store = try TileStore(baseURL: staging.appendingPathComponent("layers/\(layer.id.uuidString)"))
+            let mark = SavedVersions.Mark(token: layer.instanceToken, version: layer.contentVersion)
+            let destination = staging.appendingPathComponent("layers/\(layer.id.uuidString)")
+            let old = url.appendingPathComponent("layers/\(layer.id.uuidString)")
+            if previous[layer.id] == mark, fm.fileExists(atPath: old.path) {
+                do {
+                    try fm.copyItem(at: old, to: destination)
+                    saved[layer.id] = mark
+                    continue
+                } catch {
+                    try? fm.removeItem(at: destination)
+                }
+            }
+            saved[layer.id] = mark
+            let store = try TileStore(baseURL: destination)
             // Compression et écriture des tuiles en parallèle (lecture seule du calque, un fichier par tuile).
             let coords = layer.storedTiles
             let failure = ErrorBox()
@@ -82,7 +103,7 @@ public enum ProjectPackage {
             colorSpace: "linear-display-p3-premultiplied", createdAt: createdAt, modifiedAt: Date(),
             layers: layers.map { LayerRecord(id: $0.id, name: $0.name, format: $0.format, opacity: $0.opacity, isVisible: $0.isVisible) },
             items: items, background: background.map { [$0.x, $0.y, $0.z] }, backgroundVisible: backgroundVisible,
-            bookmarks: bookmarks, perspective: perspective)
+            bookmarks: bookmarks, perspective: perspective, timeline: timeline)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
@@ -96,6 +117,7 @@ public enum ProjectPackage {
         } else {
             try fm.moveItem(at: staging, to: url)
         }
+        SavedVersions.shared.set(saved, for: url)
     }
 
     public static func load(from url: URL) throws -> (manifest: Manifest, layers: [TiledLayer]) {
@@ -134,6 +156,9 @@ public enum ProjectPackage {
             for (coord, state) in zip(coords, states) { layer.restore(state, at: coord) }
             return layer
         }
+        // Les calques lus sont identiques au disque : le prochain enregistrement peut les recopier tels quels.
+        SavedVersions.shared.set(Dictionary(layers.map { ($0.id, SavedVersions.Mark(token: $0.instanceToken, version: $0.contentVersion)) },
+                                            uniquingKeysWith: { a, _ in a }), for: url)
         return (manifest, layers)
     }
 
@@ -156,37 +181,48 @@ public enum ProjectPackage {
         public var isCollapsed: Bool? = nil
         /// Source de lumière modifiable du calque (absente : calque de pixels ordinaire).
         public var light: LightSource? = nil
+        /// Animation de l'élément (v3) : `layerID` est alors sa base.
+        public var animation: AnimationRecord? = nil
     }
 
-    /// Enregistre une pile complète (calques, masques, groupes, propriétés).
+    /// Enregistre une pile complète (calques, masques, groupes, propriétés, animation).
     public static func save(stack: LayerStack, to url: URL, createdAt: Date = Date(), bookmarks: [ViewBookmark]? = nil,
-                            perspective: PerspectiveSettings? = nil) throws {
+                            perspective: PerspectiveSettings? = nil, timeline: Timeline? = nil) throws {
         let records = stack.items.map { item in
-            ItemRecord(id: item.id, isGroup: item.isGroup, name: item.name, opacity: item.opacity, isVisible: item.isVisible,
-                       blendMode: item.blendMode, alphaLock: item.alphaLock, isClipped: item.isClipped, parent: item.parent,
-                       layerID: item.layer?.id, maskID: item.mask?.id, isLocked: item.isLocked, isReference: item.isReference,
-                       isCollapsed: item.isCollapsed, light: item.light)
+            // Élément animé : sa base est enregistrée à la place du calque montré (cellule, lumière calculée…).
+            let layerID = item.animation.map { $0.base?.id } ?? item.layer?.id
+            return ItemRecord(id: item.id, isGroup: item.isGroup, name: item.name, opacity: item.opacity, isVisible: item.isVisible,
+                              blendMode: item.blendMode, alphaLock: item.alphaLock, isClipped: item.isClipped, parent: item.parent,
+                              layerID: layerID, maskID: item.mask?.id, isLocked: item.isLocked, isReference: item.isReference,
+                              isCollapsed: item.isCollapsed, light: item.light, animation: item.animation.map(AnimationRecord.init))
         }
-        try save(layers: stack.allTiledLayers, to: url, createdAt: createdAt, items: records,
+        try save(layers: stack.sourceTiledLayers, to: url, createdAt: createdAt, items: records,
                  background: stack.background, backgroundVisible: stack.backgroundVisible,
-                 bookmarks: bookmarks, perspective: perspective)
+                 bookmarks: bookmarks, perspective: perspective, timeline: timeline)
     }
 
-    /// Ouvre une pile (v2), ou construit une pile plate à partir des calques d'un projet v1.
+    /// Ouvre une pile (v2, v3), ou construit une pile plate à partir des calques d'un projet v1.
+    /// Les éléments animés montrent leur base : appliquer ensuite l'image courante (`FrameEvaluator`).
     public static func loadStack(from url: URL) throws -> (manifest: Manifest, stack: LayerStack) {
         let (manifest, layers) = try load(from: url)
         guard let first = layers.first else { throw Failure.noLayers }
-        let byID = Dictionary(uniqueKeysWithValues: layers.map { ($0.id, $0) })
+        let byID = Dictionary(layers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let items: [StackItem]
         if let records = manifest.items {
             items = try records.map { record in
                 let kind: StackItem.Kind
+                var animation = try record.animation.map { try $0.animation(layers: byID) }
                 if record.isGroup {
                     kind = .group
-                } else {
-                    guard let id = record.layerID, let layer = byID[id] else { throw Failure.invalidManifest }
+                } else if let id = record.layerID, let layer = byID[id] {
                     kind = .layer(layer)
+                } else if let cel = animation?.cels.first {
+                    // Image par image sans base enregistrée : on montre la première cellule.
+                    kind = .layer(cel.layer)
+                } else {
+                    throw Failure.invalidManifest
                 }
+                if animation != nil, animation?.base == nil, let id = record.layerID { animation?.base = byID[id] }
                 var item = StackItem(id: record.id, kind: kind, name: record.name, parent: record.parent)
                 item.opacity = record.opacity
                 item.isVisible = record.isVisible
@@ -198,6 +234,7 @@ public enum ProjectPackage {
                 item.isReference = record.isReference ?? false
                 item.isCollapsed = record.isCollapsed ?? false
                 item.light = record.light
+                item.animation = animation
                 return item
             }
         } else {
@@ -213,6 +250,49 @@ public enum ProjectPackage {
         stack.backgroundVisible = manifest.backgroundVisible ?? true
         return (manifest, stack)
     }
+
+    /// Animation d'un élément dans le manifest v3.
+    public struct AnimationRecord: Codable, Sendable, Equatable {
+        public struct CelRecord: Codable, Sendable, Equatable {
+            public var id: UUID
+            public var start: Int
+            public var duration: Int
+            public var layerID: UUID
+        }
+
+        public var baseID: UUID?
+        public var cels: [CelRecord]
+        public var opacity: Track<Double>
+        public var visibility: Track<Double>
+        public var yaw: Track<Double>
+        public var light: Track<LightSource>
+        public var lightEffect: LightEffect
+
+        public init(_ animation: ItemAnimation) {
+            baseID = animation.base?.id
+            cels = animation.cels.map { CelRecord(id: $0.id, start: $0.start, duration: $0.duration, layerID: $0.layer.id) }
+            opacity = animation.opacity
+            visibility = animation.visibility
+            yaw = animation.yaw
+            light = animation.light
+            lightEffect = animation.lightEffect
+        }
+
+        func animation(layers: [UUID: TiledLayer]) throws -> ItemAnimation {
+            var result = ItemAnimation(base: baseID.flatMap { layers[$0] })
+            result.cels = try cels.map { record in
+                guard let layer = layers[record.layerID] else { throw Failure.invalidManifest }
+                return Cel(id: record.id, start: record.start, duration: record.duration, layer: layer)
+            }
+            result.sortCels()
+            result.opacity = opacity
+            result.visibility = visibility
+            result.yaw = yaw
+            result.light = light
+            result.lightEffect = lightEffect
+            return result
+        }
+    }
 }
 
 /// Première erreur levée par des itérations parallèles.
@@ -223,6 +303,37 @@ final class ErrorBox: @unchecked Sendable {
     func set(_ error: any Error) {
         lock.lock()
         if self.error == nil { self.error = error }
+        lock.unlock()
+    }
+}
+
+/// Versions des calques au dernier enregistrement de chaque paquet (enregistrement incrémental).
+public final class SavedVersions: @unchecked Sendable {
+    public struct Mark: Equatable, Sendable {
+        public var token: UUID
+        public var version: Int
+    }
+
+    public static let shared = SavedVersions()
+    private let lock = NSLock()
+    private var byPackage: [String: [UUID: Mark]] = [:]
+
+    func versions(for url: URL) -> [UUID: Mark] {
+        lock.lock()
+        defer { lock.unlock() }
+        return byPackage[url.standardizedFileURL.path] ?? [:]
+    }
+
+    func set(_ marks: [UUID: Mark], for url: URL) {
+        lock.lock()
+        byPackage[url.standardizedFileURL.path] = marks
+        lock.unlock()
+    }
+
+    /// Oublie un paquet (renommé, supprimé) : son prochain enregistrement réécrit tout.
+    public func forget(_ url: URL) {
+        lock.lock()
+        byPackage[url.standardizedFileURL.path] = nil
         lock.unlock()
     }
 }

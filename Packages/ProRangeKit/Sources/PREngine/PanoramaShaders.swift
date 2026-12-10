@@ -29,7 +29,7 @@ enum PanoramaShaders {
         float4 tMoveInv0;   // inverse du déplacement, en colonnes
         float4 tMoveInv1;
         float4 tMoveInv2;
-        float4 tParams;     // analyse : zébrures, sortie brute, seuil des zébrures, inutilisé
+        float4 tParams;     // analyse : zébrures, sortie brute, seuil des zébrures, pelures d'oignon (1 = affichées)
         float4 tH0;         // homographie inverse (colonnes) : plan → carré unité
         float4 tH1;
         float4 tH2;
@@ -299,6 +299,7 @@ enum PanoramaShaders {
                                      texture2d<float> above [[texture(2)]],
                                      texture2d<float> selectionTex [[texture(3)]],
                                      texture2d<float> floatingTex [[texture(4)]],
+                                     texture2d<float> onionTex [[texture(5)]],
                                      sampler s [[sampler(0)]],
                                      sampler nearestS [[sampler(1)]]) {
         float morph = u.unfolded.w;
@@ -377,6 +378,11 @@ enum PanoramaShaders {
             paperColor = fmod(cell.x + cell.y, 2.0) < 0.5 ? float3(0.5) : float3(0.3);
         }
         c.rgb += paperColor * (1.0 - c.a);
+        // Pelures d'oignon (animation) : dessins des images voisines, teintés, par-dessus la toile.
+        if (u.tParams.w > 0.5) {
+            float4 o = onionTex.sample(s, uv, level(lod));
+            c.rgb = o.rgb + c.rgb * (1.0 - o.a);
+        }
         c.rgb = floating.rgb + c.rgb * (1.0 - floating.a);
         float3 exposed = c.rgb * exp2(u.display.x);
         float3 shown = toneMap(exposed, int(u.display.y));

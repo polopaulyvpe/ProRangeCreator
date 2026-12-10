@@ -40,9 +40,19 @@ extension CanvasSession {
     }
 
     /// Applique de nouveaux réglages à la lumière du calque actif (une entrée d'historique).
+    /// Lumière animée (ou clé automatique) : le réglage devient une clé à l'image courante.
     func commitLight(_ light: LightSource) {
-        guard let item = activeItem, item.light != nil, item.light != light, let layer = item.layer else { return }
-        if refuseIfLocked() { return }
+        guard let item = activeItem, item.light != nil, item.light != light else { return }
+        if activeIsLocked {
+            showToast("Le calque est verrouillé")
+            return
+        }
+        if keyLightIfAnimated(light) {
+            warnIfClipped(light)
+            return
+        }
+        // Un calque animé montre un calque calculé : c'est sa base qui garde les pixels de la lumière.
+        guard let layer = item.animation?.base ?? item.layer else { return }
         strokeCancelled()
         let before = stack.items
         layer.beginOperation()
@@ -51,6 +61,7 @@ extension CanvasSession {
         stack.update(item.id) { $0.light = light }
         history.record(HistoryEntry(name: "Lumière", layerID: layer.id, deltas: deltas, structure: (before, stack.items)))
         refreshHistory()
+        applyFrame()
         structureChanged()
         warnIfClipped(light)
     }
@@ -60,10 +71,14 @@ extension CanvasSession {
         guard activeLight != nil else { return }
         strokeCancelled()
         let before = stack.items
-        stack.update(activeID) { $0.light = nil }
+        stack.update(activeID) { item in
+            item.light = nil
+            item.animation?.light.removeAll()
+            item.animation?.lightEffect = LightEffect()
+        }
         history.record(HistoryEntry(name: "Rastériser la lumière", layerID: activeID, deltas: [], structure: (before, stack.items)))
         refreshHistory()
-        structureChanged()
+        animationChanged()
     }
 
     private func warnIfClipped(_ light: LightSource) {

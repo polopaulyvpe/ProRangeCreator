@@ -32,6 +32,10 @@ public struct StackItem: Identifiable {
     public var isCollapsed = false
     /// Calque de lumière : la source qui a produit ses pixels, modifiable (soleil, disque, softbox, ciel physique).
     public var light: LightSource?
+    /// Animation (cellules image par image, pistes d'opacité, de lacet, de lumière) ; nil = élément fixe.
+    public var animation: ItemAnimation?
+    /// Le calque montré à l'image courante est calculé (lumière animée, lacet) : la peinture y est refusée.
+    public var displayIsDerived = false
 
     public init(id: UUID = UUID(), kind: Kind, name: String, parent: UUID? = nil) {
         self.id = id
@@ -88,7 +92,26 @@ public final class LayerStack: HistoryTarget {
         items.flatMap { item -> [TiledLayer] in [item.layer, item.mask].compactMap { $0 } }
     }
 
-    public func tiledLayer(id: UUID) -> TiledLayer? { allTiledLayers.first { $0.id == id } }
+    /// Calques sources : ceux qu'on peint et qu'on enregistre (cellules et base des éléments animés, sans les calques calculés).
+    /// Chaque calque n'y figure qu'une fois.
+    public var sourceTiledLayers: [TiledLayer] {
+        var seen = Set<UUID>()
+        var result: [TiledLayer] = []
+        for item in items {
+            let layers: [TiledLayer]
+            if let animation = item.animation {
+                layers = animation.sourceLayers + [item.mask].compactMap { $0 }
+            } else {
+                layers = [item.layer, item.mask].compactMap { $0 }
+            }
+            for layer in layers where seen.insert(layer.id).inserted { result.append(layer) }
+        }
+        return result
+    }
+
+    public func tiledLayer(id: UUID) -> TiledLayer? {
+        sourceTiledLayers.first { $0.id == id } ?? allTiledLayers.first { $0.id == id }
+    }
 
     /// Calques garantis dans le pire cas pour la mémoire disponible (voir `MemoryBudget`).
     public func guaranteedLayers(availableBytes: Int) -> Int {
@@ -132,6 +155,10 @@ public final class LayerStack: HistoryTarget {
         copy.mask = items[i].mask?.duplicate()
         copy.isLocked = items[i].isLocked
         copy.light = items[i].light
+        if let animation = items[i].animation {
+            copy.animation = animation.deepCopy()
+            if let base = copy.animation?.base { copy.kind = .layer(base) }
+        }
         items.insert(copy, at: i + 1)
         return copy
     }

@@ -44,6 +44,7 @@ struct PreferencesSheet: View {
                         ForEach(Preferences.Theme.allCases, id: \.self) { Text($0.label).tag($0) }
                     }
                     Toggle("Mode gaucher (curseurs à droite)", isOn: $session.preferences.leftHanded)
+                    Toggle("Mesures de performances (cadence, saccades, rapport)", isOn: $session.showPerformance)
                 }
                 Section {
                     LabeledContent("Courbe") {

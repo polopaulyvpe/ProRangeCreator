@@ -176,6 +176,42 @@ final class CanvasSession {
     @ObservationIgnored var lightingTask: Task<Void, Never>?
     /// Lumière du calque actif en cours de réglage (montrée avant d'être validée dans l'historique).
     var editingLight: LightSource?
+
+    // Animation (voir AnimationUI.swift)
+    var timeline = Timeline()
+    /// Image affichée et peinte.
+    private(set) var currentFrame = 0
+    var isPlaying = false
+    var showTimeline = false
+    var showAnimationPanel = false
+    var showAnimationExport = false
+    /// Clé automatique : régler l'opacité ou une lumière pose une clé à l'image courante.
+    var autoKey = false
+    var onionEnabled = true
+    var onionBefore = 1
+    var onionAfter = 1
+    let frameEvaluator = FrameEvaluator()
+    @ObservationIgnored var playbackStart: (time: CFTimeInterval, frame: Int)?
+    @ObservationIgnored var lightRenderTask: Task<Void, Never>?
+    @ObservationIgnored var onionTask: Task<Void, Never>?
+    /// Change quand l'animation (clés, cellules) change : la ligne de temps se redessine.
+    var animationRevision = 0
+
+    // Performances (voir PerformanceUI.swift)
+    var showPerformance = false
+    var performanceSummary = PerformanceSummary()
+    @ObservationIgnored var performance = PerformanceLog()
+    @ObservationIgnored var performanceStart = CACurrentMediaTime()
+    @ObservationIgnored var lastFrameTime: CFTimeInterval = 0
+    /// À 120 Hz, une image a 8,3 ms : au-delà, de façon répétée pendant un geste, l'affichage passe à 60 Hz réguliers.
+    @ObservationIgnored var adaptiveQuality = AdaptiveQuality(budget: 8.3)
+    @ObservationIgnored var lastTouchTime: CFTimeInterval?
+    @ObservationIgnored var performanceSummaryTime: CFTimeInterval = 0
+
+    /// Change pour mettre à jour la ligne de temps quand l'image courante change.
+    func setCurrentFrame(_ frame: Int) {
+        currentFrame = min(max(0, frame), timeline.frameCount - 1)
+    }
     var showColorPicker = false
 
     // Outils sphériques (voir SphereToolsUI.swift)
@@ -405,6 +441,7 @@ final class CanvasSession {
 
     /// Avance les animations de dépliage et de roulis (appelé à chaque image).
     func advance(now: CFTimeInterval) {
+        if isPlaying { advancePlayback(now: now) }
         if let anim = lookAnimation {
             let t = min(1, (now - anim.start) / 0.45)
             view.sphereLook = ViewLook.interpolate(anim.from, anim.to, t * t * (3 - 2 * t))
@@ -914,6 +951,8 @@ final class CanvasSession {
         cancelTransform()
         if let entry = try? history.undo(in: historyTarget) {
             invalidate(entry)
+            animationRevision += 1
+            applyFrame()
             showToast("Annuler : \(entry.name)")
         } else {
             showToast("Rien à annuler")
@@ -926,6 +965,8 @@ final class CanvasSession {
         cancelTransform()
         if let entry = try? history.redo(in: historyTarget) {
             invalidate(entry)
+            animationRevision += 1
+            applyFrame()
             showToast("Rétablir : \(entry.name)")
         } else {
             showToast("Rien à rétablir")
@@ -954,6 +995,13 @@ final class CanvasSession {
         savedSelections = []
         layerSelection = []
         if let copied = copiedLayer, copied.width != newStack.width || copied.height != newStack.height { copiedLayer = nil }
+        // Animation : la lecture s'arrête, les images calculées de l'ancienne pile sont oubliées.
+        isPlaying = false
+        playbackStart = nil
+        lightRenderTask?.cancel()
+        onionTask?.cancel()
+        frameEvaluator.purge()
+        canvas?.setOnion(nil)
         stack = newStack
         // Le zoom maximal dépend de la résolution : jusqu'au pixel près.
         view.canvasWidth = newStack.width
@@ -974,6 +1022,9 @@ final class CanvasSession {
         paintingMask = false
         refreshHistory()
         structureChanged()
+        setCurrentFrame(currentFrame)
+        animationRevision += 1
+        applyFrame()
         // Un projet qu'on vient d'ouvrir ou de créer n'a rien à enregistrer.
         autosaveTask?.cancel()
         hasUnsavedChanges = false
@@ -1002,6 +1053,7 @@ final class CanvasSession {
         activeID = id
         paintingMask = false
         structureChanged()
+        if isAnimated { updateOnion() }
     }
 
     func setPaintingMask(_ value: Bool) {
@@ -1120,6 +1172,7 @@ final class CanvasMTKView: MTKView {
             drawingTouch = nil
             return
         }
+        if session.showPerformance, session.lastTouchTime == nil { session.lastTouchTime = touch.timestamp }
         for t in event?.coalescedTouches(for: touch) ?? [touch] {
             session.strokeMoved(ndc: ndc(point(t)), aspect: aspect, pressure: pressure(t), tilt: tilt(t), azimuth: azimuth(t),
                                 time: t.timestamp)
@@ -1188,7 +1241,8 @@ final class CanvasCoordinator: NSObject, UIGestureRecognizerDelegate {
     }
 
     func render(in view: MTKView) {
-        session.advance(now: CACurrentMediaTime())
+        let frameStart = CACurrentMediaTime()
+        session.advance(now: frameStart)
         guard let renderer, let queue, let canvas = session.canvas,
               let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,
               let commands = queue.makeCommandBuffer() else { return }
@@ -1215,7 +1269,21 @@ final class CanvasCoordinator: NSObject, UIGestureRecognizerDelegate {
         try? renderer.encode(into: encoder, pixelFormat: view.colorPixelFormat, layers: layers, uniforms: uniforms)
         encoder.endEncoding()
         commands.present(drawable)
+        if session.showPerformance {
+            // Temps GPU de l'image, rattaché à son entrée du journal quand le tampon de commandes est terminé.
+            let session = self.session
+            let frameTime = frameStart - session.performanceStart
+            commands.addCompletedHandler { buffer in
+                let gpu = (buffer.gpuEndTime - buffer.gpuStartTime) * 1000
+                Task { @MainActor in session.performance.setGPU(gpu, forFrameAt: frameTime) }
+            }
+        }
         commands.commit()
+        let measured = session.recordFrame(start: frameStart, end: CACurrentMediaTime())
+        if measured.qualityChanged {
+            // Rendu trop lent pendant un geste : 60 images par seconde régulières plutôt que 120 irrégulières.
+            view.preferredFramesPerSecond = session.adaptiveQuality.reduced ? 60 : 120
+        }
         if session.timelapseCaptureRequested {
             session.timelapseCaptureRequested = false
             commands.waitUntilCompleted() // la capture doit voir les derniers dabs écrits dans les textures
@@ -1461,6 +1529,23 @@ struct CanvasScreen: View {
                     .padding(.bottom, 90)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
             }
+            if session.showTimeline, !session.interfaceHidden {
+                TimelineBar(session: session)
+                    .padding(.bottom, 84)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            }
+            if session.showAnimationPanel, !session.interfaceHidden {
+                AnimationPanel(session: session)
+                    .padding(.trailing, 16)
+                    .padding(.bottom, session.showTimeline ? 200 : 90)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            }
+            if session.showPerformance {
+                PerformanceHUD(session: session)
+                    .padding(.leading, 16)
+                    .padding(.top, 64)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
             if session.showLightingPreview, !session.interfaceHidden {
                 LightingPreviewPanel(session: session)
                     .padding(.trailing, 16)
@@ -1489,6 +1574,7 @@ struct CanvasScreen: View {
         .sheet(item: $session.pendingImport) { pending in ImportSheet(session: session, pending: pending) }
         .sheet(isPresented: $session.showExport, onDismiss: { session.exportActiveLayerOnly = false }) { ExportSheet(session: session, kind: session.exportKind) }
         .sheet(isPresented: $session.showTimelapse) { TimelapseSheet(session: session) }
+        .sheet(isPresented: $session.showAnimationExport) { AnimationExportSheet(session: session) }
         .sheet(isPresented: $session.showPreferences) { PreferencesSheet(session: session) }
         .sheet(isPresented: $session.showAbout) { AboutSheet() }
         .sheet(isPresented: $session.showSnapshots) { SnapshotsSheet(session: session) }
@@ -1508,6 +1594,9 @@ struct CanvasScreen: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { session.saveForBackground() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+            session.handleMemoryWarning()
         }
     }
 }

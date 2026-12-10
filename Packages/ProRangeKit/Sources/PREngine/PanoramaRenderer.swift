@@ -118,7 +118,7 @@ public struct ViewUniforms {
     /// Zébrures sur les zones dont la luminance exposée atteint `threshold`, et sortie brute (radiance linéaire, papier
     /// compris, sans exposition ni courbe : aperçu d'éclairage et mesures).
     public mutating func setAnalysis(zebra: Bool, threshold: Double = 1, raw: Bool = false) {
-        tParams = [zebra ? 1 : 0, raw ? 1 : 0, Float(threshold), 0]
+        tParams = [zebra ? 1 : 0, raw ? 1 : 0, Float(threshold), tParams.w]
     }
 
     public mutating func setGuides(enabled: Bool, spacingDegrees: Double = 15, opacity: Double = 0.45) {
@@ -138,6 +138,8 @@ public struct PanoramaLayers {
     public var above: (any MTLTexture)?
     public var selection: (any MTLTexture)?
     public var floating: (any MTLTexture)?
+    /// Pelures d'oignon de l'animation (RGBA prémultiplié), montrées si `ViewUniforms.tParams.w` vaut 1.
+    public var onion: (any MTLTexture)?
 
     public init(below: any MTLTexture, active: (any MTLTexture)? = nil, above: (any MTLTexture)? = nil) {
         self.below = below
@@ -211,6 +213,7 @@ public final class PanoramaRenderer {
         encoder.setFragmentTexture(layers.above ?? emptyTexture, index: 2)
         encoder.setFragmentTexture(layers.selection ?? emptyTexture, index: 3)
         encoder.setFragmentTexture(layers.floating ?? emptyTexture, index: 4)
+        encoder.setFragmentTexture(layers.onion ?? emptyTexture, index: 5)
         encoder.setFragmentSamplerState(filtering == .linear ? linearSampler : nearestSampler, index: 0)
         encoder.setFragmentSamplerState(nearestSampler, index: 1)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)

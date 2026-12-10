@@ -86,6 +86,9 @@ extension CanvasSession {
 
     func newProject() {
         if hasUnsavedChanges { saveProject(silently: true) }
+        timeline = Timeline()
+        setCurrentFrame(0)
+        showTimeline = false
         replaceStack(LayerStack(width: preferences.canvasWidth, height: preferences.canvasWidth / 2))
         setBlendSpace(preferences.blendSpace)
         projectName = "Sans titre"
@@ -113,7 +116,8 @@ extension CanvasSession {
             if projectURL != nil, url.deletingPathExtension().lastPathComponent != ProjectLibrary.sanitized(projectName) {
                 url = try library.rename(url, to: projectName)
             }
-            try ProjectPackage.save(stack: stack, to: url, createdAt: projectCreatedAt, bookmarks: bookmarks, perspective: perspective)
+            try ProjectPackage.save(stack: stack, to: url, createdAt: projectCreatedAt, bookmarks: bookmarks, perspective: perspective,
+                                     timeline: timeline)
             // Le timelapse vit à côté du paquet : déplacé au premier enregistrement, jamais recopié ensuite.
             try timelapseRecorder?.relocate(to: library.timelapseDirectory(for: url))
             // Vignette de la galerie, rendue à l'enregistrement seulement (pas après chaque opération).
@@ -134,7 +138,10 @@ extension CanvasSession {
         if hasUnsavedChanges, projectURL != project.url { saveProject(silently: true) }
         do {
             let (manifest, loaded) = try ProjectPackage.loadStack(from: project.url)
+            timeline = manifest.timeline ?? Timeline()
+            setCurrentFrame(0)
             replaceStack(loaded)
+            showTimeline = isAnimated
             projectName = project.name
             projectURL = project.url
             projectCreatedAt = manifest.createdAt

@@ -133,7 +133,7 @@ extension CanvasSession {
         strokeCancelled()
         let rotation = previewRotation
         let name = rotationLayerOnly ? "Rotation du calque" : "Rotation de la sphère"
-        let layers = rotationLayerOnly ? activeRotationLayers : stack.allTiledLayers
+        let layers = rotationLayerOnly ? activeRotationLayers : stack.sourceTiledLayers
         defer {
             sphereRotation = .zero
             showRotation = false

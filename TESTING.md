@@ -41,6 +41,8 @@ gh run view --log-failed
 
 Bords humides : `StrokeMaskTests.testWetEdgesDarkenTheSoftEdge` (CPU) et le dernier cas de `StrokeMaskGPUTests` (GPU contre CPU).
 Doigt : `SpatialToolTests.testSmudgeKeepsCoverageAndBlurs` (couverture gardée, flou de la couleur reprise).
+Animation et performances (PRCore) : `AnimationTests` (ligne de temps et plage, pistes et courbes, boucle, angle au plus court, interpolation des lumières, effets déterministes et bornés, **position du soleil** contre des valeurs connues — équinoxe à l'équateur, solstice à Paris —, nord devant, cycle jour / nuit) ; `PerformanceLogTests` (statistiques, fenêtre glissante, temps GPU tardif, rapport JSON, hystérésis de la qualité adaptative).
+
 
 ## Suites actuelles (PREngine) — sautées sans GPU
 
@@ -55,6 +57,7 @@ Doigt : `SpatialToolTests.testSmudgeKeepsCoverageAndBlurs` (couverture gardée, 
 | `BrushTipGPUTests` | **Forme tournée et grain triplanaire : kernel GPU contre `DabEvaluator`** (équateur, couture, pôle, HDR) |
 | `StackCanvasTests` | **Shader contre compositeur CPU pour les 26 modes × 2 espaces** (chemin GPU) ; chemin CPU (Produit au-dessus, masque) ; peinture du masque ; trait GPU annulé sans trace, validé identique au calque CPU, annulé par l'historique ; verrou alpha GPU = CPU |
 | `PaintDynamicsGPUTests` | **Trait à couleur variable : GPU (`stampMaskColor`) contre CPU** ; **anticipation sans trace** : un trait avec des prédictions fausses (tuiles neuves et tuiles du trait) finit identique au trait sans prédiction, couleur fixe et variable ; **fusion Multiplier : GPU (`blendMultiply`) contre CPU**, couleur fixe et variable |
+| `OnionSkinGPUTests` | **Pelures d'oignon : shader contre la référence CPU** (« over » prémultiplié de `OnionSkin.build` sur la toile) ; rien sans le drapeau |
 
 ## Suites actuelles (PRImaging)
 
@@ -66,6 +69,7 @@ Doigt : `SpatialToolTests.testSmudgeKeepsCoverageAndBlurs` (couverture gardée, 
 | `ImportTests` | Décodage PNG (linéaire), EXR (notre lecteur et ImageIO avec alpha corrigé), HDR ; panorama identique à même taille, réduction, lacet ; recadrage et marges d'une image carrée ; **aller-retour équirect → cubemap → équirect** (> 30 dB) ; croix découpée = six faces ; ordre de la bande ; détection des dispositions |
 
 | `BrushAndTimelapseTests` | Faux `.brush` (ZIP stocké et deflate, archive NSKeyedArchiver) : nom, opacité, espacement, rotation, grain, pression repris, clé inconnue signalée, forme lue ; `.brushset` à deux pinceaux ; `.prbrush` aller-retour ; valeurs de Minke (rondeur neutralisée par son minimum, pas de mélange humide sans dilution, mode Multiplier, forme secondaire inversée) ; PNG → forme et grain inversé ; **timelapse** : captures, export HEVC déplié et sphère (codec et durée vérifiés par AVFoundation), copie et rechargement avec le projet |
+| `AnimationExportTests` | Métadonnées sphériques : boîte `uuid` dans la piste vidéo, tailles relisibles, décalage `stco` corrigé quand `mdat` suit `moov`, fichier sans `moov` refusé ; séquence EXR numérotée `_0001` (une couleur par image, pile d'origine intacte, reprise sans réécrire) ; **vidéo 360 relue par AVFoundation** (une piste, taille, durée, boîte sphérique) |
 
 ## Suites actuelles (PRStorage)
 
@@ -86,9 +90,11 @@ Doigt : `SpatialToolTests.testSmudgeKeepsCoverageAndBlurs` (couverture gardée, 
 | `FreeTransformTests` | Transformation libre : identité et boîte ajustée (plan rectiligne ou équidistant), mêmes résultats que l'ancienne transformation et l'ancienne distorsion, aller-retour avec coins, maillage et déplacement, maillage qui suit le doigt, retournement, échelle par coin et par côté, boîte seule tournée sans bouger le contenu, Rétablir |
 | `FreeTransformPixelsTests` | Découpe, déplacement, collage : une seule entrée d'historique qui rend le calque d'origine au bit près, la sélection suit ; calque entier ; trois filtres ; bicubique sans valeur négative |
 | `FreeTransformGPUTests` | Aperçu GPU (coins, rotation, maillage, déplacement) égal au collage CPU sur plus de 99,5 % des pixels |
+| `FrameAnimationTests` | Rotation autour de la verticale **exacte au pixel près** (couture comprise, décalages alignés ou non sur les tuiles, négatifs) ; cellules montrées à leur image, image vide après la dernière ; pistes d'opacité et de visibilité ; lacet : copie tournée, base intacte et enregistrée, cache vidé ; lumière animée demandée à l'écran, rastérisée à l'export = rendu direct ; pelures teintées (rouge avant, vert après) ; **projet v3 aller-retour** (cellules, pistes, ligne de temps, base et non l'image calculée) ; enregistrement incrémental ; duplication profonde. `FrameAnimationBenchmarks` : temps d'une rotation et des pelures en 4K |
 
 ## Mesures sur l'appareil
 
 Les runners n'ont pas de GPU fiable, et la latence, la mémoire réelle et les fps ne se mesurent que sur l'iPad.
 Paul installe le `.ipa` avec Sideloadly et relève les chiffres des écrans de spike.
 Les profils Instruments demandés par le cahier des charges sont impossibles sans Mac. Ils sont remplacés par l'instrumentation intégrée à l'app (`os_signpost` + affichage des temps à l'écran).
+Depuis le 2026-12-10 : Préférences > **Mesures de performances** affiche la cadence, les temps CPU et GPU, le 99e centile, les saccades par activité et la latence Pencil → image ; « Rapport » écrit `Exports/Rapport-performances.json`, à envoyer après une séance qui rame.

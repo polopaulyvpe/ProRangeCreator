@@ -474,6 +474,13 @@ struct ActionsPanel: View {
                 PanelToggle("Aperçu d'éclairage et mesures", isOn: $session.showLightingPreview)
             }
             PanelSection {
+                PanelToggle("Ligne de temps (animation)", isOn: $session.showTimeline)
+                PanelRow("Animation du calque…") { session.showActions = false; session.showTimeline = true; session.showAnimationPanel = true }
+                if session.isAnimated {
+                    PanelRow("Exporter l'animation…") { session.showActions = false; session.showAnimationExport = true }
+                }
+            }
+            PanelSection {
                 PanelRow("Instantanés…") { session.showActions = false; session.showSnapshots = true }
                 if session.stack.width >= 4096 {
                     PanelRow("Réduire la résolution : \(session.stack.width / 1024)K → \(session.stack.width / 2048)K") { confirmHalve = true }
