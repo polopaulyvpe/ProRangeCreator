@@ -45,11 +45,12 @@ struct PreferencesSheet: View {
                     }
                     Toggle("Mode gaucher (curseurs à droite)", isOn: $session.preferences.leftHanded)
                     Toggle("Mesures de performances (cadence, saccades, rapport)", isOn: $session.showPerformance)
+                    Button("Revoir la visite de bienvenue (à la galerie)") { UserDefaults.standard.set(false, forKey: "welcomeShown") }
                 }
                 Section {
                     LabeledContent("Courbe") {
                         Slider(value: $session.preferences.pressureGamma, in: 0.4...2.5)
-                        Text(String(format: "%.2f", session.preferences.pressureGamma)).monospacedDigit().frame(width: 44)
+                        Text(String(format: tr("%.2f"), session.preferences.pressureGamma)).monospacedDigit().frame(width: 44)
                     }
                     PressureCurvePreview(gamma: session.preferences.pressureGamma)
                         .frame(height: 120)

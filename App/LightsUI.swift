@@ -12,16 +12,30 @@ extension CanvasSession {
 
     /// Ajoute une lumière sur un nouveau calque, visée au centre de la vue (le ciel va tout en bas de la pile).
     func addLight(_ kind: LightSource.Kind) {
+        addLight(LightPreset.standard(kind))
+    }
+
+    /// Ajoute une lumière préréglée (bande, dégradé, cache…), visée au centre de la vue.
+    func addLight(_ preset: LightPreset) {
+        let center = view.direction(atNDC: .zero, aspect: lastAspect) ?? [0, 0, -1]
+        var light = preset.light
+        light.longitude = Equirect.longitude(of: center)
+        light.latitude = Equirect.latitude(of: center)
+        addLight(light, name: preset.name)
+    }
+
+    /// Ajoute une lumière donnée sur un nouveau calque (une entrée d'historique).
+    func addLight(_ source: LightSource, name: String) {
         strokeCancelled()
         guard stack.canAddLayer else {
             fileMessage = "Limite de \(LayerStack.maxLayers) calques atteinte"
             return
         }
-        let center = view.direction(atNDC: .zero, aspect: lastAspect) ?? [0, 0, -1]
-        var light = LightSource(kind: kind, longitude: Equirect.longitude(of: center), latitude: Equirect.latitude(of: center))
+        let kind = source.kind
+        var light = source
         if kind == .sky { light.latitude = min(1.2, max(0.2, light.latitude)) }
         let before = stack.items
-        guard let item = stack.addLayer(above: kind == .sky ? nil : activeID, name: kind.label), let layer = item.layer else { return }
+        guard let item = stack.addLayer(above: kind == .sky ? nil : activeID, name: name), let layer = item.layer else { return }
         if kind == .sky {
             for _ in 0..<stack.items.count {
                 guard let position = stack.children(of: nil).firstIndex(where: { $0.id == item.id }), position > 0 else { break }
@@ -32,7 +46,7 @@ extension CanvasSession {
         layer.beginOperation()
         LightRasterizer.render(light, into: layer)
         let deltas = layer.endOperation()
-        history.record(HistoryEntry(name: kind.label, layerID: layer.id, deltas: deltas, structure: (before, stack.items)))
+        history.record(HistoryEntry(name: name, layerID: layer.id, deltas: deltas, structure: (before, stack.items)))
         refreshHistory()
         selectLayer(item.id)
         showLights = true
@@ -81,6 +95,33 @@ extension CanvasSession {
         animationChanged()
     }
 
+    /// Extrait le soleil du calque actif (HDRI importé) : il est retiré des pixels (remplacé par le ciel autour) et
+    /// devient un calque de lumière modifiable au-dessus, de même énergie, couleur, taille et position.
+    func extractSun() {
+        strokeCancelled()
+        applyTransform()
+        guard activeLight == nil, let item = activeItem, let layer = item.layer else {
+            showToast("Choisis d'abord le calque qui contient le HDRI")
+            return
+        }
+        guard !refuseIfLocked() else { return }
+        guard let sun = SunExtractor.find(in: layer) else {
+            showToast("Aucun soleil trouvé : rien d'assez brillant dans ce calque")
+            return
+        }
+        layer.beginOperation()
+        SunExtractor.remove(sun, from: layer)
+        let deltas = layer.endOperation()
+        if !deltas.isEmpty {
+            history.record(HistoryEntry(name: "Retirer le soleil", layerID: layer.id, deltas: deltas))
+            refreshHistory()
+            structureChanged()
+        }
+        addLight(sun.light, name: "Soleil extrait")
+        let degrees = sun.light.size * 180 / .pi
+        showToast(String(format: tr("Soleil extrait : %.2f° de diamètre, %+.1f EV d'éclairement"), degrees, sun.light.ev))
+    }
+
     private func warnIfClipped(_ light: LightSource) {
         if light.exceedsHalfFloat {
             showToast("Lumière plus forte que ce que garde un calque 16 bits : écrêtée à l'écran, rendue entière à l'export EXR 32 bits.")
@@ -118,6 +159,24 @@ extension CanvasSession {
         probe = probeCenter()
     }
 
+    /// Place la lumière active (ou une nouvelle softbox) là où elle se reflète au point touché de la sphère chrome.
+    func placeLight(reflectedAt sx: Double, _ sy: Double) {
+        let look = view.capturedLook
+        let rotation = ViewState.rotation(yaw: look.yaw, pitch: look.pitch, roll: 0)
+        guard let d = LightingPreview.reflectedDirection(sx: sx, sy: sy, rotation: rotation) else { return }
+        if var light = activeLight, light.kind != .sky {
+            light.longitude = Equirect.longitude(of: d)
+            light.latitude = Equirect.latitude(of: d)
+            commitLight(light)
+        } else {
+            var light = LightSource(kind: .rectangle)
+            light.longitude = Equirect.longitude(of: d)
+            light.latitude = Equirect.latitude(of: d)
+            addLight(light, name: "Softbox")
+        }
+        scheduleLightingRefresh()
+    }
+
     /// Radiance exacte (calques composés sur le CPU) au centre de la vue.
     func probeCenter() -> SIMD3<Float>? {
         guard let d = view.direction(atNDC: .zero, aspect: lastAspect) else { return nil }
@@ -132,7 +191,7 @@ extension CanvasSession {
 }
 
 /// En-tête déplaçable des fenêtres flottantes d'éclairage.
-private struct FloatingHeader: View {
+struct FloatingHeader: View {
     let title: String
     @Binding var offset: CGSize
     @Binding var dragStart: CGSize?
@@ -142,7 +201,7 @@ private struct FloatingHeader: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "line.3.horizontal").foregroundStyle(.white.opacity(0.6))
-            Text(title).font(.headline)
+            Text(tr(title)).font(.headline)
             Spacer()
             if let trailing { trailing }
             Button(action: close) { Image(systemName: "xmark.circle.fill") }
@@ -174,14 +233,20 @@ struct LightsPanel: View {
             FloatingHeader(title: "Lumières", offset: $offset, dragStart: $dragStart) { session.showLights = false }
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 8) {
-                        ForEach(LightSource.Kind.allCases, id: \.self) { kind in
-                            Button { session.addLight(kind) } label: {
-                                Label(kind.label, systemImage: symbol(kind)).font(.system(size: 13, weight: .medium))
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 112), spacing: 6)], alignment: .leading, spacing: 6) {
+                        ForEach(LightPreset.all) { preset in
+                            Button { session.addLight(preset) } label: {
+                                Label(preset.name, systemImage: preset.symbol)
+                                    .font(.system(size: 13, weight: .medium))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                             }
                             .buttonStyle(.bordered)
                         }
                     }
+                    Button("Extraire le soleil du calque actif (HDRI importé)", systemImage: "sun.and.horizon") {
+                        session.extractSun()
+                    }
+                    .font(.system(size: 13))
                     if draft != nil {
                         editor
                     } else {
@@ -210,6 +275,7 @@ struct LightsPanel: View {
         case .disc: "circle.fill"
         case .rectangle: "rectangle.fill"
         case .sky: "cloud.sun.fill"
+        case .ring: "circle.circle"
         }
     }
 
@@ -225,7 +291,7 @@ struct LightsPanel: View {
 
     private func slider(_ title: String, _ value: Binding<Double>, _ range: ClosedRange<Double>, _ format: String) -> some View {
         HStack {
-            Text(title).frame(width: 112, alignment: .leading)
+            Text(tr(title)).frame(width: 112, alignment: .leading)
             Slider(value: value, in: range) { editing in if !editing { commit() } }
             Text(String(format: format, value.wrappedValue)).monospacedDigit().frame(width: 74, alignment: .trailing)
         }
@@ -234,7 +300,7 @@ struct LightsPanel: View {
     }
 
     private func toggle(_ title: String, _ value: Binding<Bool>) -> some View {
-        Toggle(title, isOn: Binding(get: { value.wrappedValue }, set: { value.wrappedValue = $0; commit() }))
+        Toggle(tr(title), isOn: Binding(get: { value.wrappedValue }, set: { value.wrappedValue = $0; commit() }))
             .font(.system(size: 14))
             .foregroundStyle(.white.opacity(0.9))
     }
@@ -261,6 +327,13 @@ struct LightsPanel: View {
             slider("Hauteur (taille)", bind(\.height, scale: degrees), 1...150, "%.1f°")
             slider("Rotation", bind(\.rotation, scale: degrees), -90...90, "%.0f°")
             slider("Adoucissement", bind(\.softness), 0...1, "%.2f")
+            if draft?.blocks != true {
+                slider("Dégradé", Binding(get: { draft?.gradient ?? 0 }, set: { draft?.gradient = $0 }), 0...1, "%.2f")
+            }
+        case .ring:
+            slider("Diamètre", bind(\.size, scale: degrees), 2...120, "%.1f°")
+            slider("Trou", Binding(get: { draft?.innerRatio ?? 0.7 }, set: { draft?.innerRatio = $0 }), 0...0.95, "%.2f")
+            slider("Adoucissement", bind(\.softness), 0...1, "%.2f")
         case .sky:
             slider("Turbidité", bind(\.turbidity), 1.7...10, "%.1f")
             slider("Albédo du sol", bind(\.groundAlbedo), 0...1, "%.2f")
@@ -273,6 +346,10 @@ struct LightsPanel: View {
             }
         }
         if kind != .sky {
+            toggle("Cache noir (retire la lumière)", Binding(get: { draft?.blocks ?? false },
+                                                           set: { draft?.isBlocker = $0 ? true : nil }))
+        }
+        if kind != .sky, draft?.blocks != true {
             slider(draft?.constantEnergy == true ? "Éclairement" : "Radiance", bind(\.ev), -6...16, "%+.1f EV")
             toggle("Énergie constante (taille sans effet sur l'éclairage)", Binding(get: { draft?.constantEnergy ?? true },
                                                                                    set: { draft?.constantEnergy = $0 }))
@@ -290,7 +367,7 @@ struct LightsPanel: View {
             .font(.system(size: 14))
         }
         if let draft {
-            Text(String(format: "Radiance au centre : %.4g · angle solide : %.3g sr", Double(Photometry.luminance(draft.kind == .sky ? .zero : draft.radiance)), draft.solidAngle))
+            Text(String(format: tr("Radiance au centre : %.4g · angle solide : %.3g sr"), Double(Photometry.luminance(draft.kind == .sky ? .zero : draft.radiance)), draft.solidAngle))
                 .font(.caption).foregroundStyle(.white.opacity(0.6))
             if draft.exceedsHalfFloat {
                 Text("Plus forte qu'un calque 16 bits (max 65 000) : écrêtée dans l'app, rendue à pleine puissance à l'export EXR 32 bits, TIFF 32 bits ou Radiance.")
@@ -321,10 +398,17 @@ struct LightingPreviewPanel: View {
                     ForEach(Array(zip(LightingPreview.Material.allCases, session.lightingSpheres)), id: \.0) { pair in
                         VStack(spacing: 4) {
                             Image(decorative: pair.1, scale: 1).resizable().frame(width: 104, height: 104)
+                                .contentShape(Circle())
+                                .onTapGesture(coordinateSpace: .local) { point in
+                                    guard pair.0 == .chrome else { return }
+                                    session.placeLight(reflectedAt: Double(point.x) / 52 - 1, 1 - Double(point.y) / 52)
+                                }
                             Text(pair.0.label).font(.caption2).foregroundStyle(.white.opacity(0.75))
                         }
                     }
                 }
+                Text("Touche le reflet voulu sur la sphère chrome : la lumière active (ou une softbox) s'y place.")
+                    .font(.caption).foregroundStyle(.white.opacity(0.6))
                 if let stats = session.lightingStats {
                     histogram(stats).frame(height: 70)
                     HStack {
@@ -339,18 +423,18 @@ struct LightingPreviewPanel: View {
                     .font(.caption2).foregroundStyle(.white.opacity(0.6))
                     Group {
                         if let range = stats.dynamicRange, let maxEV = stats.maxEV {
-                            Text(String(format: "Plage dynamique : %.1f EV · maximum : %+.1f EV", range, maxEV))
+                            Text(String(format: tr("Plage dynamique : %.1f EV · maximum : %+.1f EV"), range, maxEV))
                         }
-                        Text(String(format: "Écrêté à l'affichage : %.1f %% de la sphère", stats.clippedFraction * 100))
-                        Text(String(format: "Éclairement d'un sol horizontal : %.3g (%+.1f EV)", stats.groundIrradiance,
+                        Text(String(format: tr("Écrêté à l'affichage : %.1f %% de la sphère"), stats.clippedFraction * 100))
+                        Text(String(format: tr("Éclairement d'un sol horizontal : %.3g (%+.1f EV)"), stats.groundIrradiance,
                                     log2(max(1e-9, stats.groundIrradiance))))
                     }
                     .font(.system(size: 13)).foregroundStyle(.white.opacity(0.85))
                 }
                 if let probe = session.probe {
                     let luminance = Photometry.luminance(probe)
-                    let kelvin = ColorTemperature.kelvin(of: probe).map { String(format: " · ~%.0f K", $0) } ?? ""
-                    Text(String(format: "Sonde (centre) : R %.3g  V %.3g  B %.3g · L %.3g (%+.1f EV)", probe.x, probe.y, probe.z,
+                    let kelvin = ColorTemperature.kelvin(of: probe).map { String(format: tr(" · ~%.0f K"), $0) } ?? ""
+                    Text(String(format: tr("Sonde (centre) : R %.3g  V %.3g  B %.3g · L %.3g (%+.1f EV)"), probe.x, probe.y, probe.z,
                                 luminance, log2(max(1e-9, Double(luminance)))) + kelvin)
                         .font(.system(size: 13)).foregroundStyle(.white.opacity(0.85))
                 }

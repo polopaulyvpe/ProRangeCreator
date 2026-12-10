@@ -1,5 +1,6 @@
 import Foundation
 import PRCore
+import simd
 
 /// Une cellule d'un calque image par image : un dessin exposé de `start` à `start + duration - 1`.
 public struct Cel: Identifiable {
@@ -33,6 +34,9 @@ public struct ItemAnimation {
     public var visibility = Track<Double>()
     /// Rotation du contenu autour de la verticale, en degrés (nuages qui défilent).
     public var yaw = Track<Double>()
+    /// Inclinaison du contenu (degrés, autour de l'axe est-ouest de la vue de face) et roulis (autour de l'axe avant).
+    public var pitch = Track<Double>()
+    public var roll = Track<Double>()
     public var light = Track<LightSource>()
     public var lightEffect = LightEffect()
 
@@ -44,7 +48,8 @@ public struct ItemAnimation {
 
     /// Plus rien d'animé : l'élément redevient ordinaire.
     public var isEmpty: Bool {
-        cels.isEmpty && opacity.isEmpty && visibility.isEmpty && yaw.isEmpty && light.isEmpty && lightEffect.kind == .none
+        cels.isEmpty && opacity.isEmpty && visibility.isEmpty && yaw.isEmpty && pitch.isEmpty && roll.isEmpty
+            && light.isEmpty && lightEffect.kind == .none
     }
 
     /// Cellule exposée à une image (la plus récente si plusieurs se chevauchent).
@@ -65,6 +70,7 @@ public struct ItemAnimation {
     /// Images portant une clé ou un début de cellule (repères de la ligne de temps).
     public var keyFrames: Set<Int> {
         var frames = Set(opacity.frames + visibility.frames + yaw.frames + light.frames)
+        frames.formUnion(pitch.frames + roll.frames)
         for cel in cels { frames.insert(cel.start) }
         return frames
     }
@@ -107,6 +113,8 @@ public final class FrameEvaluator {
     private enum Key: Equatable {
         case light(item: UUID, light: LightSource)
         case shift(source: UUID, version: Int, pixels: Int)
+        /// Rotation (inclinaison, roulis) en dixièmes de degré.
+        case rotate(source: UUID, version: Int, pitch: Int, roll: Int)
     }
 
     private var entries: [Entry] = []
@@ -165,6 +173,12 @@ public final class FrameEvaluator {
                     derived = true
                 }
             }
+        }
+        let pitchDegrees = animation.pitch.value(at: frame) ?? 0
+        let rollDegrees = animation.roll.value(at: frame) ?? 0
+        if pitchDegrees != 0 || rollDegrees != 0, let source = layer {
+            layer = rotated(source, pitch: pitchDegrees, roll: rollDegrees)
+            derived = true
         }
         if let degrees = animation.yaw.value(at: frame), let source = layer {
             let pixels = Self.shiftPixels(degrees: degrees, width: width)
@@ -259,6 +273,60 @@ public final class FrameEvaluator {
         let layer = TiledLayer(name: "Vide", width: width, height: height, format: format)
         blanks[id] = layer
         return layer
+    }
+
+    private func rotated(_ source: TiledLayer, pitch: Double, roll: Double) -> TiledLayer {
+        let p = Int((pitch * 10).rounded()), r = Int((roll * 10).rounded())
+        let key = Key.rotate(source: source.id, version: source.contentVersion, pitch: p, roll: r)
+        if let cached = find(key) { return cached }
+        let rotation = Self.contentRotation(pitch: Double(p) / 10, roll: Double(r) / 10)
+        let layer = Self.rotatedCopy(source, by: rotation)
+        layer.packResidentTiles()
+        store(key, layer)
+        return layer
+    }
+
+    /// Rotation du contenu : inclinaison (vers le haut si positive, vue de face) puis roulis, en degrés.
+    public static func contentRotation(pitch: Double, roll: Double) -> simd_double3x3 {
+        ViewState.rotation(yaw: 0, pitch: pitch * .pi / 180, roll: roll * .pi / 180)
+    }
+
+    /// Copie de `source` dont le contenu est tourné par `rotation` (le texel de direction d prend la source en Rᵀ·d,
+    /// bilinéaire), tuiles calculées en parallèle. Même résultat que `TiledLayer.rotateContent`.
+    public static func rotatedCopy(_ source: TiledLayer, by rotation: simd_double3x3) -> TiledLayer {
+        let width = source.width, height = source.height
+        let side = TileSize.side
+        let result = TiledLayer(name: source.name, width: width, height: source.height, format: source.format)
+        let sampler = LayerSampler(source)
+        sampler.prefetch(source.storedTiles)
+        let inverse = rotation.transpose
+        let coords = source.allTileCoords
+        var tiles = [[SIMD4<Float>]?](repeating: nil, count: coords.count)
+        tiles.withUnsafeMutableBufferPointer { out in
+            DispatchQueue.concurrentPerform(iterations: coords.count) { i in
+                let reader = sampler.copy()
+                let coord = coords[i]
+                var pixels = [SIMD4<Float>](repeating: .zero, count: TileSize.pixelCount)
+                var any = false
+                for y in 0..<side {
+                    let gy = coord.y * side + y
+                    guard gy < height else { continue }
+                    for x in 0..<side {
+                        let gx = coord.x * side + x
+                        guard gx < width else { continue }
+                        let d = inverse * Equirect.direction(x: gx, y: gy, width: width, height: height)
+                        let c = reader.sample(direction: d)
+                        pixels[y * side + x] = c
+                        if c.w > 0 || c.x != 0 { any = true }
+                    }
+                }
+                out[i] = any ? pixels : nil
+            }
+        }
+        for (i, coord) in coords.enumerated() {
+            if let pixels = tiles[i] { result.replaceTile(coord, withPixels: pixels) }
+        }
+        return result
     }
 
     /// Décalage en pixels (vers la droite) d'une rotation de `degrees` autour de la verticale.

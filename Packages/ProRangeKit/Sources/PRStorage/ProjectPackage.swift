@@ -43,10 +43,10 @@ public enum ProjectPackage {
 
         public var description: String {
             switch self {
-            case .invalidManifest: "Manifest invalide ou manquant"
+            case .invalidManifest: tr("Manifest invalide ou manquant")
             case .unsupportedVersion(let v): "Version de projet non gérée : \(v)"
             case .tileSizeMismatch(let s): "Taille de tuile du projet (\(s)) différente de celle de l'app (\(TileSize.side))"
-            case .noLayers: "Projet sans calque"
+            case .noLayers: tr("Projet sans calque")
             }
         }
     }
@@ -265,6 +265,9 @@ public enum ProjectPackage {
         public var opacity: Track<Double>
         public var visibility: Track<Double>
         public var yaw: Track<Double>
+        /// Absents des projets d'avant la rotation complète.
+        public var pitch: Track<Double>?
+        public var roll: Track<Double>?
         public var light: Track<LightSource>
         public var lightEffect: LightEffect
 
@@ -274,6 +277,8 @@ public enum ProjectPackage {
             opacity = animation.opacity
             visibility = animation.visibility
             yaw = animation.yaw
+            pitch = animation.pitch.isEmpty ? nil : animation.pitch
+            roll = animation.roll.isEmpty ? nil : animation.roll
             light = animation.light
             lightEffect = animation.lightEffect
         }
@@ -288,6 +293,8 @@ public enum ProjectPackage {
             result.opacity = opacity
             result.visibility = visibility
             result.yaw = yaw
+            result.pitch = pitch ?? Track()
+            result.roll = roll ?? Track()
             result.light = light
             result.lightEffect = lightEffect
             return result

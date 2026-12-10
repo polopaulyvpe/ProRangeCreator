@@ -14,9 +14,9 @@ public enum ResamplingFilter: Int, CaseIterable, Sendable {
 
     public var label: String {
         switch self {
-        case .nearest: "Voisin le plus proche"
-        case .bilinear: "Bilinéaire"
-        case .bicubic: "Bicubique"
+        case .nearest: tr("Voisin le plus proche")
+        case .bilinear: tr("Bilinéaire")
+        case .bicubic: tr("Bicubique")
         }
     }
 }

@@ -171,7 +171,7 @@ struct BrushLibrarySheet: View {
                     if session.settings.grain != nil {
                         LabeledContent("Échelle") {
                             Slider(value: $session.settings.grainScaleDegrees, in: 0.2...30)
-                            Text(String(format: "%.1f°", session.settings.grainScaleDegrees)).monospacedDigit().frame(width: 52, alignment: .trailing)
+                            Text(String(format: tr("%.1f°"), session.settings.grainScaleDegrees)).monospacedDigit().frame(width: 52, alignment: .trailing)
                         }
                         LabeledContent("Profondeur") {
                             Slider(value: $session.settings.grainDepth, in: 0...1)
@@ -257,7 +257,7 @@ struct BrushLibrarySheet: View {
                     }
                 }
                 if let message = session.fileMessage {
-                    Text(message).font(.caption).foregroundStyle(.secondary)
+                    Text(tr(message)).font(.caption).foregroundStyle(.secondary)
                 }
             }
             .navigationTitle(session.tool == .eraser ? "Gomme" : "Pinceau")
@@ -289,7 +289,7 @@ struct BrushLibrarySheet: View {
     }
 
     private func summary(_ s: BrushSettings) -> String {
-        var parts = [String(format: "%.1f°", s.radiusDegrees), "opacité \(Int(s.opacity * 100)) %"]
+        var parts = [String(format: tr("%.1f°"), s.radiusDegrees), "opacité \(Int(s.opacity * 100)) %"]
         if s.shape != nil { parts.append("forme") }
         if s.grain != nil { parts.append("grain") }
         return parts.joined(separator: " · ")

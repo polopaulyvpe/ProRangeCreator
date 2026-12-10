@@ -151,10 +151,10 @@ public enum LiquifyMode: String, CaseIterable, Sendable {
 
     public var label: String {
         switch self {
-        case .push: "Pousser"
-        case .twirl: "Tourbillon"
-        case .pinch: "Pincer"
-        case .expand: "Gonfler"
+        case .push: tr("Pousser")
+        case .twirl: tr("Tourbillon")
+        case .pinch: tr("Pincer")
+        case .expand: tr("Gonfler")
         }
     }
 }

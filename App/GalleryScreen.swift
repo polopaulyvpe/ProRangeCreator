@@ -12,6 +12,8 @@ struct GalleryScreen: View {
     @State private var deleting: ProjectInfo?
     @State private var showImporter = false
     @State private var photo: PhotosPickerItem?
+    @State private var showTemplates = false
+    @AppStorage("welcomeShown") private var welcomeShown = false
 
     private let columns = [GridItem(.adaptive(minimum: 300), spacing: 28)]
 
@@ -20,6 +22,7 @@ struct GalleryScreen: View {
             HStack(spacing: 22) {
                 Text("ProRange Creator").font(.system(size: 22, weight: .semibold)).foregroundStyle(.white.opacity(0.9))
                 Spacer()
+                Button("Exemples") { showTemplates = true }
                 Button("Importer") { showImporter = true }
                 PhotosPicker("Photo", selection: $photo, matching: .images)
                 Menu {
@@ -47,6 +50,8 @@ struct GalleryScreen: View {
                         Text("Aucun panorama pour l'instant").font(.title3).foregroundStyle(.white.opacity(0.7))
                         Button("Nouveau panorama") { session.createProject(width: session.preferences.canvasWidth) }
                             .buttonStyle(.borderedProminent)
+                        Button("Partir d'un exemple") { showTemplates = true }
+                            .buttonStyle(.borderedProminent)
                     }
                     .padding(.top, 160)
                 }
@@ -69,13 +74,15 @@ struct GalleryScreen: View {
                 }
                 .padding(28)
                 if let message = session.fileMessage {
-                    Text(message).font(.caption).foregroundStyle(.white.opacity(0.6)).padding(.bottom, 20)
+                    Text(tr(message)).font(.caption).foregroundStyle(.white.opacity(0.6)).padding(.bottom, 20)
                 }
             }
         }
         .background(Color(white: 0.08).ignoresSafeArea())
         .environment(\.colorScheme, .dark)
         .onAppear(perform: reload)
+        .sheet(isPresented: $showTemplates) { TemplatesSheet(session: session) }
+        .sheet(isPresented: Binding(get: { !welcomeShown }, set: { if !$0 { welcomeShown = true } })) { WelcomeSheet() }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: importableTypes, allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
             session.createProject(width: session.preferences.canvasWidth)

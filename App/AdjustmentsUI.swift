@@ -13,17 +13,17 @@ enum FilterKind: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .hueSaturation: "Teinte, saturation, luminosité"
-        case .colorBalance: "Balance des couleurs"
-        case .curves: "Courbes"
-        case .gradientMap: "Carte de dégradé"
-        case .recolor: "Recoloration"
-        case .gaussianBlur: "Flou gaussien"
-        case .motionBlur: "Flou de mouvement"
-        case .noise: "Bruit"
-        case .sharpen: "Netteté"
-        case .bloom: "Bloom"
-        case .chromatic: "Aberration chromatique"
+        case .hueSaturation: tr("Teinte, saturation, luminosité")
+        case .colorBalance: tr("Balance des couleurs")
+        case .curves: tr("Courbes")
+        case .gradientMap: tr("Carte de dégradé")
+        case .recolor: tr("Recoloration")
+        case .gaussianBlur: tr("Flou gaussien")
+        case .motionBlur: tr("Flou de mouvement")
+        case .noise: tr("Bruit")
+        case .sharpen: tr("Netteté")
+        case .bloom: tr("Bloom")
+        case .chromatic: tr("Aberration chromatique")
         }
     }
 
@@ -40,9 +40,9 @@ enum ToneRange: String, CaseIterable {
 
     var label: String {
         switch self {
-        case .shadows: "Ombres"
-        case .midtones: "Tons moyens"
-        case .highlights: "Hautes lumières"
+        case .shadows: tr("Ombres")
+        case .midtones: tr("Tons moyens")
+        case .highlights: tr("Hautes lumières")
         }
     }
 }

@@ -40,9 +40,9 @@ public enum SelectionCombine: String, CaseIterable, Sendable {
 
     public var label: String {
         switch self {
-        case .replace: "Remplacer"
-        case .add: "Ajouter"
-        case .subtract: "Retirer"
+        case .replace: tr("Remplacer")
+        case .add: tr("Ajouter")
+        case .subtract: tr("Retirer")
         }
     }
 

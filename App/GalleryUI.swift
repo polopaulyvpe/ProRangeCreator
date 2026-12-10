@@ -81,7 +81,7 @@ struct GallerySheet: View {
                         .padding()
                 }
                 if let message = session.fileMessage {
-                    Text(message).font(.caption).foregroundStyle(.secondary).padding(.bottom)
+                    Text(tr(message)).font(.caption).foregroundStyle(.secondary).padding(.bottom)
                 }
             }
             .navigationTitle("Galerie")
@@ -183,7 +183,7 @@ struct SnapshotsSheet: View {
                         snapshots = session.listSnapshots()
                     }
                 }
-                if let message = session.fileMessage { Text(message).font(.caption).foregroundStyle(.secondary) }
+                if let message = session.fileMessage { Text(tr(message)).font(.caption).foregroundStyle(.secondary) }
             }
             .navigationTitle("Instantanés")
             .toolbar { Button("Fermer") { dismiss() } }

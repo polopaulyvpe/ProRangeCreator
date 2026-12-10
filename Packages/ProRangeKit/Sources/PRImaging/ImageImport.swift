@@ -135,9 +135,9 @@ public enum PanoramaFit: String, CaseIterable, Sendable {
 
     public var label: String {
         switch self {
-        case .crop: "Recadrer"
-        case .pad: "Marges transparentes"
-        case .stretch: "Étirer"
+        case .crop: tr("Recadrer")
+        case .pad: tr("Marges transparentes")
+        case .stretch: tr("Étirer")
         }
     }
 }

@@ -11,10 +11,10 @@ enum PaintPlaneKind: String, CaseIterable {
 
     var label: String {
         switch self {
-        case .none: "Aucun"
-        case .floor: "Sol"
-        case .ceiling: "Plafond"
-        case .wall: "Mur"
+        case .none: tr("Aucun")
+        case .floor: tr("Sol")
+        case .ceiling: tr("Plafond")
+        case .wall: tr("Mur")
         }
     }
 }

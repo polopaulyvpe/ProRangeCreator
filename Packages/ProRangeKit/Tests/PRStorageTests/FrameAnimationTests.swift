@@ -120,6 +120,45 @@ final class FrameAnimationTests: XCTestCase {
         XCTAssertEqual(evaluator.cachedBytes, 0)
     }
 
+    // MARK: - Rotation sur toute la sphère
+
+    /// La copie tournée en parallèle donne le même résultat que la référence `rotateContent`.
+    func testRotatedCopyMatchesReference() {
+        let layer = ramp(width: 512, height: 256)
+        let rotation = FrameEvaluator.contentRotation(pitch: 30, roll: -15)
+        let fast = FrameEvaluator.rotatedCopy(layer, by: rotation)
+        let reference = layer.duplicate()
+        reference.rotateContent(rotation)
+        for (x, y) in [(10, 20), (200, 128), (500, 250), (256, 3), (0, 128)] {
+            let a = fast.pixel(x: x, y: y), b = reference.pixel(x: x, y: y)
+            XCTAssertEqual(a.x, b.x, accuracy: 2e-3, "(\(x), \(y))")
+            XCTAssertEqual(a.y, b.y, accuracy: 2e-3)
+            XCTAssertEqual(a.w, b.w, accuracy: 2e-3)
+        }
+    }
+
+    /// Une inclinaison de +30° fait monter le contenu de face de 30°.
+    func testTiltMovesContentUp() {
+        let layer = TiledLayer(name: "lune", width: 1024, height: 512)
+        var moon = LightSource(kind: .disc, longitude: 0, latitude: 0)
+        moon.size = 6 * .pi / 180
+        moon.softness = 0
+        LightRasterizer.render(moon, into: layer)
+        var item = StackItem(kind: .layer(layer), name: "lune")
+        var animation = ItemAnimation(base: layer)
+        animation.pitch = Track([Keyframe(frame: 0, value: 0, easing: .linear), Keyframe(frame: 10, value: 30, easing: .linear)])
+        item.animation = animation
+        let stack = LayerStack(width: 1024, height: 512, items: [item])
+        let evaluator = FrameEvaluator()
+        evaluator.apply(frame: 10, fps: 24, to: stack)
+        let shown = stack.item(item.id)!
+        XCTAssertTrue(shown.displayIsDerived)
+        let up = Equirect.pixel(from: Equirect.direction(latitude: 30 * .pi / 180, longitude: 0), width: 1024, height: 512)
+        XCTAssertGreaterThan(shown.layer?.pixel(x: Int(up.x), y: Int(up.y)).w ?? 0, 0.9, "la lune est montée")
+        let before = Equirect.pixel(from: Equirect.direction(latitude: 0, longitude: 0), width: 1024, height: 512)
+        XCTAssertLessThan(shown.layer?.pixel(x: Int(before.x), y: Int(before.y)).w ?? 1, 0.1, "elle n'est plus à l'horizon")
+    }
+
     func testAnimatedLightIsRenderedForExportAndMissingOnScreen() {
         var sun = LightSource(kind: .disc, longitude: 0, latitude: 0.3)
         sun.size = 0.2

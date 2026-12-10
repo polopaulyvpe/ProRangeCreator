@@ -13,12 +13,12 @@ public enum BrushRendering: String, CaseIterable, Codable, Sendable {
 
     public var label: String {
         switch self {
-        case .lightGlaze: "Glacis léger"
-        case .uniformGlaze: "Glacis uniforme"
-        case .intenseGlaze: "Glacis intense"
-        case .heavyGlaze: "Glacis épais"
-        case .uniformBlending: "Mélange uniforme"
-        case .intenseBlending: "Mélange intense"
+        case .lightGlaze: tr("Glacis léger")
+        case .uniformGlaze: tr("Glacis uniforme")
+        case .intenseGlaze: tr("Glacis intense")
+        case .heavyGlaze: tr("Glacis épais")
+        case .uniformBlending: tr("Mélange uniforme")
+        case .intenseBlending: tr("Mélange intense")
         }
     }
 
@@ -48,20 +48,20 @@ public enum DualBlendMode: String, CaseIterable, Codable, Sendable {
 
     public var label: String {
         switch self {
-        case .multiply: "Produit"
-        case .darken: "Obscurcir"
-        case .overlay: "Incrustation"
-        case .colorDodge: "Densité couleur −"
-        case .colorBurn: "Densité couleur +"
-        case .linearBurn: "Densité linéaire +"
-        case .hardMix: "Mélange maximal"
-        case .subtract: "Soustraction"
-        case .normal: "Normal"
-        case .lighten: "Éclaircir"
-        case .difference: "Différence"
-        case .divide: "Division"
-        case .height: "Hauteur"
-        case .linearHeight: "Hauteur linéaire"
+        case .multiply: tr("Produit")
+        case .darken: tr("Obscurcir")
+        case .overlay: tr("Incrustation")
+        case .colorDodge: tr("Densité couleur −")
+        case .colorBurn: tr("Densité couleur +")
+        case .linearBurn: tr("Densité linéaire +")
+        case .hardMix: tr("Mélange maximal")
+        case .subtract: tr("Soustraction")
+        case .normal: tr("Normal")
+        case .lighten: tr("Éclaircir")
+        case .difference: tr("Différence")
+        case .divide: tr("Division")
+        case .height: tr("Hauteur")
+        case .linearHeight: tr("Hauteur linéaire")
         }
     }
 

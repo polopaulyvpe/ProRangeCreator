@@ -18,12 +18,12 @@ public struct SymmetrySettings: Equatable, Sendable {
 
         public var label: String {
             switch self {
-            case .none: "Aucune"
-            case .mirrorVertical: "Miroir gauche/droite"
-            case .mirrorHorizon: "Miroir haut/bas"
-            case .quadrant: "Quadrants"
-            case .radial: "Radiale"
-            case .kaleidoscope: "Kaléidoscope"
+            case .none: tr("Aucune")
+            case .mirrorVertical: tr("Miroir gauche/droite")
+            case .mirrorHorizon: tr("Miroir haut/bas")
+            case .quadrant: tr("Quadrants")
+            case .radial: tr("Radiale")
+            case .kaleidoscope: tr("Kaléidoscope")
             }
         }
     }

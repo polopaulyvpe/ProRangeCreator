@@ -15,6 +15,7 @@ public enum LightRasterizer {
         let list = Array(tiles)
         let side = TileSize.side
         let offsets: [(Double, Double)] = [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)]
+        let graded = light.gradient.map { $0 > 0 } ?? false
         let chunk = 32
         var start = 0
         while start < list.count {
@@ -35,13 +36,17 @@ public enum LightRasterizer {
                                 pixels[y * side + x] = SIMD4<Float>(c.x, c.y, c.z, 1)
                             } else {
                                 var cover = 0.0
+                                var emitted = 0.0
                                 for (sx, sy) in offsets {
                                     let d = Equirect.direction(u: (Double(px) + sx) / Double(width),
                                                                v: (Double(py) + sy) / Double(height))
-                                    cover += light.coverage(d)
+                                    let c = light.coverage(d)
+                                    cover += c
+                                    if c > 0, graded { emitted += c * light.intensity(d) }
                                 }
                                 let a = Float(cover / 4)
-                                if a > 0 { pixels[y * side + x] = SIMD4<Float>(radiance.x * a, radiance.y * a, radiance.z * a, a) }
+                                let e: Float = graded ? Float(emitted / 4) : a
+                                if a > 0 { pixels[y * side + x] = SIMD4<Float>(radiance.x * e, radiance.y * e, radiance.z * e, a) }
                             }
                         }
                     }
@@ -125,6 +130,7 @@ public enum LightRasterizer {
                                  width: Int, height: Int) {
         let side = TileSize.side
         let offsets: [(Double, Double)] = [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)]
+        let graded = light.gradient.map { $0 > 0 } ?? false
         for clipped in lights where clipped.tiles.contains(coord) {
             guard let emitter = clipped.light.emitter else { continue }
             for y in 0..<side {
@@ -136,7 +142,7 @@ public enum LightRasterizer {
                     var cover = 0.0
                     for (sx, sy) in offsets {
                         let d = Equirect.direction(u: (Double(px) + sx) / Double(width), v: (Double(py) + sy) / Double(height))
-                        cover += emitter.coverage(d)
+                        cover += emitter.coverage(d) * emitter.intensity(d)
                     }
                     guard cover > 0 else { continue }
                     let add = clipped.excess * Float(cover / 4)

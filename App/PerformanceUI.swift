@@ -119,7 +119,7 @@ struct PerformanceHUD: View {
         let s = session.performanceSummary
         VStack(alignment: .leading, spacing: 3) {
             HStack {
-                Text(String(format: "%.0f i/s", s.fps)).font(.system(size: 15, weight: .bold).monospacedDigit())
+                Text(String(format: tr("%.0f i/s"), s.fps)).font(.system(size: 15, weight: .bold).monospacedDigit())
                     .foregroundStyle(s.fps >= 55 ? Color.green : (s.fps >= 40 ? Color.yellow : Color.red))
                 if s.reduced {
                     Text("60 Hz").font(.caption2).padding(.horizontal, 4).background(Capsule().fill(Color.orange.opacity(0.5)))
@@ -127,14 +127,14 @@ struct PerformanceHUD: View {
                 Spacer()
                 Button { session.showPerformance = false } label: { Image(systemName: "xmark.circle.fill") }
             }
-            Text(String(format: "CPU %.1f ms · GPU %.1f ms", s.cpu, s.gpu))
-            Text(String(format: "99 %% des images en moins de %.1f ms", s.p99))
-            Text(String(format: "Saccades : %d (%.1f %%)", s.hitches, s.hitchRate * 100))
+            Text(String(format: tr("CPU %.1f ms · GPU %.1f ms"), s.cpu, s.gpu))
+            Text(String(format: tr("99 %% des images en moins de %.1f ms"), s.p99))
+            Text(String(format: tr("Saccades : %d (%.1f %%)"), s.hitches, s.hitchRate * 100))
             if s.latency > 0 {
-                Text(String(format: "Pencil → image : %.1f ms", s.latency))
+                Text(String(format: tr("Pencil → image : %.1f ms"), s.latency))
             }
             if let memory = s.memoryMB {
-                Text(String(format: "Mémoire depuis l'ouverture : %.0f Mo", memory))
+                Text(String(format: tr("Mémoire depuis l'ouverture : %.0f Mo"), memory))
             }
             ForEach(s.worst, id: \.self) { Text($0).foregroundStyle(.white.opacity(0.7)) }
             HStack {

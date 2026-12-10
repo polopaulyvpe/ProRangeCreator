@@ -42,10 +42,10 @@ public enum OrientationPreset: String, CaseIterable, Sendable {
 
     public var label: String {
         switch self {
-        case .blender: "Blender"
-        case .unreal: "Unreal Engine 5"
-        case .unity: "Unity"
-        case .generic: "Générique"
+        case .blender: tr("Blender")
+        case .unreal: tr("Unreal Engine 5")
+        case .unity: tr("Unity")
+        case .generic: tr("Générique")
         }
     }
 
@@ -69,10 +69,10 @@ public enum PanoramaLayout: String, CaseIterable, Sendable {
 
     public var label: String {
         switch self {
-        case .equirectangular: "Équirectangulaire"
-        case .cubeFaces: "Cubemap : 6 fichiers"
-        case .cubeCross: "Cubemap : croix"
-        case .cubeStrip: "Cubemap : bande 6 × 1"
+        case .equirectangular: tr("Équirectangulaire")
+        case .cubeFaces: tr("Cubemap : 6 fichiers")
+        case .cubeCross: tr("Cubemap : croix")
+        case .cubeStrip: tr("Cubemap : bande 6 × 1")
         }
     }
 

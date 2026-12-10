@@ -51,15 +51,99 @@ public enum AnimationExporter {
     }
 
     /// Vidéo équirectangulaire 2:1 de `width` pixels de large (puissance de 2, au plus la largeur de la toile),
-    /// valeurs d'écran (exposition et courbe de `display`), métadonnées sphériques 360 ajoutées.
+    /// valeurs d'écran (exposition de `display` plus celle de la ligne de temps, courbe), métadonnées sphériques 360 ajoutées.
     public static func exportVideo(_ stack: LayerStack, timeline: Timeline, frames: ClosedRange<Int>, width requested: Int,
                                    codec: VideoCodec = .h264, display: DisplayTransform = DisplayTransform(),
                                    paper: SIMD3<Float>? = [1, 1, 1], space: BlendSpace = .perceptual, to url: URL,
                                    progress: @escaping ExportProgress = { _ in true }) throws {
-        var downscale = 1
-        while stack.width / (downscale * 2) >= requested, downscale * 2 <= TileSize.side { downscale *= 2 }
+        let downscale = downscaleFor(stack: stack, width: requested)
         let width = stack.width / downscale
         let height = stack.height / downscale
+        let evaluator = FrameEvaluator(budgetBytes: 256 << 20)
+        let frameList = Array(frames)
+        try writeVideo(to: url, width: width, height: height, fps: timeline.fps, codec: codec, frameCount: frameList.count,
+                       spherical: true, progress: progress) { i, pixels, rowBytes in
+            let frame = frameList[i]
+            var shownDisplay = display
+            shownDisplay.exposure += timeline.exposureOffset(at: frame)
+            let shown = evaluator.evaluatedCopy(of: stack, frame: frame, fps: timeline.fps)
+            let source = LayerRowSource(stack: shown, downscale: downscale, paper: paper, space: space)
+            var y = 0
+            while y < height {
+                let count = min(64, height - y)
+                let rows = source.rows(y, count)
+                for r in 0..<count {
+                    writeRow(rows, offset: r * width, count: width, display: shownDisplay, into: pixels + (y + r) * rowBytes)
+                }
+                y += count
+            }
+        }
+    }
+
+    /// Vidéo plate (16:9 par exemple) qui suit le trajet de caméra de la ligne de temps dans le panorama animé.
+    /// Le panorama de chaque image est composé à la définition utile (au plus 4 096 px de large), puis projeté.
+    public static func exportCameraVideo(_ stack: LayerStack, timeline: Timeline, frames: ClosedRange<Int>,
+                                         width: Int, height: Int, codec: VideoCodec = .h264,
+                                         display: DisplayTransform = DisplayTransform(), paper: SIMD3<Float>? = [1, 1, 1],
+                                         space: BlendSpace = .perceptual, to url: URL,
+                                         progress: @escaping ExportProgress = { _ in true }) throws {
+        // Définition du panorama : un pixel de sortie ≈ un texel pour le champ le plus étroit du trajet.
+        let narrowest = timeline.camera?.keys.map(\.value.fov).min() ?? 90
+        let aspect = Double(width) / Double(height)
+        let horizontal: Double = 2 * atan(tan(Swift.max(5, narrowest) * .pi / 360) * aspect) * 180 / .pi
+        let wanted = Int(Double(width) * 360 / Swift.max(10, horizontal))
+        let downscale = downscaleFor(stack: stack, width: Swift.min(4096, wanted))
+        let sourceWidth = stack.width / downscale
+        let sourceHeight = stack.height / downscale
+        let evaluator = FrameEvaluator(budgetBytes: 256 << 20)
+        let frameList = Array(frames)
+        try writeVideo(to: url, width: width, height: height, fps: timeline.fps, codec: codec, frameCount: frameList.count,
+                       spherical: false, progress: progress) { i, pixels, rowBytes in
+            let frame = frameList[i]
+            var shownDisplay = display
+            shownDisplay.exposure += timeline.exposureOffset(at: frame)
+            let shown = evaluator.evaluatedCopy(of: stack, frame: frame, fps: timeline.fps)
+            let source = LayerRowSource(stack: shown, downscale: downscale, paper: paper, space: space)
+            var panorama: [SIMD4<Float>] = []
+            panorama.reserveCapacity(sourceWidth * sourceHeight)
+            var y = 0
+            while y < sourceHeight {
+                let count = min(64, sourceHeight - y)
+                panorama.append(contentsOf: source.rows(y, count))
+                y += count
+            }
+            let view = CameraProjection.render(panorama, sourceWidth: sourceWidth, camera: timeline.cameraKey(at: frame),
+                                               width: width, height: height)
+            for row in 0..<height {
+                writeRow(view, offset: row * width, count: width, display: shownDisplay, into: pixels + row * rowBytes)
+            }
+        }
+    }
+
+    /// Réduction (puissance de 2, au plus une tuile) pour qu'un panorama fasse au moins `width` pixels de large.
+    static func downscaleFor(stack: LayerStack, width requested: Int) -> Int {
+        var downscale = 1
+        while stack.width / (downscale * 2) >= requested, downscale * 2 <= TileSize.side { downscale *= 2 }
+        return downscale
+    }
+
+    /// Une ligne de pixels linéaires prémultipliés → BGRA 8 bits d'écran, composée sur noir (vidéo opaque).
+    private static func writeRow(_ values: [SIMD4<Float>], offset: Int, count: Int, display: DisplayTransform,
+                                 into row: UnsafeMutablePointer<UInt8>) {
+        for x in 0..<count {
+            let c = display.encode(values[offset + x])
+            let o = x * 4
+            row[o] = encode8(c.z * c.w)
+            row[o + 1] = encode8(c.y * c.w)
+            row[o + 2] = encode8(c.x * c.w)
+            row[o + 3] = 255
+        }
+    }
+
+    /// Écrit `frameCount` images de `width` × `height` (BGRA remplies par `fill`) dans un MP4, métadonnées 360 si `spherical`.
+    private static func writeVideo(to url: URL, width: Int, height: Int, fps: Int, codec: VideoCodec, frameCount: Int,
+                                   spherical: Bool, progress: ExportProgress,
+                                   fill: (Int, UnsafeMutablePointer<UInt8>, Int) throws -> Void) throws {
         let fm = FileManager.default
         if fm.fileExists(atPath: url.path) { try fm.removeItem(at: url) }
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
@@ -67,7 +151,7 @@ public enum AnimationExporter {
             AVVideoCodecKey: codec.avCodec,
             AVVideoWidthKey: width,
             AVVideoHeightKey: height,
-            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: max(8_000_000, width * height * timeline.fps / 6)],
+            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: max(8_000_000, width * height * fps / 6)],
         ])
         input.expectsMediaDataInRealTime = false
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
@@ -86,10 +170,7 @@ public enum AnimationExporter {
                 try? fm.removeItem(at: url)
             }
         }
-        let evaluator = FrameEvaluator(budgetBytes: 256 << 20)
-        for (i, frame) in frames.enumerated() {
-            let shown = evaluator.evaluatedCopy(of: stack, frame: frame, fps: timeline.fps)
-            let source = LayerRowSource(stack: shown, downscale: downscale, paper: paper, space: space)
+        for i in 0..<frameCount {
             var created: CVPixelBuffer?
             if let pool = adaptor.pixelBufferPool {
                 CVPixelBufferPoolCreatePixelBuffer(nil, pool, &created)
@@ -100,38 +181,26 @@ public enum AnimationExporter {
             CVPixelBufferLockBaseAddress(buffer, [])
             if let base = CVPixelBufferGetBaseAddress(buffer) {
                 let rowBytes = CVPixelBufferGetBytesPerRow(buffer)
-                let pixels = base.assumingMemoryBound(to: UInt8.self)
-                var y = 0
-                while y < height {
-                    let count = min(64, height - y)
-                    let rows = source.rows(y, count)
-                    for r in 0..<count {
-                        for x in 0..<width {
-                            let c = display.encode(rows[r * width + x])
-                            // Vidéo opaque : composée sur noir là où il n'y a rien.
-                            let o = (y + r) * rowBytes + x * 4
-                            pixels[o] = encode8(c.z * c.w)
-                            pixels[o + 1] = encode8(c.y * c.w)
-                            pixels[o + 2] = encode8(c.x * c.w)
-                            pixels[o + 3] = 255
-                        }
-                    }
-                    y += count
+                do {
+                    try fill(i, base.assumingMemoryBound(to: UInt8.self), rowBytes)
+                } catch {
+                    CVPixelBufferUnlockBaseAddress(buffer, [])
+                    throw error
                 }
             }
             CVPixelBufferUnlockBaseAddress(buffer, [])
             while !input.isReadyForMoreMediaData { Thread.sleep(forTimeInterval: 0.002) }
-            guard adaptor.append(buffer, withPresentationTime: CMTime(value: Int64(i), timescale: CMTimeScale(timeline.fps))) else {
+            guard adaptor.append(buffer, withPresentationTime: CMTime(value: Int64(i), timescale: CMTimeScale(fps))) else {
                 throw Failure.writerFailed(writer.error.map { "\($0)" } ?? "ajout d'image")
             }
-            guard progress(Double(i + 1) / Double(frames.count) * 0.98) else { throw ExportError.cancelled }
+            guard progress(Double(i + 1) / Double(frameCount) * 0.98) else { throw ExportError.cancelled }
         }
         input.markAsFinished()
         let done = DispatchSemaphore(value: 0)
         writer.finishWriting { done.signal() }
         done.wait()
         guard writer.status == .completed else { throw Failure.writerFailed(writer.error.map { "\($0)" } ?? "finalisation") }
-        try SphericalMetadata.inject(into: url)
+        if spherical { try SphericalMetadata.inject(into: url) }
         completed = true
         _ = progress(1)
     }

@@ -10,10 +10,10 @@ enum TransformMode: String, CaseIterable {
 
     var label: String {
         switch self {
-        case .freeform: "Freeform"
-        case .uniform: "Uniforme"
-        case .distort: "Déformation"
-        case .warp: "Déformer"
+        case .freeform: tr("Freeform")
+        case .uniform: tr("Uniforme")
+        case .distort: tr("Déformation")
+        case .warp: tr("Déformer")
         }
     }
 

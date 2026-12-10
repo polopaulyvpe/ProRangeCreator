@@ -46,12 +46,12 @@ enum ExportKind: String, CaseIterable {
 
     var label: String {
         switch self {
-        case .exr: "OpenEXR (.exr)"
-        case .hdr: "Radiance (.hdr)"
-        case .png: "PNG"
-        case .jpeg: "JPG"
-        case .tiff: "TIFF flottant"
-        case .psd: "Photoshop à calques (.psd)"
+        case .exr: tr("OpenEXR (.exr)")
+        case .hdr: tr("Radiance (.hdr)")
+        case .png: tr("PNG")
+        case .jpeg: tr("JPG")
+        case .tiff: tr("TIFF flottant")
+        case .psd: tr("Photoshop à calques (.psd)")
         }
     }
 }
@@ -447,7 +447,7 @@ struct ExportSheet: View {
                     Section("Rendu écran (PNG, JPG)") {
                         LabeledContent("Exposition") {
                             Slider(value: $exposure, in: -6...6, step: 0.25)
-                            Text(String(format: "%+.2f EV", exposure)).monospacedDigit().frame(width: 76, alignment: .trailing)
+                            Text(String(format: tr("%+.2f EV"), exposure)).monospacedDigit().frame(width: 76, alignment: .trailing)
                         }
                         Picker("Courbe", selection: $toneMapping) {
                             ForEach(ToneMapping.allCases, id: \.self) { Text($0.label).tag($0) }
@@ -551,7 +551,7 @@ struct ExportSheet: View {
                 }
             }
             if let message = session.fileMessage {
-                Text(message).font(.caption).foregroundStyle(.secondary)
+                Text(tr(message)).font(.caption).foregroundStyle(.secondary)
             }
         }
     }

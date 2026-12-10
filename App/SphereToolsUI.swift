@@ -275,7 +275,7 @@ struct SphereRotationPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(session.rotationLayerOnly ? "Tourner ce calque" : "Rotation de la sphère").font(.headline)
-            Text(rotationHelp)
+            Text(tr(rotationHelp))
                 .font(.caption)
                 .foregroundStyle(.secondary)
             axis("Lacet", \.x)

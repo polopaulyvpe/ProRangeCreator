@@ -128,7 +128,7 @@ struct TimelapseSheet: View {
                     if !session.lastExportURLs.isEmpty {
                         ShareLink(items: session.lastExportURLs) { Label("Partager", systemImage: "square.and.arrow.up") }
                     }
-                    if let message = session.fileMessage { Text(message).font(.caption).foregroundStyle(.secondary) }
+                    if let message = session.fileMessage { Text(tr(message)).font(.caption).foregroundStyle(.secondary) }
                 }
             }
             .navigationTitle("Timelapse")

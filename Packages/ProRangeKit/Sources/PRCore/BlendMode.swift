@@ -18,32 +18,32 @@ public enum BlendMode: String, CaseIterable, Codable, Sendable {
 
     public var label: String {
         switch self {
-        case .normal: "Normal"
-        case .multiply: "Multiplier"
-        case .darken: "Obscurcir"
-        case .colorBurn: "Densité couleur +"
-        case .linearBurn: "Densité linéaire +"
-        case .darkerColor: "Couleur plus sombre"
-        case .lighten: "Éclaircir"
-        case .screen: "Superposition"
-        case .colorDodge: "Densité couleur −"
-        case .add: "Ajouter"
-        case .lighterColor: "Couleur plus claire"
-        case .overlay: "Incrustation"
-        case .softLight: "Lumière tamisée"
-        case .hardLight: "Lumière crue"
-        case .vividLight: "Lumière vive"
-        case .linearLight: "Lumière linéaire"
-        case .pinLight: "Lumière ponctuelle"
-        case .hardMix: "Mélange maximal"
-        case .difference: "Différence"
-        case .exclusion: "Exclusion"
-        case .subtract: "Soustraction"
-        case .divide: "Division"
-        case .hue: "Teinte"
-        case .saturation: "Saturation"
-        case .color: "Couleur"
-        case .luminosity: "Luminosité"
+        case .normal: tr("Normal")
+        case .multiply: tr("Multiplier")
+        case .darken: tr("Obscurcir")
+        case .colorBurn: tr("Densité couleur +")
+        case .linearBurn: tr("Densité linéaire +")
+        case .darkerColor: tr("Couleur plus sombre")
+        case .lighten: tr("Éclaircir")
+        case .screen: tr("Superposition")
+        case .colorDodge: tr("Densité couleur −")
+        case .add: tr("Ajouter")
+        case .lighterColor: tr("Couleur plus claire")
+        case .overlay: tr("Incrustation")
+        case .softLight: tr("Lumière tamisée")
+        case .hardLight: tr("Lumière crue")
+        case .vividLight: tr("Lumière vive")
+        case .linearLight: tr("Lumière linéaire")
+        case .pinLight: tr("Lumière ponctuelle")
+        case .hardMix: tr("Mélange maximal")
+        case .difference: tr("Différence")
+        case .exclusion: tr("Exclusion")
+        case .subtract: tr("Soustraction")
+        case .divide: tr("Division")
+        case .hue: tr("Teinte")
+        case .saturation: tr("Saturation")
+        case .color: tr("Couleur")
+        case .luminosity: tr("Luminosité")
         }
     }
 

@@ -1,5 +1,6 @@
 import Compression
 import Foundation
+import PRCore
 
 /// Compression LZFSE des tuiles (framework Compression d'Apple).
 public enum TileCodec {
@@ -9,7 +10,7 @@ public enum TileCodec {
 
         public var description: String {
             switch self {
-            case .compressionFailed: "Échec compression LZFSE"
+            case .compressionFailed: tr("Échec compression LZFSE")
             case .decompressionFailed(let expected, let got): "Échec décompression LZFSE (attendu \(expected) octets, obtenu \(got))"
             }
         }

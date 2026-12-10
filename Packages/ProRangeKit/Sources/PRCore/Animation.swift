@@ -1,4 +1,5 @@
 import Foundation
+import simd
 
 // MARK: - Timeline
 
@@ -12,6 +13,10 @@ public struct Timeline: Codable, Equatable, Sendable {
     /// Plage lue et exportée (bornes comprises).
     public var rangeStart: Int
     public var rangeEnd: Int
+    /// Exposition animée des vidéos (EV ajoutés à celle de l'export), absente des projets anciens.
+    public var exposure: Track<Double>?
+    /// Trajet de caméra de la vidéo plate (azimut, hauteur, champ), absent des projets anciens.
+    public var camera: Track<CameraKey>?
 
     public init(fps: Int = 24, frameCount: Int = 48, loop: Bool = true) {
         self.fps = max(1, fps)
@@ -69,11 +74,11 @@ public enum Easing: String, Codable, CaseIterable, Sendable {
 
     public var label: String {
         switch self {
-        case .constant: "Constante"
-        case .linear: "Linéaire"
-        case .easeInOut: "Douce"
-        case .easeIn: "Accélère"
-        case .easeOut: "Ralentit"
+        case .constant: tr("Constante")
+        case .linear: tr("Linéaire")
+        case .easeInOut: tr("Douce")
+        case .easeIn: tr("Accélère")
+        case .easeOut: tr("Ralentit")
         }
     }
 
@@ -140,6 +145,8 @@ extension LightSource: Interpolable {
         c.turbidity = mix(a.turbidity, b.turbidity)
         c.groundAlbedo = mix(a.groundAlbedo, b.groundAlbedo)
         if let sa = a.sunEV, let sb = b.sunEV { c.sunEV = mix(sa, sb) }
+        if let ia = a.innerRatio, let ib = b.innerRatio { c.innerRatio = mix(ia, ib) }
+        if a.gradient != nil || b.gradient != nil { c.gradient = mix(a.gradient ?? 0, b.gradient ?? 0) }
         return c
     }
 }
@@ -242,10 +249,10 @@ public struct LightEffect: Codable, Equatable, Sendable {
 
         public var label: String {
             switch self {
-            case .none: "Aucun"
-            case .flicker: "Scintillement"
-            case .pulse: "Pulsation"
-            case .blink: "Clignotement"
+            case .none: tr("Aucun")
+            case .flicker: tr("Scintillement")
+            case .pulse: tr("Pulsation")
+            case .blink: tr("Clignotement")
             }
         }
     }
@@ -439,5 +446,77 @@ public struct DayCycle: Codable, Equatable, Sendable {
             frame = min(frames.upperBound, frame + max(1, step))
         }
         return result
+    }
+}
+
+// MARK: - Caméra de la vidéo plate
+
+/// Cadrage d'une vidéo plate tirée du panorama : direction de visée et champ vertical (comme la vue de l'app), en degrés.
+public struct CameraKey: Codable, Equatable, Sendable {
+    public var yaw: Double
+    public var pitch: Double
+    public var fov: Double
+
+    public init(yaw: Double = 0, pitch: Double = 0, fov: Double = 90) {
+        self.yaw = yaw
+        self.pitch = pitch
+        self.fov = fov
+    }
+
+    /// Rotation caméra → monde (mêmes conventions que la vue de l'app).
+    public var rotation: simd_double3x3 {
+        ViewState.rotation(yaw: yaw * .pi / 180, pitch: pitch * .pi / 180, roll: 0)
+    }
+}
+
+extension CameraKey: Interpolable {
+    /// L'azimut passe par le plus court chemin.
+    public static func interpolate(_ a: CameraKey, _ b: CameraKey, _ t: Double) -> CameraKey {
+        let yaw = interpolateAngle(a.yaw * .pi / 180, b.yaw * .pi / 180, t) * 180 / .pi
+        return CameraKey(yaw: yaw, pitch: a.pitch + (b.pitch - a.pitch) * t, fov: a.fov + (b.fov - a.fov) * t)
+    }
+}
+
+extension Timeline {
+    /// EV ajoutés à l'exposition des vidéos à l'image `frame` (0 sans clé).
+    public func exposureOffset(at frame: Int) -> Double { exposure?.value(at: frame) ?? 0 }
+
+    /// Cadrage de la vidéo plate à l'image `frame` (face avant, 90° sans clé).
+    public func cameraKey(at frame: Int) -> CameraKey { camera?.value(at: frame) ?? CameraKey() }
+}
+
+/// Vue plate (perspective) tirée d'un panorama équirectangulaire : référence de l'export vidéo « trajet de caméra ».
+public enum CameraProjection {
+    /// Image `width` × `height` (RGBA, lignes de haut en bas) vue par `camera` dans le panorama `source`
+    /// (`sourceWidth` × `sourceWidth / 2`), bilinéaire, couture comprise.
+    public static func render(_ source: [SIMD4<Float>], sourceWidth: Int, camera: CameraKey,
+                              width: Int, height: Int) -> [SIMD4<Float>] {
+        let sourceHeight = sourceWidth / 2
+        precondition(source.count == sourceWidth * sourceHeight)
+        var out = [SIMD4<Float>](repeating: .zero, count: width * height)
+        let rotation = camera.rotation
+        let halfHeight: Double = tan(Swift.min(170, Swift.max(1, camera.fov)) * .pi / 360)
+        let halfWidth: Double = halfHeight * Double(width) / Double(height)
+        func texel(_ x: Int, _ y: Int) -> SIMD4<Float> {
+            let xx = ((x % sourceWidth) + sourceWidth) % sourceWidth
+            let yy = Swift.min(sourceHeight - 1, Swift.max(0, y))
+            return source[yy * sourceWidth + xx]
+        }
+        for py in 0..<height {
+            let ny: Double = 1 - 2 * (Double(py) + 0.5) / Double(height)
+            for px in 0..<width {
+                let nx: Double = 2 * (Double(px) + 0.5) / Double(width) - 1
+                let local = Vec3(nx * halfWidth, ny * halfHeight, -1)
+                let d = simd_normalize(rotation * local)
+                let p = Equirect.pixel(from: d, width: sourceWidth, height: sourceHeight)
+                let fx: Double = p.x - 0.5, fy: Double = p.y - 0.5
+                let x0 = Int(Foundation.floor(fx)), y0 = Int(Foundation.floor(fy))
+                let tx = Float(fx - Double(x0)), ty = Float(fy - Double(y0))
+                let top = texel(x0, y0) * (1 - tx) + texel(x0 + 1, y0) * tx
+                let bottom = texel(x0, y0 + 1) * (1 - tx) + texel(x0 + 1, y0 + 1) * tx
+                out[py * width + px] = top * (1 - ty) + bottom * ty
+            }
+        }
+        return out
     }
 }

@@ -6,6 +6,8 @@ options:
   deploymentTarget:
     iOS: "17.0"
   createIntermediateGroups: true
+  # Textes écrits en français (clé du catalogue Localizable.xcstrings), traduits en anglais.
+  developmentLanguage: fr
 
 packages:
   ProRangeKit:

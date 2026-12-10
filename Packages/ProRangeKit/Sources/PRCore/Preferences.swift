@@ -14,13 +14,13 @@ public enum GestureAction: String, Codable, CaseIterable, Sendable {
 
     public var label: String {
         switch self {
-        case .undo: "Annuler"
-        case .redo: "Rétablir"
-        case .toggleInterface: "Masquer / afficher l'interface"
-        case .toggleUnfold: "Déplier / replier"
-        case .turnAround: "Demi-tour"
-        case .nextBookmark: "Regard suivant"
-        case .none: "Rien"
+        case .undo: tr("Annuler (geste)")
+        case .redo: tr("Rétablir")
+        case .toggleInterface: tr("Masquer / afficher l'interface")
+        case .toggleUnfold: tr("Déplier / replier")
+        case .turnAround: tr("Demi-tour")
+        case .nextBookmark: tr("Regard suivant")
+        case .none: tr("Rien")
         }
     }
 }
@@ -35,9 +35,9 @@ public struct Preferences: Codable, Equatable, Sendable {
 
         public var label: String {
             switch self {
-            case .dark: "Sombre"
-            case .light: "Clair"
-            case .system: "Comme le système"
+            case .dark: tr("Sombre")
+            case .light: tr("Clair")
+            case .system: tr("Comme le système")
             }
         }
     }

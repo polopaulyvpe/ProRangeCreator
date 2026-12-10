@@ -183,7 +183,7 @@ extension CanvasSession {
         if isPlaying { stopPlayback() }
         if item.displayIsDerived {
             showToast(animation.light.isEmpty && animation.lightEffect.kind == .none
-                      ? "Calque tourné à cette image : peins à une image où son lacet vaut 0°"
+                      ? "Calque tourné à cette image : peins à une image sans rotation"
                       : "Lumière animée : règle-la dans le panneau Lumières")
             return true
         }
@@ -330,6 +330,77 @@ extension CanvasSession {
         }
     }
 
+    /// Clé d'inclinaison ou de roulis du contenu (degrés) : le calque tourne sur toute la sphère.
+    func setTiltKey(pitch: Double, roll: Double) {
+        guard let item = activeItem, item.layer != nil, item.light == nil else { return }
+        recordAnimation("Clé d'inclinaison") {
+            editAnimation(item.id) { animation in
+                animation.pitch.set(pitch, at: currentFrame)
+                animation.roll.set(roll, at: currentFrame)
+            }
+        }
+    }
+
+    func removeTiltKey() {
+        guard activeAnimation?.pitch.key(at: currentFrame) != nil || activeAnimation?.roll.key(at: currentFrame) != nil else { return }
+        recordAnimation("Supprimer la clé d'inclinaison") {
+            editAnimation(activeID) { animation in
+                animation.pitch.remove(at: currentFrame)
+                animation.roll.remove(at: currentFrame)
+            }
+        }
+    }
+
+    // MARK: - Caméra et exposition de la vidéo (ligne de temps)
+
+    /// Clé de caméra à l'image courante : le cadrage de la vue actuelle (vidéo plate « trajet de caméra »).
+    func setCameraKeyFromView() {
+        let look = view.sphereLook
+        var track = timeline.camera ?? Track()
+        let key = CameraKey(yaw: look.yaw * 180 / .pi, pitch: look.pitch * 180 / .pi, fov: Swift.min(150, look.fov * 180 / .pi))
+        track.set(key, at: currentFrame)
+        timeline.camera = track
+        animationRevision += 1
+        scheduleAutosave()
+        showToast(String(format: tr("Clé de caméra : %.0f° · %.0f° · champ %.0f°"), key.yaw, key.pitch, key.fov))
+    }
+
+    func removeCameraKey() {
+        timeline.camera?.remove(at: currentFrame)
+        if timeline.camera?.isEmpty == true { timeline.camera = nil }
+        animationRevision += 1
+        scheduleAutosave()
+    }
+
+    /// Montre dans la vue le cadrage de la caméra à l'image courante.
+    func lookThroughCamera() {
+        let key = timeline.cameraKey(at: currentFrame)
+        if mode != .sphere { setMode(.sphere) }
+        var look = view.sphereLook
+        look.yaw = key.yaw * .pi / 180
+        look.pitch = key.pitch * .pi / 180
+        look.roll = 0
+        look.fov = key.fov * .pi / 180
+        view.sphereLook = look
+        refreshViewInfo()
+    }
+
+    /// Clé d'exposition des vidéos (EV) à l'image courante.
+    func setExposureKey(_ ev: Double) {
+        var track = timeline.exposure ?? Track()
+        track.set(ev, at: currentFrame)
+        timeline.exposure = track
+        animationRevision += 1
+        scheduleAutosave()
+    }
+
+    func removeExposureKey() {
+        timeline.exposure?.remove(at: currentFrame)
+        if timeline.exposure?.isEmpty == true { timeline.exposure = nil }
+        animationRevision += 1
+        scheduleAutosave()
+    }
+
     /// Défilement en boucle parfaite : un tour complet (360°) sur la plage de lecture, vitesse constante.
     func makeYawLoop(turns: Double) {
         guard activeItem?.layer != nil else { return }
@@ -453,7 +524,7 @@ extension CanvasSession {
 
     /// Séquence d'images (une par image de la plage) ou vidéo 360.
     func startAnimationExport(format: PanoramaFormat, options: PanoramaExportOptions, video: AnimationExporter.VideoCodec?,
-                              videoWidth: Int) {
+                              videoWidth: Int, flatVideo: (width: Int, height: Int)? = nil) {
         guard !isExporting else { return }
         stopPlayback()
         strokeCancelled()
@@ -477,7 +548,14 @@ extension CanvasSession {
             }
             var result: Result<[URL], Error>
             do {
-                if let video {
+                if let video, let flat = flatVideo {
+                    let url = folder.appendingPathComponent("\(name)-camera.mp4")
+                    try AnimationExporter.exportCameraVideo(job.stack, timeline: job.timeline, frames: job.timeline.range,
+                                                            width: flat.width, height: flat.height, codec: video,
+                                                            display: options.display, paper: options.paper,
+                                                            space: job.space, to: url, progress: report)
+                    result = .success([url])
+                } else if let video {
                     let url = folder.appendingPathComponent("\(name)-360.mp4")
                     try AnimationExporter.exportVideo(job.stack, timeline: job.timeline, frames: job.timeline.range, width: videoWidth,
                                                       codec: video, display: options.display, paper: options.paper,
@@ -694,6 +772,9 @@ struct TimelineBar: View {
 struct AnimationPanel: View {
     @Bindable var session: CanvasSession
     @State private var yaw = 0.0
+    @State private var tilt = 0.0
+    @State private var roll = 0.0
+    @State private var videoExposure = 0.0
     @State private var effect = LightEffect()
     @State private var cycle = DayCycle()
     @State private var cycleStep = 4
@@ -725,6 +806,8 @@ struct AnimationPanel: View {
                             }
                         }
                         Divider().overlay(Color.white.opacity(0.2))
+                        videoSettings
+                        Divider().overlay(Color.white.opacity(0.2))
                         HStack {
                             Button("Boucler (fin = début)") { session.closeLoops() }
                             Spacer()
@@ -753,6 +836,9 @@ struct AnimationPanel: View {
     private func load() {
         effect = session.activeAnimation?.lightEffect ?? LightEffect()
         yaw = session.activeAnimation?.yaw.value(at: session.currentFrame) ?? 0
+        tilt = session.activeAnimation?.pitch.value(at: session.currentFrame) ?? 0
+        roll = session.activeAnimation?.roll.value(at: session.currentFrame) ?? 0
+        videoExposure = session.timeline.exposureOffset(at: session.currentFrame)
     }
 
     private var header: some View {
@@ -833,7 +919,7 @@ struct AnimationPanel: View {
 
     private func keyButton(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label(title, systemImage: on ? "diamond.fill" : "diamond")
+            Label(tr(title), systemImage: on ? "diamond.fill" : "diamond")
         }
         .buttonStyle(.bordered)
         .tint(on ? .yellow : .gray)
@@ -855,6 +941,53 @@ struct AnimationPanel: View {
             }
         }
         Text("Nuages qui défilent, ciel qui tourne : la fin rejoint le début sans saut.").font(.caption).foregroundStyle(.white.opacity(0.6))
+        Text("Inclinaison et roulis (toute la sphère)").font(.subheadline.weight(.semibold))
+        HStack {
+            Text("Inclinaison").frame(width: 84, alignment: .leading)
+            Slider(value: $tilt, in: -90...90, step: 1, onEditingChanged: { editing in
+                if !editing { session.setTiltKey(pitch: tilt, roll: roll) }
+            })
+            Text("\(Int(tilt))°").monospacedDigit().frame(width: 48, alignment: .trailing)
+        }
+        HStack {
+            Text("Roulis").frame(width: 84, alignment: .leading)
+            Slider(value: $roll, in: -180...180, step: 1, onEditingChanged: { editing in
+                if !editing { session.setTiltKey(pitch: tilt, roll: roll) }
+            })
+            Text("\(Int(roll))°").monospacedDigit().frame(width: 48, alignment: .trailing)
+        }
+        if session.activeAnimation?.pitch.key(at: session.currentFrame) != nil {
+            Button("Retirer la clé d'inclinaison", role: .destructive) { session.removeTiltKey() }
+        }
+        Text("Déplace le contenu n'importe où sur la sphère (lune qui monte, objet qui passe au-dessus).")
+            .font(.caption).foregroundStyle(.white.opacity(0.6))
+    }
+
+    /// Réglages de la vidéo (pour toute l'animation) : trajet de caméra de la vidéo plate et exposition animée.
+    @ViewBuilder private var videoSettings: some View {
+        let frame = session.currentFrame
+        Text("Vidéo : caméra et exposition").font(.subheadline.weight(.semibold))
+        HStack {
+            Button("Clé de caméra = vue", systemImage: "video.badge.plus") { session.setCameraKeyFromView() }
+            if session.timeline.camera?.key(at: frame) != nil {
+                Button("Retirer", role: .destructive) { session.removeCameraKey() }
+            }
+        }
+        if session.timeline.camera != nil {
+            Button("Regarder par la caméra à cette image", systemImage: "eye") { session.lookThroughCamera() }
+        }
+        HStack {
+            Text("Exposition").frame(width: 84, alignment: .leading)
+            Slider(value: $videoExposure, in: -6...6, step: 0.1, onEditingChanged: { editing in
+                if !editing { session.setExposureKey(videoExposure) }
+            })
+            Text(String(format: tr("%+.1f EV"), videoExposure)).monospacedDigit().frame(width: 64, alignment: .trailing)
+        }
+        if session.timeline.exposure?.key(at: frame) != nil {
+            Button("Retirer la clé d'exposition", role: .destructive) { session.removeExposureKey() }
+        }
+        Text("La caméra sert à l'export « Vidéo plate 16:9 » ; l'exposition s'applique aux deux vidéos.")
+            .font(.caption).foregroundStyle(.white.opacity(0.6))
     }
 
     @ViewBuilder private var lightEffects: some View {
@@ -867,12 +1000,12 @@ struct AnimationPanel: View {
             HStack {
                 Text("Amplitude").frame(width: 90, alignment: .leading)
                 Slider(value: $effect.amount, in: 0.1...6)
-                Text(String(format: "%.1f EV", effect.amount)).monospacedDigit().frame(width: 60)
+                Text(String(format: tr("%.1f EV"), effect.amount)).monospacedDigit().frame(width: 60)
             }
             HStack {
                 Text("Vitesse").frame(width: 90, alignment: .leading)
                 Slider(value: $effect.speed, in: 0.1...20)
-                Text(String(format: "%.1f Hz", effect.speed)).monospacedDigit().frame(width: 60)
+                Text(String(format: tr("%.1f Hz"), effect.speed)).monospacedDigit().frame(width: 60)
             }
         }
         Button("Appliquer l'effet") { session.setLightEffect(effect) }.buttonStyle(.bordered)
@@ -883,7 +1016,7 @@ struct AnimationPanel: View {
         HStack {
             Text("Latitude").frame(width: 90, alignment: .leading)
             Slider(value: $cycle.latitude, in: -66...66)
-            Text(String(format: "%.0f°", cycle.latitude)).monospacedDigit().frame(width: 48)
+            Text(String(format: tr("%.0f°"), cycle.latitude)).monospacedDigit().frame(width: 48)
         }
         DatePicker("Jour", selection: $cycle.day, displayedComponents: .date)
         HStack {
@@ -909,7 +1042,7 @@ struct AnimationPanel: View {
     }
 
     private func hour(_ h: Double) -> String {
-        String(format: "%02d:%02d", Int(h) % 24, Int((h - h.rounded(.down)) * 60))
+        String(format: tr("%02d:%02d"), Int(h) % 24, Int((h - h.rounded(.down)) * 60))
     }
 }
 
@@ -936,14 +1069,17 @@ struct AnimationExportSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     enum Target: String, CaseIterable {
-        case exr, hdr, png, video
+        case exr, hdr, png, video, cameraVideo
+
+        var isVideo: Bool { self == .video || self == .cameraVideo }
 
         var label: String {
             switch self {
-            case .exr: "Séquence EXR (HDRI animé)"
-            case .hdr: "Séquence Radiance HDR"
-            case .png: "Séquence PNG"
-            case .video: "Vidéo 360 (MP4)"
+            case .exr: tr("Séquence EXR (HDRI animé)")
+            case .hdr: tr("Séquence Radiance HDR")
+            case .png: tr("Séquence PNG")
+            case .video: tr("Vidéo 360 (MP4)")
+            case .cameraVideo: tr("Vidéo plate 16:9 (trajet de caméra)")
             }
         }
     }
@@ -955,12 +1091,13 @@ struct AnimationExportSheet: View {
     @State private var fullPower = true
     @State private var codec: AnimationExporter.VideoCodec = .h264
     @State private var videoWidth = 4096
+    @State private var flatWidth = 1920
     @State private var exposure = 0.0
     @State private var toneMapping: ToneMapping = .aces
 
     private var format: PanoramaFormat {
         switch target {
-        case .exr, .video: .exr(pixelType, .zip, includeAlpha: false)
+        case .exr, .video, .cameraVideo: .exr(pixelType, .zip, includeAlpha: false)
         case .hdr: .hdr
         case .png: .png(bitDepth: 8, includeAlpha: false)
         }
@@ -968,7 +1105,7 @@ struct AnimationExportSheet: View {
 
     private var options: PanoramaExportOptions {
         PanoramaExportOptions(downscale: downscale, paper: session.stack.background,
-                              orientation: target == .video ? .identity : preset.orientation,
+                              orientation: target.isVideo ? .identity : preset.orientation,
                               display: DisplayTransform(exposure: exposure, toneMapping: toneMapping),
                               fullPowerLights: fullPower)
     }
@@ -978,7 +1115,7 @@ struct AnimationExportSheet: View {
     private var rangeDescription: String {
         let range = session.timeline.range
         let seconds: Double = Double(frameCount) / Double(session.timeline.fps)
-        let duration = String(format: "%.1f", seconds)
+        let duration = String(format: tr("%.1f"), seconds)
         return "Images \(range.lowerBound + 1) à \(range.upperBound + 1) : \(frameCount) images à \(session.timeline.fps) i/s (\(duration) s)"
     }
 
@@ -993,15 +1130,27 @@ struct AnimationExportSheet: View {
                     Picker("Sortie", selection: $target) {
                         ForEach(Target.allCases, id: \.self) { Text($0.label).tag($0) }
                     }
-                    if target == .video {
+                    if target.isVideo {
                         Picker("Codec", selection: $codec) {
                             ForEach(AnimationExporter.VideoCodec.allCases, id: \.self) { Text($0.label).tag($0) }
                         }
-                        Picker("Largeur", selection: $videoWidth) {
-                            ForEach([2048, 4096, 8192].filter { $0 <= session.stack.width }, id: \.self) { Text("\($0) × \($0 / 2)").tag($0) }
+                        if target == .cameraVideo {
+                            Picker("Définition", selection: $flatWidth) {
+                                Text("1280 × 720").tag(1280)
+                                Text("1920 × 1080").tag(1920)
+                                Text("3840 × 2160").tag(3840)
+                            }
+                            Text(session.timeline.camera == nil
+                                 ? "Aucune clé de caméra : la vidéo regarde droit devant. Pose des clés dans le panneau Animation."
+                                 : "La caméra suit ses clés (panneau Animation > Vidéo). Pour les réseaux sociaux et les présentations.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        } else {
+                            Picker("Largeur", selection: $videoWidth) {
+                                ForEach([2048, 4096, 8192].filter { $0 <= session.stack.width }, id: \.self) { Text("\($0) × \($0 / 2)").tag($0) }
+                            }
+                            Text("Métadonnées sphériques incluses : la vidéo se lit en 360 (YouTube, casques).")
+                                .font(.caption).foregroundStyle(.secondary)
                         }
-                        Text("Métadonnées sphériques incluses : la vidéo se lit en 360 (YouTube, casques).")
-                            .font(.caption).foregroundStyle(.secondary)
                     } else {
                         if target == .exr {
                             Picker("Précision", selection: $pixelType) {
@@ -1024,12 +1173,12 @@ struct AnimationExportSheet: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                if target == .png || target == .video {
+                if target == .png || target.isVideo {
                     Section("Rendu d'écran") {
                         HStack {
                             Text("Exposition")
                             Slider(value: $exposure, in: -6...6, step: 0.5)
-                            Text(String(format: "%+.1f EV", exposure)).monospacedDigit().frame(width: 70)
+                            Text(String(format: tr("%+.1f EV"), exposure)).monospacedDigit().frame(width: 70)
                         }
                         Picker("Courbe", selection: $toneMapping) {
                             ForEach(ToneMapping.allCases, id: \.self) { Text($0.label).tag($0) }
@@ -1041,9 +1190,10 @@ struct AnimationExportSheet: View {
                         ProgressView(value: session.exportProgress)
                         Button("Annuler l'export", role: .destructive) { session.cancelExport() }
                     } else {
-                        Button("Exporter \(target == .video ? "la vidéo" : "les \(frameCount) images")", systemImage: "square.and.arrow.up") {
-                            session.startAnimationExport(format: format, options: options, video: target == .video ? codec : nil,
-                                                         videoWidth: videoWidth)
+                        Button("Exporter \(target.isVideo ? "la vidéo" : "les \(frameCount) images")", systemImage: "square.and.arrow.up") {
+                            session.startAnimationExport(format: format, options: options, video: target.isVideo ? codec : nil,
+                                                         videoWidth: videoWidth,
+                                                         flatVideo: target == .cameraVideo ? (width: flatWidth, height: flatWidth * 9 / 16) : nil)
                         }
                     }
                     if !session.lastExportURLs.isEmpty {
@@ -1052,7 +1202,7 @@ struct AnimationExportSheet: View {
                         }
                     }
                     if let message = session.fileMessage {
-                        Text(message).font(.caption).foregroundStyle(.secondary)
+                        Text(tr(message)).font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }

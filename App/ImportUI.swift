@@ -14,9 +14,9 @@ enum ImportMode: String, CaseIterable {
 
     var label: String {
         switch self {
-        case .panorama: "Panorama équirectangulaire"
-        case .flat: "Image plate face à la vue"
-        case .cubemap: "Cubemap"
+        case .panorama: tr("Panorama équirectangulaire")
+        case .flat: tr("Image plate face à la vue")
+        case .cubemap: tr("Cubemap")
         }
     }
 }
@@ -68,13 +68,35 @@ extension CanvasSession {
         return found.count == 6 ? found : sorted
     }
 
+    /// Six fichiers nommés comme des faces (px, posx, right…) : leur ordre +X −X +Y −Y +Z −Z ; nil sinon.
+    nonisolated static func namedFaces(_ urls: [URL]) -> [URL]? {
+        guard urls.count == 6 else { return nil }
+        let tokens: [[String]] = [["px", "posx", "right"], ["nx", "negx", "left"], ["py", "posy", "top", "up"],
+                                  ["ny", "negy", "bottom", "down"], ["pz", "posz", "front"], ["nz", "negz", "back"]]
+        var ordered = [URL?](repeating: nil, count: 6)
+        for url in urls.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+            let words = url.deletingPathExtension().lastPathComponent.lowercased()
+                .split(whereSeparator: { !$0.isLetter }).map(String.init)
+            if let index = tokens.firstIndex(where: { set in words.contains(where: { set.contains($0) }) }), ordered[index] == nil {
+                ordered[index] = url
+            }
+        }
+        let found = ordered.compactMap { $0 }
+        return found.count == 6 ? found : nil
+    }
+
     func loadImport(urls: [URL]) {
         guard !urls.isEmpty, !isDecodingImport else { return }
-        let files = (urls.count == 6 ? Self.orderFaces(urls) : [urls[0]]).map(SecurityScopedURL.init)
+        // Six faces nommées : cubemap. Plusieurs photos : expositions à fusionner en HDR. Sinon la première image.
+        let faces = Self.namedFaces(urls)
+        let bracket = faces == nil && urls.count >= 2
+        let chosen: [URL] = faces ?? (bracket ? urls.sorted { $0.lastPathComponent < $1.lastPathComponent } : [urls[0]])
+        let files = chosen.map(SecurityScopedURL.init)
         let name = urls[0].deletingPathExtension().lastPathComponent
         isDecodingImport = true
         Task.detached(priority: .userInitiated) {
             let result: Result<PendingImport, Error>
+            var note: String?
             do {
                 var images: [ImportedImage] = []
                 for file in files {
@@ -82,11 +104,23 @@ extension CanvasSession {
                     defer { if access { file.url.stopAccessingSecurityScopedResource() } }
                     images.append(try ImageDecoder.decode(file.url))
                 }
-                result = .success(PendingImport(name: name, images: images))
+                if bracket {
+                    let merged = try HDRMerge.merge(images)
+                    note = String(format: tr("Fusion HDR de %d photos : %.1f EV d'écart"), images.count, merged.spanEV)
+                    result = .success(PendingImport(name: "\(name) HDR", images: [merged.image]))
+                } else {
+                    result = .success(PendingImport(name: name, images: images))
+                }
+            } catch HDRMerge.Failure.sizeMismatch {
+                result = .failure(ImportFailure("Fusion HDR : les photos doivent avoir la même taille (même cadrage, sur pied)"))
             } catch {
                 result = .failure(error)
             }
-            await MainActor.run { self.finishDecoding(result) }
+            let message = note
+            await MainActor.run {
+                self.finishDecoding(result)
+                if let message { self.showToast(message) }
+            }
         }
     }
 
@@ -257,4 +291,10 @@ struct ImportSheet: View {
             .onAppear { mode = pending.suggestedMode }
         }
     }
+}
+
+/// Erreur d'import avec un message lisible.
+struct ImportFailure: Error, CustomStringConvertible {
+    let description: String
+    init(_ description: String) { self.description = description }
 }

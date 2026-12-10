@@ -20,15 +20,15 @@ enum PaintTool: String, CaseIterable {
 
     var label: String {
         switch self {
-        case .brush: "Pinceau"
-        case .eraser: "Gomme"
-        case .smudge: "Doigt"
-        case .clone: "Clonage"
-        case .fill: "Remplissage"
-        case .gradient: "Dégradé"
-        case .select: "Sélection"
-        case .liquify: "Liquify"
-        case .effect: "Pinceau d'effet"
+        case .brush: tr("Pinceau")
+        case .eraser: tr("Gomme")
+        case .smudge: tr("Doigt")
+        case .clone: tr("Clonage")
+        case .fill: tr("Remplissage")
+        case .gradient: tr("Dégradé")
+        case .select: tr("Sélection")
+        case .liquify: tr("Liquify")
+        case .effect: tr("Pinceau d'effet")
         }
     }
 
@@ -130,7 +130,7 @@ final class CanvasSession {
     private(set) var horizonLocked = false
     private(set) var fovDegrees = 90.0
     /// Champ de vision affiché, au dixième de degré sous 10° (zoom jusqu'au pixel près).
-    var fovLabel: String { fovDegrees < 10 ? String(format: "%.1f°", fovDegrees) : "\(Int(fovDegrees))°" }
+    var fovLabel: String { fovDegrees < 10 ? String(format: tr("%.1f°"), fovDegrees) : "\(Int(fovDegrees))°" }
     private(set) var canUndo = false
     private(set) var canRedo = false
     var recentColors: [SIMD3<Double>] = []
@@ -207,6 +207,19 @@ final class CanvasSession {
     @ObservationIgnored var adaptiveQuality = AdaptiveQuality(budget: 8.3)
     @ObservationIgnored var lastTouchTime: CFTimeInterval?
     @ObservationIgnored var performanceSummaryTime: CFTimeInterval = 0
+
+    // Regard au gyroscope (voir ImmersiveUI.swift)
+    var motionLookEnabled = false
+    @ObservationIgnored var motionLook: MotionLook?
+
+    // Aperçu sur un modèle 3D (voir ModelPreviewUI.swift)
+    var showModelPreview = false {
+        didSet { if showModelPreview { scheduleModelRefresh() } }
+    }
+    var modelBackground = true
+    var modelPreviewRevision = 0
+    let modelPreview = ModelPreviewStore()
+    @ObservationIgnored var modelTask: Task<Void, Never>?
 
     /// Change pour mettre à jour la ligne de temps quand l'image courante change.
     func setCurrentFrame(_ frame: Int) {
@@ -442,6 +455,7 @@ final class CanvasSession {
     /// Avance les animations de dépliage et de roulis (appelé à chaque image).
     func advance(now: CFTimeInterval) {
         if isPlaying { advancePlayback(now: now) }
+        stepMotionLook()
         if let anim = lookAnimation {
             let t = min(1, (now - anim.start) / 0.45)
             view.sphereLook = ViewLook.interpolate(anim.from, anim.to, t * t * (3 - 2 * t))
@@ -1041,6 +1055,7 @@ final class CanvasSession {
         canvas?.setNeedsRefresh()
         scheduleReferenceRefresh()
         scheduleLightingRefresh()
+        scheduleModelRefresh()
         if let available = MemoryBudgetManager.systemAvailableBytes() {
             guaranteedLayers = stack.guaranteedLayers(availableBytes: available)
         }
@@ -1071,6 +1086,7 @@ final class CanvasSession {
         scheduleAutosave()
         scheduleReferenceRefresh()
         scheduleLightingRefresh()
+        scheduleModelRefresh()
     }
 
     // MARK: - Couleur
@@ -1546,6 +1562,12 @@ struct CanvasScreen: View {
                     .padding(.top, 64)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
+            if session.showModelPreview, !session.interfaceHidden {
+                ModelPreviewPanel(session: session)
+                    .padding(.leading, 16)
+                    .padding(.top, 70)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
             if session.showLightingPreview, !session.interfaceHidden {
                 LightingPreviewPanel(session: session)
                     .padding(.trailing, 16)
@@ -1630,7 +1652,7 @@ struct VerticalSlider: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            Text(label).font(.caption2).foregroundStyle(.secondary)
+            Text(tr(label)).font(.caption2).foregroundStyle(.secondary)
             GeometryReader { geo in
                 let span = range.upperBound - range.lowerBound
                 let fraction = (value - range.lowerBound) / span

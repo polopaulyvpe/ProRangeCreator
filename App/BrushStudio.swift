@@ -13,20 +13,20 @@ enum StudioSection: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .strokePath: "Tracé du trait"
-        case .stabilization: "Stabilisation"
-        case .taper: "Effilement"
-        case .shape: "Forme"
-        case .grain: "Grain"
-        case .rendering: "Rendu"
-        case .wetMix: "Mélange humide"
-        case .colorDynamics: "Dynamique de couleur"
-        case .dynamics: "Dynamique"
-        case .pencil: "Apple Pencil"
-        case .properties: "Propriétés"
-        case .materials: "Matériaux"
-        case .preview: "Aperçu"
-        case .about: "À propos de ce pinceau"
+        case .strokePath: tr("Tracé du trait")
+        case .stabilization: tr("Stabilisation")
+        case .taper: tr("Effilement")
+        case .shape: tr("Forme")
+        case .grain: tr("Grain")
+        case .rendering: tr("Rendu")
+        case .wetMix: tr("Mélange humide")
+        case .colorDynamics: tr("Dynamique de couleur")
+        case .dynamics: tr("Dynamique")
+        case .pencil: tr("Apple Pencil")
+        case .properties: tr("Propriétés")
+        case .materials: tr("Matériaux")
+        case .preview: tr("Aperçu")
+        case .about: tr("À propos de ce pinceau")
         }
     }
 
@@ -314,7 +314,7 @@ struct BrushStudioView: View {
                         Picker("Combinaison", selection: $draft.dualBlendMode) {
                             ForEach(DualBlendMode.allCases, id: \.self) { Text($0.label).tag($0) }
                         }
-                        StudioSlider("Taille du secondaire", value: $draft.secondaryScale, range: 0.1...4) { String(format: "× %.2f", $0) }
+                        StudioSlider("Taille du secondaire", value: $draft.secondaryScale, range: 0.1...4) { String(format: tr("× %.2f"), $0) }
                         Button("Retirer le pinceau secondaire", role: .destructive) { draft.secondary = nil }
                     } else {
                         Button("Ajouter un pinceau secondaire") {
@@ -390,8 +390,8 @@ struct BrushStudioView: View {
 
     private var taper: some View {
         StudioCard {
-            StudioSlider("Longueur au début", value: $draft.taperStartLength, range: 0...10) { $0 == 0 ? "Aucune" : String(format: "%.1f ⌀", $0) }
-            StudioSlider("Longueur à la fin", value: $draft.taperEndLength, range: 0...10) { $0 == 0 ? "Aucune" : String(format: "%.1f ⌀", $0) }
+            StudioSlider("Longueur au début", value: $draft.taperStartLength, range: 0...10) { $0 == 0 ? "Aucune" : String(format: tr("%.1f ⌀"), $0) }
+            StudioSlider("Longueur à la fin", value: $draft.taperEndLength, range: 0...10) { $0 == 0 ? "Aucune" : String(format: tr("%.1f ⌀"), $0) }
             StudioSlider("Taille", value: $draft.taperSize, range: 0...1)
             StudioSlider("Opacité", value: $draft.taperOpacity, range: 0...1)
             Text("La fin du trait s'affine au lever du stylet : le trait est alors repeint avec sa pointe.")
@@ -461,7 +461,7 @@ struct BrushStudioView: View {
                 }
             }
             StudioCard {
-                StudioSlider("Échelle", value: $draft.grainScaleDegrees, range: 0.2...30) { String(format: "%.1f°", $0) }
+                StudioSlider("Échelle", value: $draft.grainScaleDegrees, range: 0.2...30) { String(format: tr("%.1f°"), $0) }
                 StudioSlider("Rotation", value: $draft.grainRotationDegrees, range: -180...180) { "\(Int($0))°" }
                 StudioSlider("Profondeur", value: $draft.grainDepth, range: 0...1)
                 StudioSlider("Profondeur minimale", value: $draft.grainDepthMinimum, range: 0...1)
@@ -576,8 +576,8 @@ struct BrushStudioView: View {
 
     private var properties: some View {
         StudioCard {
-            StudioSlider("Taille maximale", value: $draft.maxSizeDegrees, range: 1...60) { String(format: "%.1f°", $0) }
-            StudioSlider("Taille minimale", value: $draft.minSizeDegrees, range: 0.05...10) { String(format: "%.2f°", $0) }
+            StudioSlider("Taille maximale", value: $draft.maxSizeDegrees, range: 1...60) { String(format: tr("%.1f°"), $0) }
+            StudioSlider("Taille minimale", value: $draft.minSizeDegrees, range: 0.05...10) { String(format: tr("%.2f°"), $0) }
             StudioSlider("Opacité maximale", value: $draft.maxOpacity, range: 0.05...1)
             StudioSlider("Opacité minimale", value: $draft.minOpacity, range: 0...1)
             Text("Bornes des curseurs de taille et d'opacité de la colonne de gauche.")
@@ -633,7 +633,7 @@ struct BrushStudioView: View {
     private func upcoming(_ text: String) -> some View {
         StudioCard {
             Label("Bientôt", systemImage: "clock").font(.headline)
-            Text(text).font(.callout).foregroundStyle(.white.opacity(0.6))
+            Text(tr(text)).font(.callout).foregroundStyle(.white.opacity(0.6))
         }
     }
 }
@@ -679,7 +679,7 @@ struct StudioSlider: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(title)
+                Text(tr(title))
                 Spacer()
                 Text(format(value)).monospacedDigit().foregroundStyle(.white.opacity(0.6))
             }

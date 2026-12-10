@@ -11,9 +11,9 @@ public enum ViewMode: String, CaseIterable, Sendable {
 
     public var label: String {
         switch self {
-        case .sphere: "Sphère"
-        case .unfolded: "Dépliée"
-        case .flat: "Fenêtre"
+        case .sphere: tr("Sphère")
+        case .unfolded: tr("Dépliée")
+        case .flat: tr("Fenêtre")
         }
     }
 }
@@ -24,12 +24,12 @@ public enum CubeFace: String, CaseIterable, Sendable {
 
     public var label: String {
         switch self {
-        case .front: "Avant"
-        case .right: "Droite"
-        case .back: "Arrière"
-        case .left: "Gauche"
-        case .up: "Haut"
-        case .down: "Bas"
+        case .front: tr("Avant")
+        case .right: tr("Droite")
+        case .back: tr("Arrière")
+        case .left: tr("Gauche")
+        case .up: tr("Haut")
+        case .down: tr("Bas")
         }
     }
 
@@ -72,10 +72,10 @@ public enum ToneMapping: Int, CaseIterable, Sendable {
 
     public var label: String {
         switch self {
-        case .clip: "Écrêtage"
-        case .agx: "AgX"
-        case .aces: "ACES"
-        case .filmic: "Filmique"
+        case .clip: tr("Écrêtage")
+        case .agx: tr("AgX")
+        case .aces: tr("ACES")
+        case .filmic: tr("Filmique")
         }
     }
 }

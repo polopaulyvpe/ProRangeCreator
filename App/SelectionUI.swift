@@ -9,10 +9,10 @@ enum SelectionKind: String, CaseIterable {
 
     var label: String {
         switch self {
-        case .automatic: "Automatique"
-        case .freehand: "À main levée"
-        case .rectangle: "Rectangle"
-        case .ellipse: "Ellipse"
+        case .automatic: tr("Automatique")
+        case .freehand: tr("À main levée")
+        case .rectangle: tr("Rectangle")
+        case .ellipse: tr("Ellipse")
         }
     }
 
@@ -415,7 +415,7 @@ struct BarAction: View {
                     .font(.system(size: 21))
                     .foregroundStyle(highlighted ? Color.accentColor : .white)
                     .frame(height: 26)
-                Text(title).font(.system(size: 14)).lineLimit(1).minimumScaleFactor(0.7)
+                Text(tr(title)).font(.system(size: 14)).lineLimit(1).minimumScaleFactor(0.7)
             }
             .frame(maxWidth: .infinity)
             .opacity(enabled ? 1 : 0.35)

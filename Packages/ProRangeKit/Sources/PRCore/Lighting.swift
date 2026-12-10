@@ -79,14 +79,15 @@ public enum ColorTemperature {
 /// Source de lumière d'un calque de lumière : ses pixels en sont tirés, et on peut la modifier à tout moment.
 public struct LightSource: Codable, Equatable, Sendable {
     public enum Kind: String, Codable, CaseIterable, Sendable {
-        case sun, disc, rectangle, sky
+        case sun, disc, rectangle, sky, ring
 
         public var label: String {
             switch self {
-            case .sun: "Soleil"
-            case .disc: "Disque"
-            case .rectangle: "Softbox"
-            case .sky: "Ciel physique"
+            case .sun: tr("Soleil")
+            case .disc: tr("Disque")
+            case .rectangle: tr("Softbox")
+            case .sky: tr("Ciel physique")
+            case .ring: tr("Anneau")
             }
         }
     }
@@ -115,6 +116,15 @@ public struct LightSource: Codable, Equatable, Sendable {
     public var turbidity: Double
     public var groundAlbedo: Double
     public var sunEV: Double?
+    /// Anneau : rayon intérieur / rayon extérieur (0…0,95). Absent des projets anciens.
+    public var innerRatio: Double?
+    /// Cache (drapeau noir) : la forme est noire et opaque, elle retire la lumière de ce qu'elle couvre.
+    public var isBlocker: Bool?
+    /// Softbox en dégradé : intensité qui baisse du haut (1) vers le bas (1 − gradient), 0…1.
+    public var gradient: Double?
+
+    /// La source est un cache (noire, opaque).
+    public var blocks: Bool { isBlocker == true }
 
     public init(kind: Kind, longitude: Double = 0, latitude: Double = 0.5) {
         self.kind = kind
@@ -123,6 +133,7 @@ public struct LightSource: Codable, Equatable, Sendable {
         switch kind {
         case .sun: size = 0.53 * .pi / 180
         case .disc: size = 20 * .pi / 180
+        case .ring: size = 30 * .pi / 180
         case .rectangle: size = 30 * .pi / 180
         case .sky: size = 0.53 * .pi / 180
         }
@@ -137,6 +148,7 @@ public struct LightSource: Codable, Equatable, Sendable {
         turbidity = 3
         groundAlbedo = 0.25
         sunEV = kind == .sky ? 1.5 : nil
+        innerRatio = kind == .ring ? 0.7 : nil
     }
 
     public var center: Vec3 { Equirect.direction(latitude: latitude, longitude: longitude) }
@@ -156,13 +168,32 @@ public struct LightSource: Codable, Equatable, Sendable {
             let shrink: Double = 1 - softness / 2
             let a: Double = Swift.max(1e-6, size / 2 * shrink), b: Double = Swift.max(1e-6, height / 2 * shrink)
             return 4 * asin(sin(a) * sin(b))
+        case .ring:
+            let radii = ringRadii
+            let outer: Double = Swift.max(1e-6, radii.outer - radii.band / 2)
+            let inner: Double = Swift.min(outer, radii.inner + radii.band / 2)
+            return Swift.max(1e-9, 2 * .pi * (cos(inner) - cos(outer)))
         }
     }
 
-    /// Radiance d'une source locale là où elle est pleine.
+    /// Anneau : rayon extérieur, rayon du trou, largeur des bords adoucis (radians).
+    var ringRadii: (outer: Double, inner: Double, band: Double) {
+        let outer = size / 2
+        let band = softness * outer * 0.5
+        let ratio: Double = Swift.min(0.95, Swift.max(0, innerRatio ?? 0.7))
+        let inner: Double = Swift.min(outer * ratio, outer - 2 * band)
+        return (outer, Swift.max(0, inner), band)
+    }
+
+    /// Part du dégradé de la softbox (0 = uniforme).
+    var gradientAmount: Double { kind == .rectangle ? Swift.min(1, Swift.max(0, gradient ?? 0)) : 0 }
+
+    /// Radiance d'une source locale là où elle est pleine (au haut d'une softbox en dégradé). Nulle pour un cache.
     public var radiance: SIMD3<Float> {
+        guard !blocks else { return .zero }
         var scale = exp2(ev)
-        if constantEnergy { scale /= solidAngle }
+        // Énergie constante : le dégradé baisse la moyenne de moitié de son amplitude, on la rend.
+        if constantEnergy { scale /= solidAngle * (1 - gradientAmount / 2) }
         return baseColor * Float(scale)
     }
 
@@ -202,7 +233,7 @@ public struct LightSource: Codable, Equatable, Sendable {
     /// Rayon angulaire au-delà duquel la source n'a plus rien (radians).
     public var reach: Double {
         switch kind {
-        case .sun, .disc: return size / 2
+        case .sun, .disc, .ring: return size / 2
         case .rectangle:
             let tx: Double = tan(Swift.min(1.5, size / 2))
             let ty: Double = tan(Swift.min(1.5, height / 2))
@@ -229,7 +260,31 @@ public struct LightSource: Codable, Equatable, Sendable {
             (x, y) = (x * k + y * s, -x * s + y * k)
             let hx = tan(min(1.5, size / 2)), hy = tan(min(1.5, height / 2))
             return edge(abs(x), hx, softness * hx) * edge(abs(y), hy, softness * hy)
+        case .ring:
+            let radii = ringRadii
+            let a = Sphere.angle(d, center)
+            let outer = edge(a, radii.outer, radii.band)
+            let hole = radii.inner > 0 ? edge(a, radii.inner + radii.band, radii.band) : 0
+            return outer * (1 - hole)
         }
+    }
+
+    /// Intensité relative (0…1) dans la direction `d` : 1 partout, sauf la softbox en dégradé (1 en haut, 1 − gradient en bas).
+    public func intensity(_ d: Vec3) -> Double {
+        let amount = gradientAmount
+        guard amount > 0 else { return 1 }
+        let c = center
+        let cosine = simd_dot(d, c)
+        guard cosine > 1e-6 else { return 1 }
+        let (east, north) = Self.frame(c)
+        let x = simd_dot(d, east) / cosine
+        let y = simd_dot(d, north) / cosine
+        let (s, k) = (sin(rotation), cos(rotation))
+        let local: Double = -x * s + y * k
+        let hy: Double = tan(Swift.min(1.5, height / 2))
+        // local = +hy en haut, −hy en bas.
+        let t: Double = Swift.min(1, Swift.max(0, (hy - local) / Swift.max(1e-9, 2 * hy)))
+        return 1 - amount * t
     }
 
     /// 1 en deçà de `limit - band`, 0 au-delà de `limit`, raccord doux entre les deux.
@@ -389,9 +444,9 @@ public struct LightingPreview: Sendable {
 
         public var label: String {
             switch self {
-            case .chrome: "Chrome"
-            case .gray: "Gris 18 %"
-            case .white: "Blanc mat"
+            case .chrome: tr("Chrome")
+            case .gray: tr("Gris 18 %")
+            case .white: tr("Blanc mat")
             }
         }
     }
@@ -435,6 +490,17 @@ public struct LightingPreview: Sendable {
         case .white:
             return harmonics.irradiance(n) * (0.8 / .pi)
         }
+    }
+
+    /// Direction du monde que reflète la sphère chrome au point (sx, sy) de son image (−1…1, y vers le haut) :
+    /// c'est là qu'il faut placer une lumière pour voir son reflet à cet endroit. nil hors de la sphère.
+    public static func reflectedDirection(sx: Double, sy: Double, rotation: simd_double3x3) -> Vec3? {
+        let r2 = sx * sx + sy * sy
+        guard r2 < 1 else { return nil }
+        let right = rotation.columns.0, up = rotation.columns.1, back = rotation.columns.2
+        let n = simd_normalize(right * sx + up * sy + back * sqrt(1 - r2))
+        let view = -back
+        return simd_normalize(view - 2 * simd_dot(view, n) * n)
     }
 
     /// Image RGBA 8 bits (non prémultipliée, fond transparent) d'une sphère de `side` pixels, vue selon `rotation`
@@ -514,5 +580,67 @@ public struct LuminanceStats: Sendable {
         }
         let pixelArea: Double = (2 * Double.pi / Double(width)) * (Double.pi / Double(height))
         groundIrradiance *= pixelArea
+    }
+}
+
+/// Lumières préréglées du panneau : les sortes de base et des réglages de studio courants (bande, dégradé, caches).
+public struct LightPreset: Identifiable, Sendable {
+    public var id: String
+    public var name: String
+    public var symbol: String
+    public var light: LightSource
+
+    public static func standard(_ kind: LightSource.Kind) -> LightPreset {
+        let symbol: String
+        switch kind {
+        case .sun: symbol = "sun.max.fill"
+        case .disc: symbol = "circle.fill"
+        case .rectangle: symbol = "rectangle.fill"
+        case .sky: symbol = "cloud.sun.fill"
+        case .ring: symbol = "circle.circle"
+        }
+        return LightPreset(id: kind.rawValue, name: kind.label, symbol: symbol, light: LightSource(kind: kind))
+    }
+
+    /// Bande lumineuse verticale (reflets longs sur les objets brillants).
+    public static var strip: LightPreset {
+        var light = LightSource(kind: .rectangle)
+        light.size = 8 * .pi / 180
+        light.height = 70 * .pi / 180
+        light.softness = 0.15
+        return LightPreset(id: "strip", name: "Bande", symbol: "rectangle.portrait.fill", light: light)
+    }
+
+    /// Softbox en dégradé (forte en haut, faible en bas), comme un panneau diffuseur incliné.
+    public static var gradientBox: LightPreset {
+        var light = LightSource(kind: .rectangle)
+        light.size = 40 * .pi / 180
+        light.height = 40 * .pi / 180
+        light.gradient = 0.85
+        return LightPreset(id: "gradient", name: "Dégradé", symbol: "square.tophalf.filled", light: light)
+    }
+
+    /// Cache noir rectangulaire : retire la lumière (reflets sombres, contraste).
+    public static var flag: LightPreset {
+        var light = LightSource(kind: .rectangle)
+        light.size = 40 * .pi / 180
+        light.height = 50 * .pi / 180
+        light.softness = 0.1
+        light.isBlocker = true
+        return LightPreset(id: "flag", name: "Cache", symbol: "rectangle.slash", light: light)
+    }
+
+    /// Cache noir rond.
+    public static var roundFlag: LightPreset {
+        var light = LightSource(kind: .disc)
+        light.size = 40 * .pi / 180
+        light.softness = 0.2
+        light.isBlocker = true
+        return LightPreset(id: "roundFlag", name: "Cache rond", symbol: "circle.slash", light: light)
+    }
+
+    /// Tous les préréglages, dans l'ordre du panneau.
+    public static var all: [LightPreset] {
+        LightSource.Kind.allCases.map(standard) + [strip, gradientBox, flag, roundFlag]
     }
 }

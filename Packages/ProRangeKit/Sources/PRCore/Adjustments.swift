@@ -83,11 +83,11 @@ public enum Adjustment: Equatable, Sendable {
 
     public var label: String {
         switch self {
-        case .hueSaturation: "Teinte, saturation, luminosité"
-        case .colorBalance: "Balance des couleurs"
-        case .curves: "Courbes"
-        case .gradientMap: "Carte de dégradé"
-        case .recolor: "Recoloration"
+        case .hueSaturation: tr("Teinte, saturation, luminosité")
+        case .colorBalance: tr("Balance des couleurs")
+        case .curves: tr("Courbes")
+        case .gradientMap: tr("Carte de dégradé")
+        case .recolor: tr("Recoloration")
         }
     }
 
@@ -182,12 +182,12 @@ public enum SphereFilter: Equatable, Sendable {
 
     public var label: String {
         switch self {
-        case .gaussianBlur: "Flou gaussien"
-        case .motionBlur: "Flou de mouvement"
-        case .noise: "Bruit"
-        case .sharpen: "Netteté"
-        case .bloom: "Bloom"
-        case .chromaticAberration: "Aberration chromatique"
+        case .gaussianBlur: tr("Flou gaussien")
+        case .motionBlur: tr("Flou de mouvement")
+        case .noise: tr("Bruit")
+        case .sharpen: tr("Netteté")
+        case .bloom: tr("Bloom")
+        case .chromaticAberration: tr("Aberration chromatique")
         }
     }
 }

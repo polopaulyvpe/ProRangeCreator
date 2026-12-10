@@ -10,7 +10,7 @@ import SwiftUI
 extension CanvasSession {
     /// Message bref en haut de l'écran (annuler, rétablir, enregistrement…).
     func showToast(_ text: String) {
-        toast = text
+        toast = tr(text)
         toastTask?.cancel()
         toastTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1.4))
@@ -190,6 +190,7 @@ struct ViewModeControl: View {
                 if session.mode != .unfolded {
                     Button("Redresser la vue", systemImage: "level") { session.straightenView() }
                     Toggle("Horizon verrouillé", isOn: Binding(get: { session.horizonLocked }, set: { session.setHorizonLocked($0) }))
+                    Toggle("Regarder en bougeant l'iPad", systemImage: "gyroscope", isOn: Binding(get: { session.motionLookEnabled }, set: { session.setMotionLook($0) }))
                 }
             } label: {
                 Text(session.mode == .unfolded ? session.mode.label : "\(session.mode.label) · \(session.fovLabel)")
@@ -306,7 +307,7 @@ struct ToastView: View {
     let text: String
 
     var body: some View {
-        Text(text)
+        Text(tr(text))
             .font(.system(size: 16))
             .foregroundStyle(.white.opacity(0.9))
             .frame(maxWidth: .infinity)
@@ -349,12 +350,12 @@ enum ActionsTab: String, CaseIterable {
 
     var label: String {
         switch self {
-        case .add: "Ajouter"
-        case .canvas: "Toile"
-        case .share: "Partager"
-        case .video: "Vidéo"
-        case .prefs: "Préfs"
-        case .help: "Aide"
+        case .add: tr("Ajouter")
+        case .canvas: tr("Toile")
+        case .share: tr("Partager")
+        case .video: tr("Vidéo")
+        case .prefs: tr("Préfs")
+        case .help: tr("Aide")
         }
     }
 
@@ -461,7 +462,7 @@ struct ActionsPanel: View {
                 HStack {
                     Text("Exposition").foregroundStyle(.white.opacity(0.85))
                     Slider(value: $session.exposure, in: -16...6)
-                    Text(String(format: "%+.1f", session.exposure)).monospacedDigit().frame(width: 48)
+                    Text(String(format: tr("%+.1f"), session.exposure)).monospacedDigit().frame(width: 48)
                 }
                 .padding(.horizontal, 14).padding(.vertical, 8)
                 PanelToggle("Zébrures (zones écrêtées)", isOn: $session.zebra)
@@ -472,6 +473,7 @@ struct ActionsPanel: View {
             PanelSection {
                 PanelRow("Lumières (soleil, softbox, ciel)…") { session.showActions = false; session.showLights = true }
                 PanelToggle("Aperçu d'éclairage et mesures", isOn: $session.showLightingPreview)
+                PanelToggle("Aperçu sur un modèle 3D", isOn: $session.showModelPreview)
             }
             PanelSection {
                 PanelToggle("Ligne de temps (animation)", isOn: $session.showTimeline)
@@ -564,8 +566,8 @@ struct ActionsPanel: View {
 
     private func helpLine(_ gesture: String, _ effect: String) -> some View {
         HStack(alignment: .top) {
-            Text(gesture).fontWeight(.semibold).frame(width: 150, alignment: .leading)
-            Text(effect).foregroundStyle(.white.opacity(0.75))
+            Text(tr(gesture)).fontWeight(.semibold).frame(width: 150, alignment: .leading)
+            Text(tr(effect)).foregroundStyle(.white.opacity(0.75))
         }
         .font(.callout)
     }
@@ -582,7 +584,7 @@ struct PanelContainer<Content: View>: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text(title).font(.system(size: 28, weight: .bold)).foregroundStyle(.white.opacity(0.85))
+                Text(tr(title)).font(.system(size: 28, weight: .bold)).foregroundStyle(.white.opacity(0.85))
                 content
             }
             .padding(20)
@@ -617,7 +619,7 @@ struct PanelRowLabel: View {
     var body: some View {
         HStack(spacing: 10) {
             if let symbol { Image(systemName: symbol).frame(width: 22) }
-            Text(text)
+            Text(tr(text))
             Spacer()
         }
         .font(.system(size: 18))
@@ -655,7 +657,7 @@ struct PanelToggle: View {
     }
 
     var body: some View {
-        Toggle(text, isOn: $isOn)
+        Toggle(tr(text), isOn: $isOn)
             .font(.system(size: 18))
             .foregroundStyle(.white.opacity(0.85))
             .padding(.horizontal, 16)

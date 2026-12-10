@@ -7,11 +7,11 @@ enum ColorTab: String, CaseIterable {
 
     var label: String {
         switch self {
-        case .disc: "Disque"
-        case .classic: "Classique"
-        case .harmony: "Harmonie"
-        case .value: "Valeur"
-        case .palettes: "Palettes"
+        case .disc: tr("Disque")
+        case .classic: tr("Classique")
+        case .harmony: tr("Harmonie")
+        case .value: tr("Valeur")
+        case .palettes: tr("Palettes")
         }
     }
 
@@ -32,11 +32,11 @@ enum ColorHarmony: String, CaseIterable {
 
     var label: String {
         switch self {
-        case .complementary: "Complémentaire"
-        case .splitComplementary: "Complémentaires adjacentes"
-        case .analogous: "Analogue"
-        case .triadic: "Triade"
-        case .tetradic: "Tétradique"
+        case .complementary: tr("Complémentaire")
+        case .splitComplementary: tr("Complémentaires adjacentes")
+        case .analogous: tr("Analogue")
+        case .triadic: tr("Triade")
+        case .tetradic: tr("Tétradique")
         }
     }
 
@@ -258,7 +258,7 @@ struct ColorPanel: View {
 
     private func valueSlider(_ title: String, value: Binding<Double>, scale: Double, unit: String) -> some View {
         HStack {
-            Text(title).frame(width: 100, alignment: .leading).foregroundStyle(.white.opacity(0.75))
+            Text(tr(title)).frame(width: 100, alignment: .leading).foregroundStyle(.white.opacity(0.75))
             Slider(value: value, in: 0...1) { _ in apply() }
                 .onChange(of: value.wrappedValue) { _, _ in apply() }
             Text("\(Int((value.wrappedValue * scale).rounded()))\(unit)").monospacedDigit().frame(width: 56, alignment: .trailing)
@@ -274,7 +274,7 @@ struct ColorPanel: View {
                 set(c)
             })
         return HStack {
-            Text(title).frame(width: 100, alignment: .leading).foregroundStyle(.white.opacity(0.75))
+            Text(tr(title)).frame(width: 100, alignment: .leading).foregroundStyle(.white.opacity(0.75))
             Slider(value: binding, in: 0...1)
             Text("\(Int((session.color[index] * 255).rounded()))").monospacedDigit().frame(width: 56, alignment: .trailing)
         }
@@ -293,7 +293,7 @@ struct ColorPanel: View {
             HStack {
                 Text("Intensité HDR").frame(width: 108, alignment: .leading)
                 Slider(value: $session.colorEV, in: 0...16, step: 0.25)
-                Text(String(format: "+%.2f EV", session.colorEV)).monospacedDigit().frame(width: 84, alignment: .trailing)
+                Text(String(format: tr("+%.2f EV"), session.colorEV)).monospacedDigit().frame(width: 84, alignment: .trailing)
             }
             HStack {
                 Text("Température").frame(width: 108, alignment: .leading)

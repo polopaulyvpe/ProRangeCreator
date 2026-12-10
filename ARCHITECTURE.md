@@ -438,3 +438,23 @@ Méthode validée au point de contrôle :
 - `PerformanceLog` (PRCore) : fenêtre glissante d'images (intervalle, CPU, GPU arrivé par `addCompletedHandler`), saccades (> 20 ms) avec l'activité en cours et la mémoire, latences d'entrée ; rapport JSON. Rempli à chaque image par `CanvasCoordinator.render(in:)` (`CanvasSession.recordFrame`).
 - `AdaptiveQuality` : pendant un geste, 3 images au-delà de 8,3 ms de CPU → `preferredFramesPerSecond = 60` ; 30 images rapides ou la fin du geste → 120.
 - Enregistrement incrémental : `TiledLayer.instanceToken` + `contentVersion` notés par `SavedVersions` à chaque enregistrement ; un calque inchangé est recopié (`copyItem`) de l'ancien paquet au lieu d'être réencodé.
+
+## Ce qui manquait face à la concurrence (phase 12)
+
+- **Lumières de studio** (`PRCore/Lighting.swift`) : `LightSource.Kind.ring` (rayon du trou `innerRatio`), softbox en dégradé
+  (`gradient`, `intensity(_:)` : 1 en haut, 1 − gradient en bas ; l'énergie constante divise par l'angle solide × (1 − gradient/2)),
+  caches noirs (`isBlocker` : radiance nulle, alpha plein). `LightPreset` : préréglages du panneau (bande, dégradé, caches).
+  `LightRasterizer` pondère la couverture par `intensity` (calque et surplus de pleine puissance).
+- **Extraction du soleil** (`PRStorage/SunExtractor.swift`) : `find` (pic, zone > 20 % du pic dans un cône de 15°, énergie,
+  direction, rayon équivalent) puis `remove` (zone et halo remplacés par la moyenne de l'anneau de ciel autour), dans une
+  opération du calque ; l'app ajoute un calque de lumière équivalent.
+- **Placement par le reflet** : `LightingPreview.reflectedDirection` (même géométrie que `renderSphere`).
+- **Aperçu 3D** (`App/ModelPreviewUI.swift`) : SceneKit, `lightingEnvironment` et fond = panorama capturé par
+  `StackCanvas.environment` en CGImage flottante 32 bits linéaire ; modèle importé mis à l'échelle, matériaux passés en PBR.
+- **Regard au gyroscope** (`App/ImmersiveUI.swift`) : `CMMotionManager` lu à chaque image dans `advance` (mode tiré, sans file).
+- **Fusion HDR** (`PRImaging/HDRMerge.swift`) : appelée par l'import quand plusieurs photos sont choisies.
+- **Animation** : pistes `pitch` et `roll` d'`ItemAnimation` (clé de cache `rotate`, `FrameEvaluator.rotatedCopy` en parallèle) ;
+  `Timeline.exposure` et `Timeline.camera` (`CameraKey` : azimut, hauteur, champ vertical en degrés) ;
+  `CameraProjection.render` (référence CPU de la vue plate) ; `AnimationExporter.exportCameraVideo` et `writeVideo` commun.
+- **Langues** : `App/Localizable.xcstrings` (clé = texte français), `App/InfoPlist.xcstrings` ; `tr()` (PRCore) pour les textes
+  calculés : libellés `label`, messages, `String(format: tr(…))`, `Text(tr(title))` des composants maison.
