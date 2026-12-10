@@ -130,7 +130,6 @@ public enum LightRasterizer {
                                  width: Int, height: Int) {
         let side = TileSize.side
         let offsets: [(Double, Double)] = [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)]
-        let graded = light.gradient.map { $0 > 0 } ?? false
         for clipped in lights where clipped.tiles.contains(coord) {
             guard let emitter = clipped.light.emitter else { continue }
             for y in 0..<side {
