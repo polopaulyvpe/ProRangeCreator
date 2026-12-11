@@ -431,7 +431,7 @@ public enum ProcreateBrushImport {
         // Stabilisation : StreamLine, stabilisation (moyenne glissante), filtrage du mouvement, lissage de la pression.
         if let streamLine = number("plotSmoothing"), streamLine > 0 {
             settings.streamLine = min(1, streamLine)
-            mapped.append("StreamLine → \(pct(streamLine))")
+            mapped.append("lissage → \(pct(streamLine))")
         }
         if let stabilization = number("plotMovingAverageStabilization"), stabilization > 0 {
             settings.stabilization = min(1, stabilization)

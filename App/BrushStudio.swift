@@ -5,9 +5,9 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// Sections de l'Atelier de pinceaux, dans l'ordre de Procreate.
+/// Sections de l'Atelier de pinceaux : l'empreinte, puis le geste, la matière déposée, et la fiche du pinceau.
 enum StudioSection: String, CaseIterable, Identifiable {
-    case strokePath, stabilization, taper, shape, grain, rendering, wetMix, colorDynamics, dynamics, pencil, properties, materials, preview, about
+    case shape, grain, strokePath, taper, stabilization, pencil, dynamics, rendering, colorDynamics, wetMix, preview, properties, about, materials
 
     var id: String { rawValue }
 
@@ -118,6 +118,8 @@ struct BrushStudioView: View {
         file = url
         session.settings = brush
         session.settingsFile = url
+        // Réglages changés : la ligne des pinceaux récents ne doit pas rendre l'ancienne version.
+        session.recentBrushes.removeAll { $0.file == url }
         session.showToast("« \(brush.name) » enregistré")
     }
 
@@ -131,6 +133,8 @@ struct BrushStudioView: View {
         file = url
         session.settings = brush
         session.settingsFile = url
+        // Réglages changés : la ligne des pinceaux récents ne doit pas rendre l'ancienne version.
+        session.recentBrushes.removeAll { $0.file == url }
         session.showToast("Copie « \(trimmed) » enregistrée")
     }
 
@@ -494,7 +498,7 @@ struct BrushStudioView: View {
     private var stabilization: some View {
         Group {
             StudioCard {
-                Text("StreamLine").font(.headline)
+                Text("Lissage").font(.headline)
                 StudioSlider("Quantité", value: $draft.streamLine, range: 0...1)
                 Text("Le trait suit la main avec un léger retard, ce qui lisse les courbes ; il rattrape la main au lever du stylet.")
                     .font(.caption).foregroundStyle(.white.opacity(0.5))
@@ -580,7 +584,7 @@ struct BrushStudioView: View {
             StudioSlider("Taille minimale", value: $draft.minSizeDegrees, range: 0.05...10) { String(format: tr("%.2f°"), $0) }
             StudioSlider("Opacité maximale", value: $draft.maxOpacity, range: 0.05...1)
             StudioSlider("Opacité minimale", value: $draft.minOpacity, range: 0...1)
-            Text("Bornes des curseurs de taille et d'opacité de la colonne de gauche.")
+            Text("Bornes des curseurs de taille et d'opacité de la toile.")
                 .font(.caption).foregroundStyle(.white.opacity(0.5))
         }
         .onChange(of: draft.maxSizeDegrees) { draft.radiusDegrees = min(draft.radiusDegrees, draft.maxSizeDegrees) }

@@ -63,14 +63,14 @@ Connect (numéro de build = numéro du lancement). Le build apparaît dans TestF
 Dans la fiche de la version : choisir le build, remplir « Notes pour l'équipe de vérification », par exemple :
 
 > App de peinture de panoramas 360° pour iPad, au Pencil ou au doigt. Aucun compte, aucune connexion. Pour tester :
-> créer une toile depuis la galerie, peindre, toucher « Déplier » pour voir tout le panorama, Actions › Partager pour
+> créer une toile depuis la galerie, peindre, menu ≡ › « Déplier » pour voir tout le panorama, menu ≡ › Exporter pour
 > exporter. Les pinceaux importables (.brush, .abr, .kpp…) ne sont lus que si l'utilisateur les choisit.
 
 Puis « Ajouter pour vérification ».
 
 ## Points à surveiller à la vérification
 
-- **Ressemblance avec Procreate** (règle 4.1, imitations) : l'interface reprend l'organisation de Procreate, avec nos
+- **Ressemblance avec Procreate** (règle 4.1, imitations) : l'interface de la toile est propre à l'app depuis le 2026-12-11 (les panneaux de couleur et de calques ont gardé leur organisation), avec nos
   icônes et nos noms. Si Apple le reproche, la réponse est de modifier l'apparence (couleurs, disposition), pas de
   retirer des fonctions.
 - **Pinceaux de ProCraft** : sous licence MIT, crédités dans l'app. ProCraft les a réglés d'après des types de pinceaux

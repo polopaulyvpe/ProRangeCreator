@@ -4,8 +4,8 @@ import PRImaging
 import PRStorage
 import SwiftUI
 
-// Interface de la toile, organisée comme Procreate (barre du haut, colonne de curseurs, panneaux flottants),
-// avec des icônes SF Symbols et une identité propre (rien n'est repris de Procreate).
+// Panneaux du menu du projet, barre contextuelle, messages et briques communes aux panneaux.
+// La barre d'outils, les jauges et le menu sont dans ToolDock.swift.
 
 extension CanvasSession {
     /// Message bref en haut de l'écran (annuler, rétablir, enregistrement…).
@@ -38,243 +38,11 @@ extension CanvasSession {
         newProject()
         showingGallery = false
     }
-
-    /// Pinceau, doigt ou gomme : un premier toucher choisit l'outil, un second ouvre la bibliothèque (comme Procreate).
-    func tapPaintTool(_ target: PaintTool) {
-        if transform != nil {
-            // Choisir un outil termine la transformation.
-            applyTransform()
-            tool = target
-            return
-        }
-        if tool == target {
-            showBrushes = true
-        } else {
-            tool = target
-        }
-    }
-}
-
-// MARK: - Barre du haut
-
-struct TopBar: View {
-    @Bindable var session: CanvasSession
-
-    var body: some View {
-        HStack(spacing: 14) {
-            Button("Galerie") { session.returnToGallery() }
-                .font(.system(size: 19, weight: .regular))
-                .foregroundStyle(.white.opacity(0.9))
-                .padding(.trailing, 6)
-
-            BarCircleButton(symbol: "wrench.adjustable.fill", active: session.showActions) { session.showActions = true }
-                .popover(isPresented: $session.showActions, arrowEdge: .top) { ActionsPanel(session: session) }
-            BarCircleButton(symbol: "wand.and.stars", active: session.showAdjustments || session.activeFilter != nil) {
-                session.showAdjustments = true
-            }
-            .popover(isPresented: $session.showAdjustments, arrowEdge: .top) { AdjustmentsPanel(session: session) }
-            BarCircleButton(symbol: "lasso", active: (session.tool == .select && session.transform == nil) || session.transformFromSelection) {
-                if session.transform != nil {
-                    // Depuis la transformation : le contenu est recollé et l'outil Sélection s'ouvre.
-                    session.applyTransform()
-                    session.tool = .select
-                } else {
-                    session.tool = session.tool == .select ? .brush : .select
-                }
-            }
-            BarCircleButton(symbol: "location.north.fill", active: session.transform != nil) {
-                if session.transform == nil { session.startTransform() } else { session.applyTransform() }
-            }
-            BarCircleButton(symbol: "cube.transparent", active: session.perspective.isEnabled || session.paintPlane != nil) {
-                session.show360Panel = true
-            }
-            .popover(isPresented: $session.show360Panel, arrowEdge: .top) { Drawing360Panel(session: session) }
-
-            Spacer(minLength: 8)
-            ViewModeControl(session: session)
-            Spacer(minLength: 8)
-
-            BarToolButton(symbol: "paintbrush.pointed.fill", active: session.tool == .brush) { session.tapPaintTool(.brush) }
-                .popover(isPresented: Binding(get: { session.showBrushes && session.tool == .brush },
-                                              set: { session.showBrushes = $0 }), arrowEdge: .top) { BrushPanel(session: session) }
-            BarToolButton(symbol: "hand.point.up.left.fill", active: session.tool == .smudge) { session.tapPaintTool(.smudge) }
-                .popover(isPresented: Binding(get: { session.showBrushes && session.tool == .smudge },
-                                              set: { session.showBrushes = $0 }), arrowEdge: .top) { BrushPanel(session: session) }
-            BarToolButton(symbol: "eraser.fill", active: session.tool == .eraser) { session.tapPaintTool(.eraser) }
-                .popover(isPresented: Binding(get: { session.showBrushes && session.tool == .eraser },
-                                              set: { session.showBrushes = $0 }), arrowEdge: .top) { BrushPanel(session: session) }
-            BarToolButton(symbol: "square.on.square.fill", active: session.showLayers) { session.showLayers = true }
-                .popover(isPresented: $session.showLayers, arrowEdge: .top) {
-                    LayersPanel(session: session).frame(width: 400, height: 620)
-                }
-            Button { session.showColorPicker = true } label: {
-                Circle()
-                    .fill(Color(.sRGB, red: session.color.x, green: session.color.y, blue: session.color.z))
-                    .frame(width: 34, height: 34)
-                    .overlay(Circle().stroke(.white.opacity(0.85), lineWidth: 2))
-            }
-            // Glisser la pastille sur la toile : remplissage là où on la lâche.
-            .simultaneousGesture(DragGesture(minimumDistance: 16, coordinateSpace: .global)
-                .onChanged { session.colorDragLocation = $0.location }
-                .onEnded { session.dropColor(at: $0.location) })
-            .popover(isPresented: $session.showColorPicker, arrowEdge: .top) { ColorPanel(session: session) }
-        }
-        .padding(.horizontal, 18)
-        .frame(height: 56)
-        .background(Color(white: 0.16))
-    }
-}
-
-/// Bouton rond sombre de gauche (Actions, Ajustements, Sélection, Transformation).
-struct BarCircleButton: View {
-    let symbol: String
-    let active: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 40, height: 40)
-                .background(Circle().fill(active ? Color.accentColor : Color(white: 0.08)))
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-/// Outil de droite : bleu quand il est actif.
-struct BarToolButton: View {
-    let symbol: String
-    let active: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 22, weight: .regular))
-                .foregroundStyle(active ? Color.accentColor : Color.white.opacity(0.85))
-                .frame(width: 44, height: 44)
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-/// Vue sphère / dépliée / fenêtre plane, au centre de la barre.
-struct ViewModeControl: View {
-    @Bindable var session: CanvasSession
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Button {
-                session.toggleUnfold()
-            } label: {
-                Label(session.mode == .unfolded ? "Replier" : "Déplier",
-                      systemImage: session.mode == .unfolded ? "globe" : "rectangle.expand.vertical")
-                    .font(.callout.weight(.semibold))
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .background(Capsule().fill(Color.accentColor))
-                    .foregroundStyle(.white)
-            }
-            .buttonStyle(.plain)
-            Menu {
-                Picker("Vue", selection: Binding(get: { session.mode }, set: { session.setMode($0) })) {
-                    ForEach(ViewMode.allCases, id: \.self) { Text($0.label).tag($0) }
-                }
-                if session.mode == .flat {
-                    Section("Face") {
-                        ForEach(CubeFace.allCases, id: \.self) { face in Button(face.label) { session.showFace(face) } }
-                    }
-                }
-                if session.mode != .unfolded {
-                    Button("Redresser la vue", systemImage: "level") { session.straightenView() }
-                    Toggle("Horizon verrouillé", isOn: Binding(get: { session.horizonLocked }, set: { session.setHorizonLocked($0) }))
-                    Toggle("Regarder en bougeant l'iPad", systemImage: "gyroscope", isOn: Binding(get: { session.motionLookEnabled }, set: { session.setMotionLook($0) }))
-                }
-            } label: {
-                Text(session.mode == .unfolded ? session.mode.label : "\(session.mode.label) · \(session.fovLabel)")
-                    .font(.callout)
-                    .monospacedDigit()
-                    .foregroundStyle(.white.opacity(0.75))
-            }
-        }
-    }
-}
-
-// MARK: - Colonne de gauche
-
-/// Curseurs verticaux de taille et d'opacité, pipette, annuler / rétablir (comme la colonne de Procreate).
-struct SideRail: View {
-    @Bindable var session: CanvasSession
-
-    /// Bornes réglées dans l'Atelier (Propriétés).
-    private var sizeRange: ClosedRange<Double> {
-        let s = session.settings
-        let low = max(0.05, min(s.minSizeDegrees, s.maxSizeDegrees - 0.1))
-        return low...max(low + 0.1, s.maxSizeDegrees)
-    }
-
-    private var opacityRange: ClosedRange<Double> {
-        let s = session.settings
-        let low = max(0, min(s.minOpacity, s.maxOpacity - 0.01))
-        return low...max(low + 0.01, s.maxOpacity)
-    }
-
-    var body: some View {
-        VStack(spacing: 18) {
-            RailSlider(value: $session.settings.radiusDegrees, range: sizeRange, curve: 2) { session.showSizePreview = $0 }
-            Button {
-                session.showToast("Appui long sur la toile : pipette")
-            } label: {
-                RoundedRectangle(cornerRadius: 7).stroke(.white.opacity(0.85), lineWidth: 2).frame(width: 26, height: 26)
-            }
-            .buttonStyle(.plain)
-            RailSlider(value: $session.settings.opacity, range: opacityRange)
-            Button { session.undo() } label: { Image(systemName: "arrow.uturn.backward") }
-                .disabled(!session.canUndo)
-            Button { session.redo() } label: { Image(systemName: "arrow.uturn.forward") }
-                .disabled(!session.canRedo)
-        }
-        .font(.system(size: 20))
-        .foregroundStyle(.white.opacity(0.85))
-        .padding(.vertical, 16)
-        .frame(width: 54)
-        .background(RoundedRectangle(cornerRadius: 16).fill(Color(white: 0.16)))
-    }
-}
-
-/// Glissière verticale en capsule, poignée claire.
-struct RailSlider: View {
-    @Binding var value: Double
-    let range: ClosedRange<Double>
-    /// Exposant de la courbe : 2 donne plus de finesse en bas (petites tailles).
-    var curve: Double = 1
-    var onEditing: (Bool) -> Void = { _ in }
-    private let height: CGFloat = 230
-
-    var body: some View {
-        let t = pow(min(1, max(0, (value - range.lowerBound) / (range.upperBound - range.lowerBound))), 1 / curve)
-        ZStack(alignment: .bottom) {
-            Capsule().fill(Color(white: 0.27)).frame(width: 40, height: height)
-            Capsule().fill(Color(white: 0.85)).frame(width: 34, height: 22)
-                .offset(y: -CGFloat(t) * (height - 26) - 2)
-        }
-        .frame(width: 40, height: height)
-        .contentShape(Rectangle())
-        .gesture(DragGesture(minimumDistance: 0)
-            .onChanged { g in
-                onEditing(true)
-                let f = min(1, max(0, 1 - Double(g.location.y / height)))
-                value = range.lowerBound + pow(f, curve) * (range.upperBound - range.lowerBound)
-            }
-            .onEnded { _ in onEditing(false) })
-    }
 }
 
 // MARK: - Barre contextuelle
 
-/// Réglages de l'outil ou de l'opération en cours, sous la barre du haut.
+/// Réglages de l'outil ou de l'opération en cours, en haut au centre.
 struct ContextBar: View {
     @Bindable var session: CanvasSession
 
@@ -302,7 +70,7 @@ struct ContextBar: View {
     }
 }
 
-/// Message bref (annuler, rétablir, copier et coller…) : bandeau gris sur toute la largeur, sous la barre du haut.
+/// Message bref (annuler, rétablir, copier et coller…) : pastille en haut au centre.
 struct ToastView: View {
     let text: String
 
@@ -310,9 +78,9 @@ struct ToastView: View {
         Text(tr(text))
             .font(.system(size: 16))
             .foregroundStyle(.white.opacity(0.9))
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
-            .background(Color(white: 0.42).opacity(0.92))
+            .padding(.horizontal, 18)
+            .padding(.vertical, 9)
+            .background(Capsule().fill(DockStyle.background))
             .transition(.opacity)
     }
 }
@@ -343,61 +111,48 @@ struct AdjustmentsPanel: View {
     }
 }
 
-// MARK: - Actions
+// MARK: - Panneaux du menu du projet
 
-enum ActionsTab: String, CaseIterable {
-    case add, canvas, share, video, prefs, help
+/// Entrées du menu horizontal qui ouvrent un panneau.
+enum ProjectSection: String, CaseIterable {
+    case add, share, animation, canvas, prefs, help
 
     var label: String {
         switch self {
-        case .add: tr("Ajouter")
+        case .add: tr("Importer")
         case .canvas: tr("Toile")
-        case .share: tr("Partager")
-        case .video: tr("Vidéo")
-        case .prefs: tr("Préfs")
+        case .share: tr("Exporter")
+        case .animation: tr("Animation")
+        case .prefs: tr("Options")
         case .help: tr("Aide")
         }
     }
 
     var symbol: String {
         switch self {
-        case .add: "plus.square.on.square"
-        case .canvas: "globe"
+        case .add: "square.and.arrow.down"
+        case .canvas: "square.grid.3x3"
         case .share: "square.and.arrow.up"
-        case .video: "play.fill"
-        case .prefs: "switch.2"
+        case .animation: "film"
+        case .prefs: "gearshape"
         case .help: "questionmark.circle"
         }
     }
 }
 
-struct ActionsPanel: View {
+struct ProjectPanel: View {
     @Bindable var session: CanvasSession
-    @State private var tab: ActionsTab = .add
+    let section: ProjectSection
     @State private var photo: PhotosPickerItem?
     @State private var confirmHalve = false
 
     var body: some View {
-        PanelContainer(title: "Actions", width: 400) {
-            HStack(spacing: 0) {
-                ForEach(ActionsTab.allCases, id: \.self) { t in
-                    Button { tab = t } label: {
-                        VStack(spacing: 4) {
-                            Image(systemName: t.symbol).font(.system(size: 20))
-                            Text(t.label).font(.caption)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .foregroundStyle(tab == t ? Color.accentColor : .white.opacity(0.7))
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.bottom, 4)
-            switch tab {
+        PanelContainer(title: section.label, width: 400) {
+            switch section {
             case .add: addTab
             case .canvas: canvasTab
             case .share: shareTab
-            case .video: videoTab
+            case .animation: animationTab
             case .prefs: prefsTab
             case .help: helpTab
             }
@@ -405,14 +160,14 @@ struct ActionsPanel: View {
         .confirmationDialog("Diviser la résolution par deux ? Plus léger et plus rapide ; l'historique est vidé et les détails les plus fins sont perdus.",
                             isPresented: $confirmHalve, titleVisibility: .visible) {
             Button("Réduire") {
-                session.showActions = false
+                session.menuSection = nil
                 session.halveResolution()
             }
         }
         .onChange(of: photo) { _, item in
             guard let item else { return }
             photo = nil
-            session.showActions = false
+            session.menuSection = nil
             Task {
                 if let data = try? await item.loadTransferable(type: Data.self) { session.loadImport(data: data, name: "Photo") }
             }
@@ -422,17 +177,17 @@ struct ActionsPanel: View {
     private var addTab: some View {
         Group {
             PanelSection {
-                PanelRow("Insérer un fichier") { session.showActions = false; session.showImporter = true }
+                PanelRow("Insérer un fichier") { session.menuSection = nil; session.showImporter = true }
                 PhotosPicker(selection: $photo, matching: .images) {
                     PanelRowLabel("Insérer une photo")
                 }
                 .buttonStyle(.plain)
-                PanelRow("Ajouter du texte") { session.showActions = false; session.showTextSheet = true }
+                PanelRow("Ajouter du texte") { session.menuSection = nil; session.showTextSheet = true }
             }
             PanelSection {
-                PanelRow("Coller une image") { session.showActions = false; session.pasteImport() }
+                PanelRow("Coller une image") { session.menuSection = nil; session.pasteImport() }
                 if session.copiedLayer != nil {
-                    PanelRow("Coller le calque copié") { session.showActions = false; session.pasteLayer() }
+                    PanelRow("Coller le calque copié") { session.menuSection = nil; session.pasteLayer() }
                 }
             }
         }
@@ -452,7 +207,7 @@ struct ActionsPanel: View {
                 } label: {
                     PanelRowLabel("Symétrie : \(session.symmetry.kind.label)")
                 }
-                PanelRow("Tourner la sphère…") { session.showActions = false; session.showRotation = true }
+                PanelRow("Tourner la sphère…") { session.menuSection = nil; session.showRotation = true }
                 PanelToggle("Fenêtre de référence", isOn: $session.showReference)
             }
             PanelSection {
@@ -471,19 +226,12 @@ struct ActionsPanel: View {
                 } label: { PanelRowLabel("Fusion : \(session.blendSpace.label)") }
             }
             PanelSection {
-                PanelRow("Lumières (soleil, softbox, ciel)…") { session.showActions = false; session.showLights = true }
+                PanelRow("Lumières (soleil, softbox, ciel)…") { session.menuSection = nil; session.showLights = true }
                 PanelToggle("Aperçu d'éclairage et mesures", isOn: $session.showLightingPreview)
                 PanelToggle("Aperçu sur un modèle 3D", isOn: $session.showModelPreview)
             }
             PanelSection {
-                PanelToggle("Ligne de temps (animation)", isOn: $session.showTimeline)
-                PanelRow("Animation du calque…") { session.showActions = false; session.showTimeline = true; session.showAnimationPanel = true }
-                if session.isAnimated {
-                    PanelRow("Exporter l'animation…") { session.showActions = false; session.showAnimationExport = true }
-                }
-            }
-            PanelSection {
-                PanelRow("Instantanés…") { session.showActions = false; session.showSnapshots = true }
+                PanelRow("Instantanés…") { session.menuSection = nil; session.showSnapshots = true }
                 if session.stack.width >= 4096 {
                     PanelRow("Réduire la résolution : \(session.stack.width / 1024)K → \(session.stack.width / 2048)K") { confirmHalve = true }
                 } else {
@@ -500,26 +248,35 @@ struct ActionsPanel: View {
                 ForEach(ExportKind.allCases, id: \.self) { kind in
                     PanelRow(kind.label) {
                         session.exportKind = kind
-                        session.showActions = false
+                        session.menuSection = nil
                         session.showExport = true
                     }
                 }
             }
             PanelSection {
                 PanelRow("Cubemap, lot de résolutions, orientation…") {
-                    session.showActions = false
+                    session.menuSection = nil
                     session.showExport = true
                 }
             }
         }
     }
 
-    private var videoTab: some View {
-        PanelSection {
-            PanelToggle("Enregistrer le timelapse", isOn: $session.timelapseEnabled)
-            PanelRow("Exporter la vidéo (\(session.timelapseFrames) images)…") {
-                session.showActions = false
-                session.showTimelapse = true
+    private var animationTab: some View {
+        Group {
+            PanelSection {
+                PanelToggle("Ligne de temps (animation)", isOn: $session.showTimeline)
+                PanelRow("Animation du calque…") { session.menuSection = nil; session.showTimeline = true; session.showAnimationPanel = true }
+                if session.isAnimated {
+                    PanelRow("Exporter l'animation…") { session.menuSection = nil; session.showAnimationExport = true }
+                }
+            }
+            PanelSection {
+                PanelToggle("Enregistrer le timelapse", isOn: $session.timelapseEnabled)
+                PanelRow("Exporter la vidéo (\(session.timelapseFrames) images)…") {
+                    session.menuSection = nil
+                    session.showTimelapse = true
+                }
             }
         }
     }
@@ -536,7 +293,7 @@ struct ActionsPanel: View {
                 PanelToggle("Pression → opacité", isOn: $session.settings.pressureAffectsOpacity)
             }
             PanelSection {
-                PanelRow("Toutes les préférences…") { session.showActions = false; session.showPreferences = true }
+                PanelRow("Toutes les préférences…") { session.menuSection = nil; session.showPreferences = true }
             }
         }
     }
@@ -553,12 +310,14 @@ struct ActionsPanel: View {
                 helpLine("Tap 4 doigts", session.preferences.fourFingerTap.label)
                 helpLine("Appui long au doigt", "pipette")
                 helpLine("Frotter à 3 doigts", "effacer le calque")
+                helpLine("Glisser sur une jauge", "régler la taille ou l'opacité du pinceau")
+                helpLine("Toucher l'outil actif", "choisir un autre pinceau")
                 helpLine("Glisser la pastille", "remplir là où on lâche la couleur")
                 helpLine("Déplier", "voir tout le panorama à plat")
             }
             .padding(14)
             PanelRow("Licences et confidentialité…", symbol: "info.circle") {
-                session.showActions = false
+                session.menuSection = nil
                 session.showAbout = true
             }
         }
@@ -665,21 +424,22 @@ struct PanelToggle: View {
     }
 }
 
-/// Cercle à la taille réelle du pinceau, au centre de la toile, pendant le réglage de taille.
+/// Cercle à la taille réelle du pinceau, au centre de la toile, quand il est trop grand pour la bulle des jauges.
 struct BrushSizePreview: View {
     @Bindable var session: CanvasSession
 
     var body: some View {
-        GeometryReader { geo in
-            let parameters = session.view.parameters(aspect: Double(geo.size.width / max(geo.size.height, 1)))
-            let radiansPerPoint = parameters.pixelAngle(viewportHeight: Double(geo.size.height))
-            let diameter = CGFloat(2 * session.settings.radius(pressure: 1) / max(radiansPerPoint, 1e-6))
-            Circle()
-                .stroke(Color.white, lineWidth: 2)
-                .background(Circle().stroke(Color.black.opacity(0.6), lineWidth: 4))
-                .frame(width: min(diameter, geo.size.height * 2), height: min(diameter, geo.size.height * 2))
-                .position(x: geo.size.width / 2, y: geo.size.height / 2)
+        let diameter = session.brushDiameterOnScreen
+        if diameter > 84 {
+            GeometryReader { geo in
+                let shown = min(diameter, geo.size.height * 2)
+                Circle()
+                    .stroke(Color.white, lineWidth: 2)
+                    .background(Circle().stroke(Color.black.opacity(0.6), lineWidth: 4))
+                    .frame(width: shown, height: shown)
+                    .position(x: geo.size.width / 2, y: geo.size.height / 2)
+            }
+            .ignoresSafeArea()
         }
-        .ignoresSafeArea()
     }
 }

@@ -458,3 +458,11 @@ Méthode validée au point de contrôle :
   `CameraProjection.render` (référence CPU de la vue plate) ; `AnimationExporter.exportCameraVideo` et `writeVideo` commun.
 - **Langues** : `App/Localizable.xcstrings` (clé = texte français), `App/InfoPlist.xcstrings` ; `tr()` (PRCore) pour les textes
   calculés : libellés `label`, messages, `String(format: tr(…))`, `Text(tr(title))` des composants maison.
+
+## Interface de la toile (2026-12-11)
+
+- `App/ToolDock.swift` : `ToolDock` (barre d'outils), `BrushGauges` (jauges), `ProjectMenu` (menu horizontal), `DockStyle` (mesures).
+  État dans `CanvasSession` : `menuOpen`, `menuSection`, `dockPanel`, `recentBrushes` ; `closeDockPanels()` au début d'un trait.
+- `DockTool` : outils du « + » ; `use(_:)` les ouvre ou les quitte, `isActive(_:)` les allume. Le dernier choisi est gardé (`dockTool`).
+- La bulle des jauges dépend d'un `@GestureState` : elle disparaît aussi quand le système interrompt le geste.
+- `App/TopBar.swift` : `ProjectPanel` (contenu des entrées du menu), barre contextuelle, messages, briques des panneaux.

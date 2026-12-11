@@ -27,7 +27,7 @@ enum PaintTool: String, CaseIterable {
         case .fill: tr("Remplissage")
         case .gradient: tr("Dégradé")
         case .select: tr("Sélection")
-        case .liquify: tr("Liquify")
+        case .liquify: tr("Déformer")
         case .effect: tr("Pinceau d'effet")
         }
     }
@@ -77,11 +77,16 @@ final class CanvasSession {
     /// La feuille d'export s'ouvre sur « calque actif seulement » (Partager un calque).
     var exportActiveLayerOnly = false
     @ObservationIgnored var propertyEditID: UUID?
-    // Interface façon Procreate (voir TopBar.swift)
+    // Interface (voir ToolDock.swift et TopBar.swift)
     var showingGallery = true
     /// Réglage de taille en cours : un cercle montre la taille du pinceau sur la toile.
     var showSizePreview = false
-    var showActions = false
+    /// Menu du projet déroulé, et son panneau ouvert.
+    var menuOpen = false
+    var menuSection: ProjectSection?
+    /// Ligne dépliée à côté de la barre d'outils.
+    var dockPanel: DockPanel?
+    var recentBrushes: [RecentBrush] = []
     var showAdjustments = false
     var showBrushes = false
     var exportKind: ExportKind = .exr
@@ -553,6 +558,7 @@ final class CanvasSession {
     /// `time` : instant de la mesure (secondes, horloge de `UITouch.timestamp`) ; `pen` : Pencil ou doigt (rythme de mesure).
     func strokeBegan(ndc: SIMD2<Double>, aspect: Double, pressure: Double, tilt: Double = 0, azimuth: SIMD2<Double>? = nil,
                      time: Double = CACurrentMediaTime(), pen: Bool = true) {
+        closeDockPanels()
         strokeTilt = tilt
         strokeAzimuth = view.direction(atNDC: ndc, aspect: aspect).flatMap { azimuthAngle(at: $0, toward: azimuth, aspect: aspect) }
         let mapped = preferences.mappedPressure(pressure)
@@ -1511,17 +1517,22 @@ struct CanvasScreen: View {
                     .ignoresSafeArea()
             }
             if !session.interfaceHidden {
-                VStack(spacing: 10) {
-                    TopBar(session: session)
-                    ContextBar(session: session)
-                }
-                // Pendant une sélection ou une transformation, la colonne de curseurs laisse la place, comme la barre du bas.
+                ContextBar(session: session)
+                    .padding(.top, session.menuOpen ? DockStyle.menuInset : 12)
+                // Pendant une sélection ou une transformation, les jauges laissent la place.
                 if session.tool != .select, session.transform == nil {
-                    SideRail(session: session)
-                        .padding(session.preferences.leftHanded ? .trailing : .leading, 8)
+                    BrushGauges(session: session)
+                        .padding(.horizontal, 8)
                         .frame(maxWidth: .infinity, maxHeight: .infinity,
                                alignment: session.preferences.leftHanded ? .trailing : .leading)
                 }
+                ToolDock(session: session)
+                    .padding(.horizontal, 8)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity,
+                           alignment: session.preferences.leftHanded ? .leading : .trailing)
+                ProjectMenu(session: session)
+                    .padding(8)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 Group {
                     if session.transform != nil {
                         TransformToolbar(session: session)
@@ -1535,43 +1546,44 @@ struct CanvasScreen: View {
             }
             if session.showReference, !session.interfaceHidden {
                 ReferenceWindow(session: session)
-                    .padding(.trailing, 16)
+                    .padding(.trailing, DockStyle.sideInset)
                     .padding(.bottom, 90)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             }
             if session.showLights, !session.interfaceHidden {
                 LightsPanel(session: session)
-                    .padding(.leading, 90)
+                    .padding(.leading, DockStyle.sideInset)
                     .padding(.bottom, 90)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
             }
             if session.showTimeline, !session.interfaceHidden {
                 TimelineBar(session: session)
+                    .padding(.horizontal, DockStyle.sideInset - 12)
                     .padding(.bottom, 84)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             }
             if session.showAnimationPanel, !session.interfaceHidden {
                 AnimationPanel(session: session)
-                    .padding(.trailing, 16)
+                    .padding(.trailing, DockStyle.sideInset)
                     .padding(.bottom, session.showTimeline ? 200 : 90)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             }
             if session.showPerformance {
                 PerformanceHUD(session: session)
-                    .padding(.leading, 16)
-                    .padding(.top, 64)
+                    .padding(.leading, DockStyle.sideInset)
+                    .padding(.top, DockStyle.menuInset)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
             if session.showModelPreview, !session.interfaceHidden {
                 ModelPreviewPanel(session: session)
-                    .padding(.leading, 16)
-                    .padding(.top, 70)
+                    .padding(.leading, DockStyle.sideInset)
+                    .padding(.top, DockStyle.menuInset)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
             if session.showLightingPreview, !session.interfaceHidden {
                 LightingPreviewPanel(session: session)
-                    .padding(.trailing, 16)
-                    .padding(.top, 70)
+                    .padding(.trailing, DockStyle.sideInset)
+                    .padding(.top, 12)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
             }
             ColorDropSwatch(session: session)
@@ -1582,7 +1594,7 @@ struct CanvasScreen: View {
             }
             if let toast = session.toast {
                 ToastView(text: toast)
-                    .padding(.top, session.interfaceHidden ? 0 : 56)
+                    .padding(.top, session.interfaceHidden ? 12 : DockStyle.menuInset)
                     .allowsHitTesting(false)
             }
         }

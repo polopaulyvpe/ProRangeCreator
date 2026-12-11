@@ -153,6 +153,7 @@ struct BrushPanel: View {
                         ForEach(entries) { entry in
                             Button {
                                 session.choose(entry.settings, id: entry.id, file: entry.file)
+                                session.rememberRecentBrush(RecentBrush(id: entry.id, name: entry.name, settings: entry.settings, file: entry.file))
                                 session.showToast(entry.name)
                             } label: {
                                 VStack(alignment: .leading, spacing: 4) {
@@ -168,6 +169,7 @@ struct BrushPanel: View {
                             .contextMenu {
                                 Button("Modifier dans l'Atelier", systemImage: "slider.horizontal.3") {
                                     session.choose(entry.settings, id: entry.id, file: entry.file)
+                                    session.rememberRecentBrush(RecentBrush(id: entry.id, name: entry.name, settings: entry.settings, file: entry.file))
                                     session.showBrushes = false
                                     session.showBrushStudio = true
                                 }

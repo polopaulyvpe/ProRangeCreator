@@ -101,3 +101,8 @@ Les runners n'ont pas de GPU fiable, et la latence, la mémoire réelle et les f
 Paul installe le `.ipa` avec Sideloadly et relève les chiffres des écrans de spike.
 Les profils Instruments demandés par le cahier des charges sont impossibles sans Mac. Ils sont remplacés par l'instrumentation intégrée à l'app (`os_signpost` + affichage des temps à l'écran).
 Depuis le 2026-12-10 : Préférences > **Mesures de performances** affiche la cadence, les temps CPU et GPU, le 99e centile, les saccades par activité et la latence Pencil → image ; « Rapport » écrit `Exports/Rapport-performances.json`, à envoyer après une séance qui rame.
+
+### Interface de la toile, à vérifier sur l'iPad
+
+Pas de test automatique d'interface. À contrôler : la bulle n'apparaît que pendant le geste sur une jauge ; la paume ne déclenche pas la barre pendant un
+trait ; chaque entrée du menu et du « + » ouvre son panneau à côté du bouton ; portrait et paysage ; mode gaucher ; barres de sélection et de transformation.

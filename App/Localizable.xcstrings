@@ -787,6 +787,16 @@
         }
       }
     },
+    "Autres outils" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "More tools"
+          }
+        }
+      }
+    },
     "Avant" : {
       "localizations" : {
         "en" : {
@@ -1007,12 +1017,12 @@
         }
       }
     },
-    "Bornes des curseurs de taille et d'opacité de la colonne de gauche." : {
+    "Bornes des curseurs de taille et d'opacité de la toile." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Limits of the size and opacity sliders in the left column."
+            "value" : "Limits of the size and opacity gauges on the canvas."
           }
         }
       }
@@ -1467,6 +1477,16 @@
         }
       }
     },
+    "Cloner" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clone"
+          }
+        }
+      }
+    },
     "Clé d'inclinaison" : {
       "localizations" : {
         "en" : {
@@ -1583,16 +1603,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Combine down"
-          }
-        }
-      }
-    },
-    "Comme Procreate" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Like Procreate"
           }
         }
       }
@@ -3337,6 +3347,16 @@
         }
       }
     },
+    "Glisser sur une jauge" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drag on a gauge"
+          }
+        }
+      }
+    },
     "Glisser-déposer" : {
       "localizations" : {
         "en" : {
@@ -4527,6 +4547,16 @@
         }
       }
     },
+    "Menu du projet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Project menu"
+          }
+        }
+      }
+    },
     "Mes pinceaux" : {
       "localizations" : {
         "en" : {
@@ -5047,6 +5077,16 @@
         }
       }
     },
+    "Options" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Options"
+          }
+        }
+      }
+    },
     "Organique" : {
       "localizations" : {
         "en" : {
@@ -5223,6 +5263,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pencil → image: %.1f ms"
+          }
+        }
+      }
+    },
+    "Perceptuelle" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Perceptual"
           }
         }
       }
@@ -5873,6 +5923,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Replace"
+          }
+        }
+      }
+    },
+    "Remplir" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fill"
           }
         }
       }
@@ -7257,6 +7317,16 @@
         }
       }
     },
+    "Toucher l'outil actif" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tap the active tool"
+          }
+        }
+      }
+    },
     "Tourbillon" : {
       "localizations" : {
         "en" : {
@@ -7313,6 +7383,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Rotate the sphere…"
+          }
+        }
+      }
+    },
+    "Tous" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All"
           }
         }
       }
@@ -7907,6 +7987,16 @@
         }
       }
     },
+    "choisir un autre pinceau" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "choose another brush"
+          }
+        }
+      }
+    },
     "effacer le calque" : {
       "localizations" : {
         "en" : {
@@ -7957,6 +8047,16 @@
         }
       }
     },
+    "pipette" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "eyedropper"
+          }
+        }
+      }
+    },
     "regarder autour (tourner la sphère)" : {
       "localizations" : {
         "en" : {
@@ -7973,6 +8073,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "fill where the color is dropped"
+          }
+        }
+      }
+    },
+    "régler la taille ou l'opacité du pinceau" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "set brush size or opacity"
           }
         }
       }

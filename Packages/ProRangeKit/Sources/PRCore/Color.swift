@@ -51,7 +51,7 @@ public enum BlendSpace: String, Codable, Sendable, CaseIterable {
 
     public var label: String {
         switch self {
-        case .perceptual: tr("Comme Procreate")
+        case .perceptual: tr("Perceptuelle")
         case .linear: tr("Lumière linéaire")
         }
     }
