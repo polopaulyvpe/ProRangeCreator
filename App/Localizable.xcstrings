@@ -3407,12 +3407,12 @@
         }
       }
     },
-    "Glisser sur une jauge" : {
+    "Glisser sur la jauge" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Drag on a gauge"
+            "value" : "Drag on the gauge"
           }
         }
       }
@@ -3773,6 +3773,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Import from Photos…"
+          }
+        }
+      }
+    },
+    "Importer et exporter" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import and export"
           }
         }
       }
@@ -5277,6 +5287,16 @@
         }
       }
     },
+    "Passer de la taille à l'opacité" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch between size and opacity"
+          }
+        }
+      }
+    },
     "Peindre l'effet" : {
       "localizations" : {
         "en" : {
@@ -5553,6 +5573,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Several resolutions checked: one file per resolution, suffixed with its width. “Upscale” gives a larger image for software that requires it, with no more detail than the canvas."
+          }
+        }
+      }
+    },
+    "Point sous la jauge" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dot below the gauge"
           }
         }
       }
@@ -8143,6 +8173,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "blend space"
+          }
+        }
+      }
+    },
+    "passer de la taille à l'opacité" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "switch between size and opacity"
           }
         }
       }

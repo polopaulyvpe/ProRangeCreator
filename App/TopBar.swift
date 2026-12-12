@@ -5,7 +5,7 @@ import PRStorage
 import SwiftUI
 
 // Panneaux de la barre du projet, barre contextuelle, messages et briques communes aux panneaux.
-// La barre d'outils, les jauges et la barre du projet sont dans ToolDock.swift.
+// La barre d'outils, le bloc du pinceau et la barre du projet sont dans ToolDock.swift.
 
 extension CanvasSession {
     /// Message bref en haut de l'écran (annuler, rétablir, enregistrement…).
@@ -115,26 +115,22 @@ struct AdjustmentsPanel: View {
 
 /// Entrées de la barre du projet qui ouvrent un panneau.
 enum ProjectSection: String, CaseIterable {
-    case add, share, animation, canvas, prefs, help
+    case files, animation, options, help
 
     var label: String {
         switch self {
-        case .add: tr("Importer")
-        case .canvas: tr("Toile")
-        case .share: tr("Exporter")
+        case .files: tr("Importer et exporter")
         case .animation: tr("Animation")
-        case .prefs: tr("Options")
+        case .options: tr("Options")
         case .help: tr("Aide")
         }
     }
 
     var symbol: String {
         switch self {
-        case .add: "square.and.arrow.down"
-        case .canvas: "square.grid.3x3"
-        case .share: "square.and.arrow.up"
+        case .files: "square.and.arrow.down"
         case .animation: "film"
-        case .prefs: "gearshape"
+        case .options: "gearshape"
         case .help: "questionmark.circle"
         }
     }
@@ -149,11 +145,17 @@ struct ProjectPanel: View {
     var body: some View {
         PanelContainer(title: section.label, width: 400) {
             switch section {
-            case .add: addTab
-            case .canvas: canvasTab
-            case .share: shareTab
+            case .files:
+                PanelHeading("Importer")
+                addTab
+                PanelHeading("Exporter")
+                shareTab
             case .animation: animationTab
-            case .prefs: prefsTab
+            case .options:
+                PanelHeading("Toile")
+                canvasTab
+                PanelHeading("Préférences")
+                prefsTab
             case .help: helpTab
             }
         }
@@ -310,7 +312,8 @@ struct ProjectPanel: View {
                 helpLine("Tap 4 doigts", session.preferences.fourFingerTap.label)
                 helpLine("Appui long au doigt", "pipette")
                 helpLine("Frotter à 3 doigts", "effacer le calque")
-                helpLine("Glisser sur une jauge", "régler la taille ou l'opacité du pinceau")
+                helpLine("Glisser sur la jauge", "régler la taille ou l'opacité du pinceau")
+                helpLine("Point sous la jauge", "passer de la taille à l'opacité")
                 helpLine("Toucher l'outil actif", "choisir un autre pinceau")
                 helpLine("Bouton +", "tous les outils, et les raccourcis de la barre")
                 helpLine("Glisser la pastille", "remplir là où on lâche la couleur")
@@ -354,6 +357,17 @@ struct PanelContainer<Content: View>: View {
         .background(Color(white: 0.2))
         .environment(\.colorScheme, .dark)
         .presentationCompactAdaptation(.popover)
+    }
+}
+
+/// Titre d'une partie de panneau.
+struct PanelHeading: View {
+    let text: String
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(tr(text)).font(.system(size: 17, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
     }
 }
 
@@ -425,7 +439,7 @@ struct PanelToggle: View {
     }
 }
 
-/// Cercle à la taille réelle du pinceau, au centre de la toile, quand il est trop grand pour la bulle des jauges.
+/// Cercle à la taille réelle du pinceau, au centre de la toile, quand il est trop grand pour la bulle de la jauge.
 struct BrushSizePreview: View {
     @Bindable var session: CanvasSession
 

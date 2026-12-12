@@ -8,9 +8,9 @@ extension CanvasSession {
     /// La pastille de couleur est lâchée en `point` (coordonnées de l'écran, celles de la toile) : la zone est remplie.
     func dropColor(at point: CGPoint) {
         colorDragLocation = nil
-        // Lâchée au bord, sur la barre d'outils : rien.
+        // Lâchée au bord, sur la barre d'outils ou le bloc du pinceau : rien.
         let edge = DockStyle.button + 24
-        let overDock = preferences.leftHanded ? point.x < edge : point.x > viewSize.width - edge
+        let overDock = point.x < edge || point.x > viewSize.width - edge
         guard viewSize.width > 0, viewSize.height > 0, !overDock else { return }
         let ndc = SIMD2<Double>(Double(point.x / viewSize.width) * 2 - 1, 1 - Double(point.y / viewSize.height) * 2)
         guard let d = view.direction(atNDC: ndc, aspect: Double(viewSize.width / viewSize.height)) else { return }

@@ -461,9 +461,10 @@ Méthode validée au point de contrôle :
 
 ## Interface de la toile (2026-12-11)
 
-- `App/ToolDock.swift` : `ToolDock` (barre d'outils), `BrushGauges` (jauges), `ProjectBar` (barre du projet, en haut), `DockStyle` (mesures).
+- `App/ToolDock.swift` : `ToolDock` (barre d'outils), `BrushRail` (bloc du pinceau : jauge, annuler, rétablir, pinceau, gomme),
+  `ProjectBar` (« Galerie » et barre du projet, en haut, dessinée par `HangingBarShape`), `DockStyle` (mesures).
   État dans `CanvasSession` : `menuSection`, `dockPanel`, `recentBrushes` ; `closeDockPanels()` au début d'un trait.
 - `DockTool` : outils du « + » ; `use(_:)` les ouvre ou les quitte, `isActive(_:)` les allume. Les raccourcis de la barre sont gardés
   dans l'ordre (`dockShortcuts`, préférences de l'app) ; un panneau s'ancre au raccourci, ou au « + » si l'outil n'est pas dans la barre.
-- La bulle des jauges dépend d'un `@GestureState` : elle disparaît aussi quand le système interrompt le geste.
+- La jauge montre la taille ou l'opacité (`BrushGauge`, gardé dans `brushGauge`). Sa bulle dépend d'un `@GestureState` : elle disparaît aussi quand le système interrompt le geste.
 - `App/TopBar.swift` : `ProjectPanel` (contenu des entrées de la barre), barre contextuelle, messages, briques des panneaux.

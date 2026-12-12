@@ -63,7 +63,7 @@ Connect (numéro de build = numéro du lancement). Le build apparaît dans TestF
 Dans la fiche de la version : choisir le build, remplir « Notes pour l'équipe de vérification », par exemple :
 
 > App de peinture de panoramas 360° pour iPad, au Pencil ou au doigt. Aucun compte, aucune connexion. Pour tester :
-> créer une toile depuis la galerie, peindre, toucher « Déplier » en haut pour voir tout le panorama, « Exporter » pour
+> créer une toile depuis la galerie, peindre, toucher « Déplier » en haut pour voir tout le panorama, « Importer et exporter » pour
 > exporter. Les pinceaux importables (.brush, .abr, .kpp…) ne sont lus que si l'utilisateur les choisit.
 
 Puis « Ajouter pour vérification ».

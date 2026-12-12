@@ -1518,8 +1518,7 @@ struct CanvasScreen: View {
             if !session.interfaceHidden {
                 ContextBar(session: session)
                     .padding(.top, DockStyle.menuInset)
-                BrushGauges(session: session)
-                    .padding(.horizontal, 8)
+                BrushRail(session: session)
                     .padding(.top, 70)
                     .padding(.bottom, DockStyle.sideBottomInset)
                     .frame(maxWidth: .infinity, maxHeight: .infinity,
@@ -1529,9 +1528,8 @@ struct CanvasScreen: View {
                     .padding(.top, 70)
                     .padding(.bottom, DockStyle.sideBottomInset)
                     .frame(maxWidth: .infinity, maxHeight: .infinity,
-                           alignment: session.preferences.leftHanded ? .leading : .trailing)
+                           alignment: Alignment(horizontal: session.preferences.leftHanded ? .leading : .trailing, vertical: .dock))
                 ProjectBar(session: session)
-                    .padding(.top, 8)
                 Group {
                     if session.transform != nil {
                         TransformToolbar(session: session)
