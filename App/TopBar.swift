@@ -4,8 +4,8 @@ import PRImaging
 import PRStorage
 import SwiftUI
 
-// Panneaux du menu du projet, barre contextuelle, messages et briques communes aux panneaux.
-// La barre d'outils, les jauges et le menu sont dans ToolDock.swift.
+// Panneaux de la barre du projet, barre contextuelle, messages et briques communes aux panneaux.
+// La barre d'outils, les jauges et la barre du projet sont dans ToolDock.swift.
 
 extension CanvasSession {
     /// Message bref en haut de l'écran (annuler, rétablir, enregistrement…).
@@ -111,9 +111,9 @@ struct AdjustmentsPanel: View {
     }
 }
 
-// MARK: - Panneaux du menu du projet
+// MARK: - Panneaux de la barre du projet
 
-/// Entrées du menu horizontal qui ouvrent un panneau.
+/// Entrées de la barre du projet qui ouvrent un panneau.
 enum ProjectSection: String, CaseIterable {
     case add, share, animation, canvas, prefs, help
 
@@ -312,6 +312,7 @@ struct ProjectPanel: View {
                 helpLine("Frotter à 3 doigts", "effacer le calque")
                 helpLine("Glisser sur une jauge", "régler la taille ou l'opacité du pinceau")
                 helpLine("Toucher l'outil actif", "choisir un autre pinceau")
+                helpLine("Bouton +", "tous les outils, et les raccourcis de la barre")
                 helpLine("Glisser la pastille", "remplir là où on lâche la couleur")
                 helpLine("Déplier", "voir tout le panorama à plat")
             }

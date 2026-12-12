@@ -105,4 +105,4 @@ Depuis le 2026-12-10 : Préférences > **Mesures de performances** affiche la ca
 ### Interface de la toile, à vérifier sur l'iPad
 
 Pas de test automatique d'interface. À contrôler : la bulle n'apparaît que pendant le geste sur une jauge ; la paume ne déclenche pas la barre pendant un
-trait ; chaque entrée du menu et du « + » ouvre son panneau à côté du bouton ; portrait et paysage ; mode gaucher ; barres de sélection et de transformation.
+trait ; ajout, retrait et ordre des raccourcis, retrouvés au relancement ; chaque entrée de la barre du haut et du « + » ouvre son panneau à côté du bouton ; portrait et paysage ; mode gaucher ; barres de sélection et de transformation.

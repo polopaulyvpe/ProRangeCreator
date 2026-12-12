@@ -81,8 +81,7 @@ final class CanvasSession {
     var showingGallery = true
     /// Réglage de taille en cours : un cercle montre la taille du pinceau sur la toile.
     var showSizePreview = false
-    /// Menu du projet déroulé, et son panneau ouvert.
-    var menuOpen = false
+    /// Panneau ouvert depuis la barre du projet.
     var menuSection: ProjectSection?
     /// Ligne dépliée à côté de la barre d'outils.
     var dockPanel: DockPanel?
@@ -1518,21 +1517,21 @@ struct CanvasScreen: View {
             }
             if !session.interfaceHidden {
                 ContextBar(session: session)
-                    .padding(.top, session.menuOpen ? DockStyle.menuInset : 12)
-                // Pendant une sélection ou une transformation, les jauges laissent la place.
-                if session.tool != .select, session.transform == nil {
-                    BrushGauges(session: session)
-                        .padding(.horizontal, 8)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity,
-                               alignment: session.preferences.leftHanded ? .trailing : .leading)
-                }
+                    .padding(.top, DockStyle.menuInset)
+                BrushGauges(session: session)
+                    .padding(.horizontal, 8)
+                    .padding(.top, 70)
+                    .padding(.bottom, DockStyle.sideBottomInset)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity,
+                           alignment: session.preferences.leftHanded ? .trailing : .leading)
                 ToolDock(session: session)
                     .padding(.horizontal, 8)
+                    .padding(.top, 70)
+                    .padding(.bottom, DockStyle.sideBottomInset)
                     .frame(maxWidth: .infinity, maxHeight: .infinity,
                            alignment: session.preferences.leftHanded ? .leading : .trailing)
-                ProjectMenu(session: session)
-                    .padding(8)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                ProjectBar(session: session)
+                    .padding(.top, 8)
                 Group {
                     if session.transform != nil {
                         TransformToolbar(session: session)
@@ -1583,7 +1582,7 @@ struct CanvasScreen: View {
             if session.showLightingPreview, !session.interfaceHidden {
                 LightingPreviewPanel(session: session)
                     .padding(.trailing, DockStyle.sideInset)
-                    .padding(.top, 12)
+                    .padding(.top, DockStyle.menuInset)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
             }
             ColorDropSwatch(session: session)

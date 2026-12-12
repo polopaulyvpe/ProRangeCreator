@@ -2,9 +2,10 @@ import PRCore
 import SwiftUI
 
 // Interface de la toile, dessinée pour les panoramas : trois éléments seulement, sur fond d'image.
-// - bord droit : la barre d'outils (calques, couleur, pinceau, gomme, un outil au choix, « + », annuler, rétablir) ;
-// - bord gauche : deux petites jauges, taille et opacité, dont la valeur n'apparaît que pendant le geste ;
-// - en haut à gauche : le menu du projet, qui se déroule à l'horizontale.
+// - en haut au centre : la barre du projet, toujours visible ;
+// - bord droit : la barre d'outils (calques, couleur, pinceau, gomme, raccourcis choisis par l'utilisateur, « + ») ;
+// - bord gauche : deux petites jauges, taille et opacité, dont la valeur n'apparaît que pendant le geste, puis
+//   annuler et rétablir.
 // Le mode gaucher échange les deux bords.
 
 /// Fond et rayon communs aux éléments posés sur la toile.
@@ -14,8 +15,10 @@ enum DockStyle {
     static let radius: CGFloat = 18
     /// Place prise par la barre ou les jauges sur un bord : les panneaux flottants restent à côté.
     static let sideInset: CGFloat = 92
-    /// Hauteur du menu déroulé : ce qui s'affiche en haut passe dessous.
+    /// Hauteur de la barre du projet : ce qui s'affiche en haut passe dessous.
     static let menuInset: CGFloat = 78
+    /// Les barres des bords sont centrées entre celle du projet et celles du bas (sélection, transformation).
+    static let sideBottomInset: CGFloat = 110
 }
 
 /// Ce qui est déplié à côté de la barre d'outils.
@@ -23,9 +26,10 @@ enum DockPanel {
     case tools, brushes
 }
 
-/// Outils du bouton « + ». Le dernier choisi reste dans la barre.
+/// Outils du bouton « + », qu'on peut aussi poser dans la barre comme raccourcis.
 enum DockTool: String, CaseIterable, Identifiable {
     case smudge, select, transform, fill, gradient, clone, liquify, adjustments, lights, drawing360, text, reference
+    case unfold, timeline, guides, lightingPreview, modelPreview, straighten
 
     var id: String { rawValue }
 
@@ -43,6 +47,12 @@ enum DockTool: String, CaseIterable, Identifiable {
         case .drawing360: tr("Dessin 360")
         case .text: tr("Texte")
         case .reference: tr("Référence")
+        case .unfold: tr("Déplier")
+        case .timeline: tr("Animation")
+        case .guides: tr("Guides")
+        case .lightingPreview: tr("Éclairage")
+        case .modelPreview: tr("Modèle 3D")
+        case .straighten: tr("Redresser")
         }
     }
 
@@ -60,6 +70,12 @@ enum DockTool: String, CaseIterable, Identifiable {
         case .drawing360: "cube.transparent"
         case .text: "textformat"
         case .reference: "map"
+        case .unfold: "rectangle.expand.vertical"
+        case .timeline: "film"
+        case .guides: "globe"
+        case .lightingPreview: "sun.max"
+        case .modelPreview: "cube.fill"
+        case .straighten: "level"
         }
     }
 
@@ -99,9 +115,8 @@ extension CanvasSession {
         action()
     }
 
-    /// Un trait commence : tout ce qui était déplié se referme.
+    /// Un trait commence : la ligne dépliée à côté de la barre d'outils se referme.
     func closeDockPanels() {
-        if menuOpen { menuOpen = false }
         if dockPanel != nil { dockPanel = nil }
     }
 
@@ -137,6 +152,12 @@ extension CanvasSession {
         case .drawing360: perspective.isEnabled || paintPlane != nil
         case .text: false
         case .reference: showReference
+        case .unfold: mode == .unfolded
+        case .timeline: showTimeline
+        case .guides: guidesEnabled
+        case .lightingPreview: showLightingPreview
+        case .modelPreview: showModelPreview
+        case .straighten: false
         default: transform == nil && tool == item.paintTool
         }
     }
@@ -171,6 +192,12 @@ extension CanvasSession {
         case .drawing360: show360Panel = true
         case .text: showTextSheet = true
         case .reference: showReference = fromList || !showReference
+        case .unfold: toggleUnfold()
+        case .timeline: showTimeline.toggle()
+        case .guides: guidesEnabled.toggle()
+        case .lightingPreview: showLightingPreview.toggle()
+        case .modelPreview: showModelPreview.toggle()
+        case .straighten: straightenView()
         }
     }
 
@@ -240,10 +267,19 @@ extension View {
 
 struct ToolDock: View {
     @Bindable var session: CanvasSession
-    /// Outil gardé à la troisième place, retrouvé au lancement suivant.
-    @AppStorage("dockTool") private var slot: DockTool = .smudge
+    /// Raccourcis choisis, dans l'ordre, séparés par des virgules.
+    @AppStorage("dockShortcuts") private var stored = "smudge,select"
+    /// La liste du « + » sert à choisir les raccourcis au lieu d'ouvrir les outils.
+    @State private var editing = false
+
+    /// Au-delà, la barre toucherait celle de la sélection, en bas, sur un iPad en paysage.
+    private static let maxShortcuts = 5
 
     private var leftHanded: Bool { session.preferences.leftHanded }
+
+    private var shortcuts: [DockTool] {
+        stored.split(separator: ",").compactMap { DockTool(rawValue: String($0)) }
+    }
 
     var body: some View {
         HStack(spacing: 10) {
@@ -256,9 +292,8 @@ struct ToolDock: View {
             }
         }
         .environment(\.colorScheme, .dark)
-        .onChange(of: session.tool) { _, tool in
-            // Outil choisi ailleurs (réglages, barre de sélection) : il prend la place.
-            if let item = DockTool(paintTool: tool) { slot = item }
+        .onChange(of: session.dockPanel) { _, panel in
+            if panel != .tools { editing = false }
         }
     }
 
@@ -273,17 +308,9 @@ struct ToolDock: View {
             colorButton
             paintButton(.brush, symbol: "paintbrush.pointed", label: tr("Pinceau"))
             paintButton(.eraser, symbol: "eraser", label: tr("Gomme"))
-            slotButton
-            DockButton(symbol: "plus", label: tr("Autres outils"), active: session.dockPanel == .tools) {
-                session.dock { session.dockPanel = session.dockPanel == .tools ? nil : .tools }
-            }
             Rectangle().fill(Color.white.opacity(0.25)).frame(width: 34, height: 1).padding(.vertical, 3)
-            DockButton(symbol: "arrow.uturn.backward", label: tr("Annuler (geste)")) { session.dock { session.undo() } }
-                .disabled(!session.canUndo)
-                .opacity(session.canUndo ? 1 : 0.4)
-            DockButton(symbol: "arrow.uturn.forward", label: tr("Rétablir")) { session.dock { session.redo() } }
-                .disabled(!session.canRedo)
-                .opacity(session.canRedo ? 1 : 0.4)
+            ForEach(shortcuts) { item in shortcutButton(item) }
+            moreButton
         }
         .dockBackground()
     }
@@ -317,13 +344,63 @@ struct ToolDock: View {
         Binding(get: { session.showBrushes && session.tool == tool }, set: { session.showBrushes = $0 })
     }
 
-    private var slotButton: some View {
-        DockButton(symbol: slot.symbol, label: slot.label, active: session.isActive(slot)) {
-            session.dock { session.use(slot) }
+    /// Raccourci choisi par l'utilisateur ; l'appui long le déplace ou le retire.
+    private func shortcutButton(_ item: DockTool) -> some View {
+        DockButton(symbol: item.symbol, label: item.label, active: session.isActive(item)) {
+            session.dock { session.use(item) }
         }
-        .dockPopover(isPresented: brushesBinding(.smudge)) { BrushPanel(session: session) }
-        .dockPopover(isPresented: $session.showAdjustments) { AdjustmentsPanel(session: session) }
-        .dockPopover(isPresented: $session.show360Panel) { Drawing360Panel(session: session) }
+        .contextMenu {
+            Button("Monter", systemImage: "arrow.up") { move(item, by: -1) }
+                .disabled(item == shortcuts.first)
+            Button("Descendre", systemImage: "arrow.down") { move(item, by: 1) }
+                .disabled(item == shortcuts.last)
+            Button("Retirer de la barre", systemImage: "minus.circle", role: .destructive) { toggleShortcut(item) }
+        }
+        .dockPopover(isPresented: anchored(item == .smudge, brushesBinding(.smudge))) { BrushPanel(session: session) }
+        .dockPopover(isPresented: anchored(item == .adjustments, $session.showAdjustments)) { AdjustmentsPanel(session: session) }
+        .dockPopover(isPresented: anchored(item == .drawing360, $session.show360Panel)) { Drawing360Panel(session: session) }
+    }
+
+    /// « + » : tous les outils. Les panneaux des outils absents de la barre s'ouvrent d'ici.
+    private var moreButton: some View {
+        let pinned = shortcuts
+        return DockButton(symbol: "plus", label: tr("Autres outils"), active: session.dockPanel == .tools) {
+            session.dock { session.dockPanel = session.dockPanel == .tools ? nil : .tools }
+        }
+        .dockPopover(isPresented: anchored(!pinned.contains(.smudge), brushesBinding(.smudge))) { BrushPanel(session: session) }
+        .dockPopover(isPresented: anchored(!pinned.contains(.adjustments), $session.showAdjustments)) { AdjustmentsPanel(session: session) }
+        .dockPopover(isPresented: anchored(!pinned.contains(.drawing360), $session.show360Panel)) { Drawing360Panel(session: session) }
+    }
+
+    /// Le même panneau peut s'ouvrir de deux boutons : un seul est son ancre à la fois.
+    private func anchored(_ here: Bool, _ binding: Binding<Bool>) -> Binding<Bool> {
+        Binding(get: { here && binding.wrappedValue }, set: { if here { binding.wrappedValue = $0 } })
+    }
+
+    // MARK: Raccourcis
+
+    private func toggleShortcut(_ item: DockTool) {
+        var list = shortcuts
+        if let index = list.firstIndex(of: item) {
+            list.remove(at: index)
+        } else if list.count < Self.maxShortcuts {
+            list.append(item)
+        } else {
+            session.showToast("Barre pleine : retire d'abord un raccourci")
+            return
+        }
+        store(list)
+    }
+
+    private func move(_ item: DockTool, by offset: Int) {
+        var list = shortcuts
+        guard let index = list.firstIndex(of: item), list.indices.contains(index + offset) else { return }
+        list.swapAt(index, index + offset)
+        store(list)
+    }
+
+    private func store(_ list: [DockTool]) {
+        stored = list.map(\.rawValue).joined(separator: ",")
     }
 
     // MARK: Lignes dépliées à côté de la barre
@@ -338,21 +415,53 @@ struct ToolDock: View {
 
     private var toolList: some View {
         let columns = Array(repeating: GridItem(.fixed(72), spacing: 3), count: 6)
-        return LazyVGrid(columns: columns, spacing: 3) {
-            ForEach(DockTool.allCases) { item in
-                Button {
-                    session.dock {
-                        slot = item
-                        session.use(item, fromList: true)
-                    }
-                } label: {
-                    DockItemLabel(title: item.label, symbol: item.symbol, active: session.isActive(item))
+        return VStack(spacing: 6) {
+            LazyVGrid(columns: columns, spacing: 3) {
+                ForEach(DockTool.allCases) { item in toolCell(item) }
+            }
+            HStack(spacing: 12) {
+                Text(editing ? tr("Touche un outil pour l'ajouter à la barre ou l'en retirer") : tr("Ajoute à la barre les outils que tu utilises souvent"))
+                    .font(.system(size: 13))
+                    .foregroundStyle(.white.opacity(0.7))
+                Spacer(minLength: 0)
+                Button { editing.toggle() } label: {
+                    Text(editing ? tr("Terminé") : tr("Modifier la barre"))
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(DockStyle.background)
+                        .padding(.horizontal, 14)
+                        .frame(height: 44)
+                        .background(RoundedRectangle(cornerRadius: 13).fill(Color.white))
                 }
                 .buttonStyle(.plain)
             }
+            .padding(.leading, 8)
         }
-        .fixedSize()
+        .frame(width: 447)
         .dockBackground()
+    }
+
+    private func toolCell(_ item: DockTool) -> some View {
+        let pinned = shortcuts.contains(item)
+        return Button {
+            session.dock {
+                if editing { toggleShortcut(item) } else { session.use(item, fromList: true) }
+            }
+        } label: {
+            DockItemLabel(title: item.label, symbol: item.symbol, active: !editing && session.isActive(item))
+                .overlay(alignment: .topTrailing) {
+                    if editing {
+                        Image(systemName: pinned ? "checkmark.circle.fill" : "plus.circle")
+                            .font(.system(size: 17))
+                            .foregroundStyle(pinned ? Color.green : Color.white.opacity(0.7))
+                    }
+                }
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button(pinned ? tr("Retirer de la barre") : tr("Ajouter à la barre"), systemImage: pinned ? "minus.circle" : "plus.circle") {
+                toggleShortcut(item)
+            }
+        }
     }
 
     private var brushList: some View {
@@ -404,6 +513,9 @@ struct BrushGauges: View {
         case size, opacity
     }
 
+    /// Pendant une sélection ou une transformation, les jauges ne règlent rien : grisées, pour que rien ne bouge à l'écran.
+    private var gaugesEnabled: Bool { session.tool != .select && session.transform == nil }
+
     private static let trackHeight: CGFloat = 120
     /// Course du doigt pour parcourir toute la plage.
     private static let travel = 300.0
@@ -412,9 +524,9 @@ struct BrushGauges: View {
         HStack(spacing: 10) {
             if session.preferences.leftHanded {
                 bubble
-                gauges
+                column
             } else {
-                gauges
+                column
                 bubble
             }
         }
@@ -425,10 +537,22 @@ struct BrushGauges: View {
         .onDisappear { session.showSizePreview = false }
     }
 
-    private var gauges: some View {
-        HStack(spacing: 0) {
-            track(.size, symbol: "circle.circle", label: tr("Taille"))
-            track(.opacity, symbol: "circle.lefthalf.filled", label: tr("Opacité"))
+    /// Les deux jauges, puis annuler et rétablir.
+    private var column: some View {
+        VStack(spacing: 3) {
+            HStack(spacing: 0) {
+                track(.size, symbol: "circle.circle", label: tr("Taille"))
+                track(.opacity, symbol: "circle.lefthalf.filled", label: tr("Opacité"))
+            }
+            .disabled(!gaugesEnabled)
+            .opacity(gaugesEnabled ? 1 : 0.35)
+            Rectangle().fill(Color.white.opacity(0.25)).frame(width: 46, height: 1).padding(.vertical, 3)
+            DockButton(symbol: "arrow.uturn.backward", label: tr("Annuler (geste)")) { session.dock { session.undo() } }
+                .disabled(!session.canUndo)
+                .opacity(session.canUndo ? 1 : 0.4)
+            DockButton(symbol: "arrow.uturn.forward", label: tr("Rétablir")) { session.dock { session.redo() } }
+                .disabled(!session.canRedo)
+                .opacity(session.canRedo ? 1 : 0.4)
         }
         .dockBackground()
     }
@@ -531,28 +655,20 @@ struct BrushGauges: View {
     }
 }
 
-// MARK: - Menu du projet
+// MARK: - Barre du projet
 
-/// Bouton en haut de l'écran ; touché, il se déroule à l'horizontale. Chaque entrée ouvre directement son panneau.
-struct ProjectMenu: View {
+/// Barre toujours visible en haut de l'écran. Chaque entrée ouvre directement son panneau.
+struct ProjectBar: View {
     @Bindable var session: CanvasSession
 
     var body: some View {
-        HStack(spacing: 3) {
-            DockButton(symbol: session.menuOpen ? "xmark" : "line.3.horizontal", label: tr("Menu du projet")) {
-                session.dock { session.menuOpen.toggle() }
-            }
-            if session.menuOpen { items }
-        }
+        HStack(spacing: 3) { items }
         .dockBackground()
         .environment(\.colorScheme, .dark)
     }
 
     @ViewBuilder private var items: some View {
-        item(tr("Galerie"), symbol: "photo.on.rectangle") {
-            session.menuOpen = false
-            session.returnToGallery()
-        }
+        item(tr("Galerie"), symbol: "photo.on.rectangle") { session.returnToGallery() }
         item(session.mode == .unfolded ? tr("Replier") : tr("Déplier"),
              symbol: session.mode == .unfolded ? "globe" : "rectangle.expand.vertical") { session.toggleUnfold() }
         Menu { viewOptions } label: { DockItemLabel(title: tr("Vue"), symbol: "eye") }

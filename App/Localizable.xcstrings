@@ -261,6 +261,16 @@
         }
       }
     },
+    "Ajoute à la barre les outils que tu utilises souvent" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add the tools you use often to the bar"
+          }
+        }
+      }
+    },
     "Ajouter" : {
       "localizations" : {
         "en" : {
@@ -307,6 +317,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Add secondary brush"
+          }
+        }
+      }
+    },
+    "Ajouter à la barre" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add to the bar"
           }
         }
       }
@@ -367,6 +387,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Random start angle"
+          }
+        }
+      }
+    },
+    "Animation" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Animation"
           }
         }
       }
@@ -887,6 +917,16 @@
         }
       }
     },
+    "Barre pleine : retire d'abord un raccourci" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The bar is full: remove a shortcut first"
+          }
+        }
+      }
+    },
     "Bas" : {
       "localizations" : {
         "en" : {
@@ -1053,6 +1093,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Move the iPad to look around · turn off in the view menu"
+          }
+        }
+      }
+    },
+    "Bouton +" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "+ button"
           }
         }
       }
@@ -2103,6 +2153,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Last import"
+          }
+        }
+      }
+    },
+    "Descendre" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move down"
           }
         }
       }
@@ -3457,6 +3517,16 @@
         }
       }
     },
+    "Guides" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guides"
+          }
+        }
+      }
+    },
     "Guides (grille sphérique)" : {
       "localizations" : {
         "en" : {
@@ -4547,16 +4617,6 @@
         }
       }
     },
-    "Menu du projet" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Project menu"
-          }
-        }
-      }
-    },
     "Mes pinceaux" : {
       "localizations" : {
         "en" : {
@@ -4667,6 +4727,26 @@
         }
       }
     },
+    "Modifier la barre" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit the bar"
+          }
+        }
+      }
+    },
+    "Modèle 3D" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "3D model"
+          }
+        }
+      }
+    },
     "Modèle d'essai" : {
       "localizations" : {
         "en" : {
@@ -4693,6 +4773,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "My brush"
+          }
+        }
+      }
+    },
+    "Monter" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move up"
           }
         }
       }
@@ -5857,6 +5947,16 @@
         }
       }
     },
+    "Redresser" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Straighten"
+          }
+        }
+      }
+    },
     "Redresser la vue" : {
       "localizations" : {
         "en" : {
@@ -6053,6 +6153,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Remove"
+          }
+        }
+      }
+    },
+    "Retirer de la barre" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove from the bar"
           }
         }
       }
@@ -7207,6 +7317,16 @@
         }
       }
     },
+    "Terminé" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done"
+          }
+        }
+      }
+    },
     "Terre" : {
       "localizations" : {
         "en" : {
@@ -7313,6 +7433,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tap the reflection you want on the chrome sphere: the active light (or a softbox) moves there."
+          }
+        }
+      }
+    },
+    "Touche un outil pour l'ajouter à la barre ou l'en retirer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tap a tool to add it to the bar or remove it"
           }
         }
       }
@@ -8097,6 +8227,16 @@
         }
       }
     },
+    "tous les outils, et les raccourcis de la barre" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "all the tools, and the bar shortcuts"
+          }
+        }
+      }
+    },
     "voir tout le panorama à plat" : {
       "localizations" : {
         "en" : {
@@ -8183,6 +8323,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Scale"
+          }
+        }
+      }
+    },
+    "Éclairage" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lighting"
           }
         }
       }
