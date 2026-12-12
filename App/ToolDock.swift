@@ -17,7 +17,7 @@ enum DockStyle {
     /// Place prise par la barre d'outils ou le bloc du pinceau sur un bord : les panneaux flottants restent à côté.
     static let sideInset: CGFloat = 92
     /// Hauteur de la barre du projet : ce qui s'affiche en haut passe dessous.
-    static let menuInset: CGFloat = 78
+    static let menuInset: CGFloat = 64
     /// Les barres des bords sont centrées entre celle du projet et celles du bas (sélection, transformation).
     static let sideBottomInset: CGFloat = 110
 }
@@ -225,12 +225,13 @@ extension CanvasSession {
 struct DockIcon: View {
     let symbol: String
     var active = false
+    var size = CGSize(width: DockStyle.button, height: DockStyle.button)
 
     var body: some View {
         Image(systemName: symbol)
             .font(.system(size: 21))
             .foregroundStyle(active ? DockStyle.background : Color.white)
-            .frame(width: DockStyle.button, height: DockStyle.button)
+            .frame(width: size.width, height: size.height)
             .background(RoundedRectangle(cornerRadius: 13).fill(active ? Color.white : Color.clear))
             .contentShape(Rectangle())
     }
@@ -241,10 +242,11 @@ struct DockButton: View {
     let symbol: String
     let label: String
     var active = false
+    var size = CGSize(width: DockStyle.button, height: DockStyle.button)
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) { DockIcon(symbol: symbol, active: active) }
+        Button(action: action) { DockIcon(symbol: symbol, active: active, size: size) }
             .buttonStyle(.plain)
             .accessibilityLabel(Text(label))
             .accessibilityAddTraits(active ? .isSelected : [])
@@ -760,7 +762,7 @@ struct BrushRail: View {
 /// Contour de la barre du haut : elle pend du bord de l'écran, large en haut, resserrée en bas par deux courbes.
 struct HangingBarShape: Shape {
     /// Largeur de chaque courbe.
-    static let slope: CGFloat = 56
+    static let slope: CGFloat = 30
 
     func path(in rect: CGRect) -> Path {
         let slope = Swift.min(Self.slope, rect.width / 2)
@@ -780,24 +782,19 @@ struct HangingBarShape: Shape {
     }
 }
 
-/// Toujours visibles en haut : « Galerie » à part, puis la barre du projet, accrochée au bord. À gauche de la barre, voir
-/// le panorama et échanger des fichiers ; à droite, animation, options et aide.
+/// Toujours visibles en haut : « Galerie » dans le coin, puis la barre du projet, accrochée au bord, au centre. Elle ne prend
+/// que la place de ses icônes, en trois groupes : voir (déplier, vue), projet (fichiers, animation), app (options, aide).
 struct ProjectBar: View {
     @Bindable var session: CanvasSession
 
+    private static let button = CGSize(width: 46, height: 44)
+
     var body: some View {
-        GeometryReader { proxy in
-            let width = proxy.size.width
-            let leading = Swift.max(132, width * 0.12)
-            let barWidth = Swift.min(width * 0.645, width - leading - 8)
-            ZStack(alignment: .topLeading) {
-                galleryButton
-                    .padding(.leading, 20)
-                    .padding(.top, 11)
-                bar
-                    .frame(width: barWidth)
-                    .padding(.leading, leading)
-            }
+        ZStack(alignment: .top) {
+            galleryButton
+                .padding(.leading, 16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            bar
         }
         .environment(\.colorScheme, .dark)
     }
@@ -809,39 +806,44 @@ struct ProjectBar: View {
                 .foregroundStyle(.white)
                 .lineLimit(1)
                 .fixedSize()
-                .padding(.horizontal, 16)
-                .frame(height: 46)
-                .background(RoundedRectangle(cornerRadius: 15).fill(DockStyle.background))
-                .overlay(RoundedRectangle(cornerRadius: 15).strokeBorder(Color.white.opacity(0.85), lineWidth: 2))
+                .padding(.horizontal, 14)
+                .frame(height: 38)
+                .background(RoundedRectangle(cornerRadius: 13).fill(DockStyle.background))
+                .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(Color.white.opacity(0.85), lineWidth: 1.5))
+                .padding(.vertical, 7)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
 
     private var bar: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 0) {
             DockButton(symbol: session.mode == .unfolded ? "globe" : "rectangle.expand.vertical",
-                       label: session.mode == .unfolded ? tr("Replier") : tr("Déplier")) {
+                       label: session.mode == .unfolded ? tr("Replier") : tr("Déplier"), size: Self.button) {
                 session.dock { session.toggleUnfold() }
             }
-            Menu { viewOptions } label: { DockIcon(symbol: "eye") }
+            Menu { viewOptions } label: { DockIcon(symbol: "eye", size: Self.button) }
                 .accessibilityLabel(Text(tr("Vue")))
+            separator
             sectionButton(.files)
-            Spacer(minLength: 0)
             sectionButton(.animation)
+            separator
             sectionButton(.options)
             sectionButton(.help)
         }
         .padding(.horizontal, HangingBarShape.slope)
-        .padding(.top, 8)
-        .padding(.bottom, 8)
+        .padding(.vertical, 4)
         .background {
             HangingBarShape().fill(DockStyle.background).ignoresSafeArea(edges: .top)
         }
     }
 
+    private var separator: some View {
+        Rectangle().fill(Color.white.opacity(0.25)).frame(width: 1, height: 22).padding(.horizontal, 7)
+    }
+
     private func sectionButton(_ section: ProjectSection) -> some View {
-        DockButton(symbol: section.symbol, label: section.label, active: session.menuSection == section) {
+        DockButton(symbol: section.symbol, label: section.label, active: session.menuSection == section, size: Self.button) {
             session.dock { session.menuSection = section }
         }
         .popover(isPresented: sectionBinding(section)) { ProjectPanel(session: session, section: section) }
