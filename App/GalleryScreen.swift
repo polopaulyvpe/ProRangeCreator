@@ -3,7 +3,8 @@ import PRCore
 import PRStorage
 import SwiftUI
 
-/// Écran d'accueil : tous les projets, comme la galerie de Procreate. Toucher une vignette ouvre la toile.
+/// Écran d'accueil : les actions nommées dans une colonne à gauche, le dernier panorama en grand, puis les autres.
+/// Toucher une image ouvre la toile.
 struct GalleryScreen: View {
     @Bindable var session: CanvasSession
     @State private var projects: [ProjectInfo] = []
@@ -15,70 +16,33 @@ struct GalleryScreen: View {
     @State private var showTemplates = false
     @AppStorage("welcomeShown") private var welcomeShown = false
 
-    private let columns = [GridItem(.adaptive(minimum: 300), spacing: 28)]
+    private let columns = [GridItem(.adaptive(minimum: 250), spacing: 18)]
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 22) {
-                Text("ProRange Creator").font(.system(size: 22, weight: .semibold)).foregroundStyle(.white.opacity(0.9))
-                Spacer()
-                Button("Exemples") { showTemplates = true }
-                Button("Importer") { showImporter = true }
-                PhotosPicker("Photo", selection: $photo, matching: .images)
-                Menu {
-                    ForEach(Preferences.canvasWidths, id: \.self) { width in
-                        Button("\(width / 1024)K — \(width) × \(width / 2)\(width == 4096 ? " (recommandé)" : width == 8192 ? " (lourd)" : "")") {
-                            session.createProject(width: width)
+        HStack(spacing: 0) {
+            sidebar
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    if let latest = projects.first {
+                        Text("Reprendre").font(.system(size: 15)).foregroundStyle(.white.opacity(0.6))
+                        card(latest)
+                    } else {
+                        empty
+                    }
+                    if projects.count > 1 {
+                        Text("Autres panoramas").font(.system(size: 15)).foregroundStyle(.white.opacity(0.6))
+                        LazyVGrid(columns: columns, spacing: 18) {
+                            ForEach(projects.dropFirst()) { project in card(project) }
                         }
                     }
-                } label: {
-                    Image(systemName: "plus").font(.system(size: 24, weight: .regular))
-                } primaryAction: {
-                    session.createProject(width: session.preferences.canvasWidth)
-                }
-            }
-            .font(.system(size: 18))
-            .foregroundStyle(.white.opacity(0.9))
-            .padding(.horizontal, 28)
-            .frame(height: 64)
-            .background(Color(white: 0.12))
-
-            ScrollView {
-                if projects.isEmpty {
-                    VStack(spacing: 14) {
-                        Image(systemName: "globe").font(.system(size: 64)).foregroundStyle(.white.opacity(0.3))
-                        Text("Aucun panorama pour l'instant").font(.title3).foregroundStyle(.white.opacity(0.7))
-                        Button("Nouveau panorama") { session.createProject(width: session.preferences.canvasWidth) }
-                            .buttonStyle(.borderedProminent)
-                        Button("Partir d'un exemple") { showTemplates = true }
-                            .buttonStyle(.borderedProminent)
-                    }
-                    .padding(.top, 160)
-                }
-                LazyVGrid(columns: columns, spacing: 34) {
-                    ForEach(projects) { project in
-                        ProjectCard(project: project, isCurrent: false)
-                            .onTapGesture { session.openFromGallery(project) }
-                            .contextMenu {
-                                Button("Renommer", systemImage: "pencil") {
-                                    newName = project.name
-                                    renaming = project
-                                }
-                                Button("Dupliquer", systemImage: "plus.square.on.square") {
-                                    session.duplicateProject(project)
-                                    reload()
-                                }
-                                Button("Supprimer", systemImage: "trash", role: .destructive) { deleting = project }
-                            }
+                    if let message = session.fileMessage {
+                        Text(tr(message)).font(.caption).foregroundStyle(.white.opacity(0.6))
                     }
                 }
-                .padding(28)
-                if let message = session.fileMessage {
-                    Text(tr(message)).font(.caption).foregroundStyle(.white.opacity(0.6)).padding(.bottom, 20)
-                }
+                .padding(24)
             }
         }
-        .background(Color(white: 0.08).ignoresSafeArea())
+        .background(Color(red: 0.04, green: 0.047, blue: 0.06).ignoresSafeArea())
         .environment(\.colorScheme, .dark)
         .onAppear(perform: reload)
         .sheet(isPresented: $showTemplates) { TemplatesSheet(session: session) }
@@ -117,5 +81,93 @@ struct GalleryScreen: View {
         }
     }
 
-    private func reload() { projects = session.listProjects() }
+    private func reload() { projects = session.listProjects().sorted { $0.modified > $1.modified } }
+
+    // MARK: - Colonne d'actions
+
+    /// Créer, importer, partir d'un exemple : tout est nommé, à portée du pouce.
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(verbatim: "ProRange Creator").font(.system(size: 20, weight: .semibold)).padding(.bottom, 14)
+            Button { session.createProject(width: session.preferences.canvasWidth) } label: {
+                SidebarLabel("Nouveau panorama", symbol: "plus", filled: true)
+            }
+            Menu {
+                ForEach(Preferences.canvasWidths, id: \.self) { width in
+                    Button(sizeLabel(width)) { session.createProject(width: width) }
+                }
+            } label: {
+                SidebarLabel("Choisir la taille", symbol: "arrow.up.left.and.arrow.down.right")
+            }
+            Divider().padding(.vertical, 6)
+            Button { showImporter = true } label: { SidebarLabel("Ouvrir un fichier", symbol: "folder") }
+            PhotosPicker(selection: $photo, matching: .images) { SidebarLabel("Partir d'une photo", symbol: "photo") }
+            Button { showTemplates = true } label: { SidebarLabel("Voir les exemples", symbol: "sparkles") }
+            Spacer(minLength: 0)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.white)
+        .padding(18)
+        .frame(width: 236)
+        .frame(maxHeight: .infinity)
+        .background(DockStyle.background.ignoresSafeArea())
+    }
+
+    private func sizeLabel(_ width: Int) -> String {
+        let size = "\(width / 1024)K — \(width) × \(width / 2)"
+        if width == 4096 { return size + " (" + tr("recommandé") + ")" }
+        if width == 8192 { return size + " (" + tr("lourd") + ")" }
+        return size
+    }
+
+    private var empty: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "globe").font(.system(size: 64)).foregroundStyle(.white.opacity(0.3))
+            Text("Aucun panorama pour l'instant").font(.title3).foregroundStyle(.white.opacity(0.7))
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 200)
+    }
+
+    private func card(_ project: ProjectInfo) -> some View {
+        ProjectCard(project: project, isCurrent: false)
+            .onTapGesture { session.openFromGallery(project) }
+            .contextMenu {
+                Button("Renommer", systemImage: "pencil") {
+                    newName = project.name
+                    renaming = project
+                }
+                Button("Dupliquer", systemImage: "plus.square.on.square") {
+                    session.duplicateProject(project)
+                    reload()
+                }
+                Button("Supprimer", systemImage: "trash", role: .destructive) { deleting = project }
+            }
+    }
+}
+
+/// Entrée de la colonne de la galerie : icône et nom sur une ligne ; pleine pour l'action principale.
+private struct SidebarLabel: View {
+    let title: String
+    let symbol: String
+    let filled: Bool
+
+    init(_ title: String, symbol: String, filled: Bool = false) {
+        self.title = title
+        self.symbol = symbol
+        self.filled = filled
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol).font(.system(size: 17)).frame(width: 24)
+            Text(tr(title)).font(.system(size: 16, weight: filled ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.8)
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(filled ? DockStyle.background : Color.white)
+        .padding(.horizontal, 12)
+        .frame(height: 48)
+        .background(RoundedRectangle(cornerRadius: 14).fill(filled ? Color.white : Color.white.opacity(0.06)))
+        .contentShape(Rectangle())
+    }
 }

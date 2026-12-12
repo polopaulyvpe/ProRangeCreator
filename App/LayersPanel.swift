@@ -127,8 +127,8 @@ extension CanvasSession {
 
     func groupWithBelow(_ id: UUID) {
         var group: StackItem?
-        recordStructure("Combiner vers le bas") { group = stack.groupWithBelow(id) }
-        if group == nil { showToast("Rien dessous à combiner") }
+        recordStructure("Grouper avec le dessous") { group = stack.groupWithBelow(id) }
+        if group == nil { showToast("Rien dessous à grouper") }
     }
 
     func mergeActiveDown() {
@@ -230,17 +230,17 @@ extension CanvasSession {
     }
 
     func toggleAlphaLock() {
-        recordStructure("Verrou alpha") { stack.update(activeID) { $0.alphaLock.toggle() } }
+        recordStructure("Protéger la transparence") { stack.update(activeID) { $0.alphaLock.toggle() } }
     }
 
     func toggleClipping() {
-        recordStructure("Masque d'écrêtage") { stack.update(activeID) { $0.isClipped.toggle() } }
+        recordStructure("Limiter au calque du dessous") { stack.update(activeID) { $0.isClipped.toggle() } }
     }
 
     func toggleReference() {
         let value = activeItem?.isReference != true
-        recordStructure("Référence") { stack.setReference(activeID, value) }
-        showToast(value ? "Calque de référence : le remplissage suit ses contours" : "Plus de calque de référence")
+        recordStructure("Guide du remplissage") { stack.setReference(activeID, value) }
+        showToast(value ? "Le remplissage suit les contours de ce calque" : "Le remplissage ne suit plus ce calque")
     }
 
     func toggleMask() {
@@ -387,79 +387,14 @@ private enum PanelEntry: Identifiable {
 }
 
 extension PRCore.BlendMode {
-    /// Ordre de la roue des modes : assombrir, normal, éclaircir, contraste, différence, couleur.
-    static let panelOrder: [PRCore.BlendMode] = [
-        .multiply, .darken, .colorBurn, .linearBurn, .darkerColor,
-        .normal,
-        .lighten, .screen, .colorDodge, .add, .lighterColor,
-        .overlay, .softLight, .hardLight, .vividLight, .linearLight, .pinLight, .hardMix,
-        .difference, .exclusion, .subtract, .divide,
-        .hue, .saturation, .color, .luminosity,
+    /// Modes rangés par effet, pour la grille du réglage de calque.
+    static let families: [(title: String, modes: [PRCore.BlendMode])] = [
+        ("Assombrir", [.multiply, .darken, .colorBurn, .linearBurn, .darkerColor]),
+        ("Éclaircir", [.screen, .add, .lighten, .colorDodge, .lighterColor]),
+        ("Contraste", [.overlay, .softLight, .hardLight, .vividLight, .linearLight, .pinLight, .hardMix]),
+        ("Comparer", [.difference, .exclusion, .subtract, .divide]),
+        ("Couleur", [.hue, .saturation, .color, .luminosity]),
     ]
-
-    /// Abréviation affichée sur la ligne du calque.
-    var shortCode: String {
-        switch self {
-        case .normal: "N"
-        case .multiply: "M"
-        case .darken: "Ob"
-        case .colorBurn: "Dc"
-        case .linearBurn: "Dl"
-        case .darkerColor: "Cs"
-        case .lighten: "É"
-        case .screen: "Su"
-        case .colorDodge: "Dc−"
-        case .add: "A"
-        case .lighterColor: "Cc"
-        case .overlay: "I"
-        case .softLight: "Lt"
-        case .hardLight: "Lc"
-        case .vividLight: "Lv"
-        case .linearLight: "Ll"
-        case .pinLight: "Lp"
-        case .hardMix: "Mm"
-        case .difference: "Di"
-        case .exclusion: "Ex"
-        case .subtract: "So"
-        case .divide: "Dv"
-        case .hue: "T"
-        case .saturation: "Sa"
-        case .color: "C"
-        case .luminosity: "Lu"
-        }
-    }
-
-    /// Pictogramme de la roue (SF Symbols).
-    var symbol: String {
-        switch self {
-        case .normal: "square"
-        case .multiply: "multiply"
-        case .darken: "moon"
-        case .colorBurn: "flame"
-        case .linearBurn: "flame.fill"
-        case .darkerColor: "circle.bottomhalf.filled"
-        case .lighten: "sun.max"
-        case .screen: "rectangle.on.rectangle"
-        case .colorDodge: "sun.max.fill"
-        case .add: "plus.square"
-        case .lighterColor: "circle.tophalf.filled"
-        case .overlay: "square.stack"
-        case .softLight: "light.min"
-        case .hardLight: "light.max"
-        case .vividLight: "bolt"
-        case .linearLight: "line.diagonal"
-        case .pinLight: "pin"
-        case .hardMix: "square.grid.2x2"
-        case .difference: "minus.square"
-        case .exclusion: "plusminus"
-        case .subtract: "minus"
-        case .divide: "divide"
-        case .hue: "paintpalette"
-        case .saturation: "drop.halffull"
-        case .color: "paintbrush"
-        case .luminosity: "sun.min"
-        }
-    }
 }
 
 struct LayersButton: View {
@@ -474,16 +409,15 @@ struct LayersButton: View {
     }
 }
 
-/// Panneau des calques : lignes à vignette, glisser à gauche (verrouiller, dupliquer, supprimer), à droite (sélection
-/// multiple), toucher le calque actif pour ses options, toucher la lettre du mode pour l'opacité et la roue des modes,
-/// appui long pour le menu de la sélection, appui long puis glisser pour déplacer.
+/// Panneau des calques : chaque ligne montre l'œil, la bande panoramique, le nom et, dessous, le mode et l'opacité en
+/// toutes lettres. Les actions courantes sont en bas, nommées. Les gestes : glisser à gauche (verrouiller, dupliquer,
+/// supprimer), à droite (choisir plusieurs calques), toucher le calque actif pour ses options, appui long pour le menu,
+/// appui long puis glisser pour déplacer.
 struct LayersPanel: View {
     @Bindable var session: CanvasSession
     @State private var blendEditor: UUID?
     @State private var renaming: UUID?
     @State private var newName = ""
-
-    private static let rowBackground = Color(white: 0.17)
 
     var body: some View {
         let _ = session.layersVersion
@@ -513,8 +447,9 @@ struct LayersPanel: View {
             .scrollContentBackground(.hidden)
             .environment(\.defaultMinListRowHeight, 10)
             budget
+            actions
         }
-        .background(Color(white: 0.11))
+        .background(DockStyle.background)
         .environment(\.colorScheme, .dark)
         .presentationCompactAdaptation(.popover)
         .onChange(of: session.activeID) { blendEditor = nil }
@@ -555,29 +490,27 @@ struct LayersPanel: View {
         session.moveRow(from: fromRow, to: toRow)
     }
 
+    /// Nombre de calques, ou de calques choisis avec le bouton qui oublie ce choix.
     private var header: some View {
+        let chosen = session.targets(of: session.activeID).count
         let multiple = !session.layerSelection.isEmpty
+        let count = multiple ? "\(chosen) " + tr("choisis") : "\(session.stack.layerCount) / \(LayerStack.maxLayers)"
         return HStack(spacing: 8) {
-            Text("Calques").font(.system(size: 22, weight: .bold)).foregroundStyle(.white.opacity(0.9))
-            Button {
-                session.layerSelection = []
-            } label: {
-                Image(systemName: multiple ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 15))
-                    .foregroundStyle(multiple ? Color.accentColor : Color(white: 0.4))
-            }
-            .buttonStyle(.plain)
-            .disabled(!multiple)
+            Text("Calques").font(.system(size: 17, weight: .semibold))
+            Text(verbatim: count).font(.system(size: 14)).monospacedDigit().foregroundStyle(.white.opacity(0.6))
             Spacer()
-            Button { session.addLayer() } label: {
-                Image(systemName: "plus").font(.system(size: 24, weight: .light)).foregroundStyle(.white.opacity(0.9))
+            if multiple {
+                Button { session.layerSelection = [] } label: {
+                    Text("Oublier le choix").font(.system(size: 14)).frame(height: 30).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
-            .disabled(!session.stack.canAddLayer)
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 14)
-        .padding(.bottom, 8)
+        .foregroundStyle(.white.opacity(0.9))
+        .frame(height: 30)
+        .padding(.horizontal, 18)
+        .padding(.top, 12)
+        .padding(.bottom, 6)
     }
 
     @ViewBuilder
@@ -593,6 +526,31 @@ struct LayersPanel: View {
         }
     }
 
+    /// Actions sur le calque actif, ou sur tous les calques choisis.
+    private var actions: some View {
+        let ids = session.targets(of: session.activeID)
+        let multiple = ids.count > 1
+        return HStack(spacing: 0) {
+            action("Nouveau", symbol: "plus", enabled: session.stack.canAddLayer) { session.addLayer() }
+            action("Dupliquer", symbol: "plus.square.on.square", enabled: session.stack.canAddLayer) { session.duplicate(ids) }
+            action("Grouper", symbol: "folder", enabled: multiple) { session.group(ids) }
+            action("Fusionner", symbol: "square.3.layers.3d.down.right", enabled: session.stack.layerCount > 1) {
+                if multiple { session.merge(ids) } else { session.mergeActiveDown() }
+            }
+            action("Supprimer", symbol: "trash", enabled: true) { session.requestDelete(ids) }
+        }
+        .padding(10)
+        .background(Color.white.opacity(0.06))
+    }
+
+    private func action(_ title: String, symbol: String, enabled: Bool, run: @escaping () -> Void) -> some View {
+        Button(action: run) { DockItemLabel(title: tr(title), symbol: symbol) }
+            .buttonStyle(.plain)
+            .disabled(!enabled)
+            .opacity(enabled ? 1 : 0.35)
+            .frame(maxWidth: .infinity)
+    }
+
     // MARK: - Ligne de calque
 
     private func rowView(_ row: LayerRow) -> some View {
@@ -602,17 +560,21 @@ struct LayersPanel: View {
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                Button { session.requestDelete(session.targets(of: item.id)) } label: { Text("Supprimer") }
+                Button { session.requestDelete(session.targets(of: item.id)) } label: { Label("Supprimer", systemImage: "trash") }
                     .tint(.red)
-                Button { session.duplicate(session.targets(of: item.id)) } label: { Text("Dupliquer") }
-                    .tint(Color(white: 0.3))
-                Button { session.toggleLock(item.id) } label: { Text(item.isLocked ? "Déverrouiller" : "Verrouiller") }
-                    .tint(Color(white: 0.24))
+                Button { session.duplicate(session.targets(of: item.id)) } label: {
+                    Label("Dupliquer", systemImage: "plus.square.on.square")
+                }
+                .tint(Color(white: 0.35))
+                Button { session.toggleLock(item.id) } label: {
+                    Label(item.isLocked ? tr("Déverrouiller") : tr("Verrouiller"), systemImage: item.isLocked ? "lock.open" : "lock")
+                }
+                .tint(Color(white: 0.25))
             }
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
                 if item.id != session.activeID {
                     Button { session.toggleInSelection(item.id) } label: {
-                        Image(systemName: session.layerSelection.contains(item.id) ? "circle" : "checkmark.circle")
+                        Image(systemName: session.layerSelection.contains(item.id) ? "minus.circle" : "plus.circle")
                     }
                     .tint(.accentColor)
                 }
@@ -623,51 +585,41 @@ struct LayersPanel: View {
     private func rowContent(_ item: StackItem, depth: Int) -> some View {
         let active = item.id == session.activeID
         let secondary = session.layerSelection.contains(item.id) && !active
-        return HStack(spacing: 8) {
-            Image(systemName: "arrow.turn.down.right")
-                .font(.system(size: 10, weight: .semibold))
-                .opacity(item.isClipped ? 0.8 : 0)
-                .frame(width: 12)
-            if active {
-                Menu {
-                    options(item)
-                } label: {
-                    identity(item, active: true)
-                }
-                .menuOrder(.fixed)
-                .buttonStyle(.plain)
-            } else {
-                identity(item, active: false)
+        let fill: Double = active ? 0.2 : (secondary ? 0.12 : 0.05)
+        let stroke: Double = active ? 0.95 : (secondary ? 0.45 : 0)
+        let indent: CGFloat = 10 + CGFloat(depth) * 16 + (item.isClipped ? 16 : 0)
+        return HStack(spacing: 10) {
+            eyeButton(isOn: item.isVisible) { session.toggleVisibility(item.id) }
+            optionsMenu(item, active: active) { thumbnail(item) }
+            VStack(alignment: .leading, spacing: 0) {
+                optionsMenu(item, active: active) { name(item) }
+                modeButton(item)
             }
-            Spacer(minLength: 4)
+            Spacer(minLength: 0)
             if item.isGroup {
                 Button { session.toggleCollapsed(item.id) } label: {
                     Image(systemName: item.isCollapsed ? "chevron.right" : "chevron.down")
-                        .font(.system(size: 13, weight: .semibold))
-                        .frame(width: 26, height: 40)
+                        .font(.system(size: 14, weight: .semibold))
+                        .frame(width: 32, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
             }
-            Button { toggleBlendEditor(item) } label: {
-                Text(item.blendMode.shortCode)
-                    .font(.system(size: 14, weight: .semibold))
-                    .frame(minWidth: 30, minHeight: 40)
+            if active {
+                optionsMenu(item, active: true) {
+                    Image(systemName: "ellipsis").font(.system(size: 18)).frame(width: 36, height: 44).contentShape(Rectangle())
+                }
             }
-            .buttonStyle(.borderless)
-            Button { session.toggleVisibility(item.id) } label: {
-                Image(systemName: item.isVisible ? "checkmark.square.fill" : "square")
-                    .font(.system(size: 22))
-                    .foregroundStyle(item.isVisible ? Color.white : Color(white: 0.55))
-                    .frame(width: 32, height: 40)
-            }
-            .buttonStyle(.borderless)
         }
         .foregroundStyle(.white)
-        .padding(.leading, 4 + CGFloat(depth) * 14)
-        .padding(.trailing, 8)
-        .frame(height: 54)
-        .background(active ? Color.accentColor : secondary ? Color.accentColor.opacity(0.45) : Self.rowBackground)
-        .padding(.vertical, 1)
+        .padding(.leading, 4)
+        .padding(.trailing, 6)
+        .frame(height: 60)
+        .background(RoundedRectangle(cornerRadius: 14).fill(Color.white.opacity(fill)))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.white.opacity(stroke), lineWidth: active ? 2 : 1))
+        .padding(.leading, indent)
+        .padding(.trailing, 10)
+        .padding(.vertical, 2)
         .contentShape(Rectangle())
         .onTapGesture {
             session.layerSelection = []
@@ -675,31 +627,73 @@ struct LayersPanel: View {
         }
     }
 
-    /// Vignette et nom : sur le calque actif, c'est elle qui ouvre le menu des options.
-    private func identity(_ item: StackItem, active: Bool) -> some View {
-        HStack(spacing: 10) {
-            thumbnail(item)
-                .frame(width: 76, height: 38)
-                .clipShape(RoundedRectangle(cornerRadius: 3))
-                .overlay(RoundedRectangle(cornerRadius: 3).stroke(.white, lineWidth: active ? 2 : 0))
-            HStack(spacing: 4) {
-                if item.isLocked { Image(systemName: "lock.fill").font(.system(size: 10)) }
-                if item.isReference { Image(systemName: "scope").font(.system(size: 10)) }
-                if item.mask != nil { Image(systemName: "circle.lefthalf.filled").font(.system(size: 10)) }
-                Text(item.name).font(.system(size: 15)).lineLimit(1)
-            }
+    private func eyeButton(isOn: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: isOn ? "eye" : "eye.slash")
+                .font(.system(size: 17))
+                .foregroundStyle(.white.opacity(isOn ? 0.95 : 0.4))
+                .frame(width: 38, height: 44)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.borderless)
+        .accessibilityLabel(Text(isOn ? tr("Masquer") : tr("Afficher")))
+    }
+
+    /// Sur le calque actif, la bande, le nom et « … » ouvrent le menu des options ; ailleurs, ils choisissent le calque.
+    @ViewBuilder
+    private func optionsMenu<Content: View>(_ item: StackItem, active: Bool, @ViewBuilder content: () -> Content) -> some View {
+        let label = content()
+        if active {
+            Menu { options(item) } label: { label }
+                .menuOrder(.fixed)
+                .buttonStyle(.plain)
+        } else {
+            label
+        }
+    }
+
+    private func name(_ item: StackItem) -> some View {
+        HStack(spacing: 5) {
+            if item.isClipped { Image(systemName: "arrow.turn.left.down").font(.system(size: 11)) }
+            if item.isLocked { Image(systemName: "lock.fill").font(.system(size: 11)) }
+            if item.alphaLock { Image(systemName: "checkerboard.rectangle").font(.system(size: 11)) }
+            if item.isReference { Image(systemName: "scope").font(.system(size: 11)) }
+            if item.mask != nil { Image(systemName: "theatermasks").font(.system(size: 11)) }
+            Text(item.name).font(.system(size: 15, weight: .medium)).lineLimit(1)
+        }
+        .frame(height: 24)
         .contentShape(Rectangle())
     }
 
-    @ViewBuilder
-    private func thumbnail(_ item: StackItem) -> some View {
-        if let layer = item.layer, let image = LayerThumbnails.image(layer, revision: layer.contentVersion) {
-            Image(decorative: image, scale: 1).resizable()
-        } else {
-            Rectangle().fill(Color(white: 0.24))
-                .overlay(Image(systemName: "folder").font(.system(size: 14)).foregroundStyle(.white.opacity(0.5)))
+    /// Mode et opacité en toutes lettres : un toucher ouvre leur réglage sous la ligne.
+    private func modeButton(_ item: StackItem) -> some View {
+        let summary = item.blendMode.label + " · \(Int((item.opacity * 100).rounded())) %"
+        return Button { toggleBlendEditor(item) } label: {
+            HStack(spacing: 4) {
+                Text(verbatim: summary).lineLimit(1)
+                Image(systemName: blendEditor == item.id ? "chevron.up" : "chevron.down").font(.system(size: 9, weight: .bold))
+            }
+            .font(.system(size: 13))
+            .foregroundStyle(.white.opacity(0.65))
+            .frame(minWidth: 90, alignment: .leading)
+            .frame(height: 30)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.borderless)
+    }
+
+    private func thumbnail(_ item: StackItem) -> some View {
+        Group {
+            if let layer = item.layer, let image = LayerThumbnails.image(layer, revision: layer.contentVersion) {
+                Image(decorative: image, scale: 1).resizable()
+            } else {
+                Rectangle().fill(Color.white.opacity(0.1))
+                    .overlay(Image(systemName: "folder").font(.system(size: 15)).foregroundStyle(.white.opacity(0.6)))
+            }
+        }
+        .frame(width: 92, height: 46)
+        .clipShape(RoundedRectangle(cornerRadius: 9))
+        .contentShape(Rectangle())
     }
 
     private func toggleBlendEditor(_ item: StackItem) {
@@ -712,46 +706,57 @@ struct LayersPanel: View {
         blendEditor = item.id
     }
 
-    /// Menu du calque actif (toucher sa vignette ou son nom).
+    /// Menu du calque actif.
     @ViewBuilder
     private func options(_ item: StackItem) -> some View {
+        Button("Renommer", systemImage: "pencil") { startRenaming(item) }
         if item.isGroup {
-            Button("Renommer") { startRenaming(item) }
-            Button("Fusionner le groupe") { session.mergeGroup(item.id) }
-            Button("Dégrouper") { session.ungroup(item.id) }
+            Button("Fusionner le groupe", systemImage: "square.3.layers.3d.down.right") { session.mergeGroup(item.id) }
+            Button("Défaire le groupe", systemImage: "folder.badge.minus") { session.ungroup(item.id) }
         } else {
-            Button("Sélectionner") { session.selectLayerContent() }
-            Button("Copier") { session.copyLayer() }
-            Toggle("Activer le masque", isOn: Binding(get: { item.mask != nil }, set: { _ in session.toggleMask() }))
-            Toggle("Masque d'écrêtage", isOn: Binding(get: { item.isClipped }, set: { _ in session.toggleClipping() }))
-            Toggle("Référence", isOn: Binding(get: { item.isReference }, set: { _ in session.toggleReference() }))
-            Divider()
-            Button("Renommer") { startRenaming(item) }
-            Button("Remplir le calque") { session.fillLayer() }
-            Button("Effacer") { session.clearLayer() }
-            Toggle("Verrouillage alpha", isOn: Binding(get: { item.alphaLock }, set: { _ in session.toggleAlphaLock() }))
-            if item.mask != nil {
-                Toggle("Peindre le masque", isOn: Binding(get: { session.paintingMask }, set: { session.setPaintingMask($0) }))
+            contentOptions
+            effectOptions(item)
+            Section("Pile") {
+                Button("Fusionner avec le dessous", systemImage: "square.3.layers.3d.down.right") { session.mergeActiveDown() }
+                Button("Grouper avec le dessous", systemImage: "folder.badge.plus") { session.groupWithBelow(item.id) }
             }
-            if session.copiedLayer != nil {
-                Button("Coller") { session.pasteLayer() }
-            }
-            Divider()
-            Button("Fusionner vers le bas") { session.mergeActiveDown() }
-            Button("Combiner vers le bas") { session.groupWithBelow(item.id) }
         }
     }
 
-    /// Menu de l'appui long : actions sur la sélection multiple (ou sur la ligne seule).
+    private var contentOptions: some View {
+        Section("Contenu") {
+            Button("Sélectionner le contenu", systemImage: "lasso") { session.selectLayerContent() }
+            Button("Copier", systemImage: "doc.on.doc") { session.copyLayer() }
+            if session.copiedLayer != nil {
+                Button("Coller", systemImage: "doc.on.clipboard") { session.pasteLayer() }
+            }
+            Button("Tout peindre", systemImage: "paintbrush") { session.fillLayer() }
+            Button("Vider le calque", systemImage: "xmark") { session.clearLayer() }
+        }
+    }
+
+    private func effectOptions(_ item: StackItem) -> some View {
+        Section("Effet") {
+            Toggle("Protéger la transparence", isOn: Binding(get: { item.alphaLock }, set: { _ in session.toggleAlphaLock() }))
+            Toggle("Limiter au calque du dessous", isOn: Binding(get: { item.isClipped }, set: { _ in session.toggleClipping() }))
+            Toggle("Guide du remplissage", isOn: Binding(get: { item.isReference }, set: { _ in session.toggleReference() }))
+            Toggle("Masque", isOn: Binding(get: { item.mask != nil }, set: { _ in session.toggleMask() }))
+            if item.mask != nil {
+                Toggle("Peindre le masque", isOn: Binding(get: { session.paintingMask }, set: { session.setPaintingMask($0) }))
+            }
+        }
+    }
+
+    /// Menu de l'appui long : actions sur les calques choisis (ou sur la ligne seule).
     @ViewBuilder
     private func contextMenu(_ item: StackItem) -> some View {
         let ids = session.targets(of: item.id)
-        Button("Tout sélectionner", systemImage: "checkmark.circle") { session.selectAllLayers() }
+        Button("Choisir tous les calques", systemImage: "checkmark.circle") { session.selectAllLayers() }
         if ids.count > 1 {
             Button("Grouper", systemImage: "folder") { session.group(ids) }
             Button("Fusionner", systemImage: "square.3.layers.3d.down.right") { session.merge(ids) }
         }
-        Button("Partager", systemImage: "square.and.arrow.up") { session.shareLayer(item.id) }
+        Button("Exporter ce calque", systemImage: "square.and.arrow.up") { session.shareLayer(item.id) }
         Button("Dupliquer", systemImage: "plus.square.on.square") { session.duplicate(ids) }
         Divider()
         Button("Supprimer", systemImage: "trash", role: .destructive) { session.requestDelete(ids) }
@@ -762,7 +767,7 @@ struct LayersPanel: View {
         renaming = item.id
     }
 
-    // MARK: - Arrière-plan
+    // MARK: - Fond
 
     private var backgroundRow: some View {
         let background = ColorTransfer.toEncoded(session.stack.background)
@@ -774,25 +779,18 @@ struct LayersPanel: View {
                 session.setBackground(encoded: [Float(r), Float(g), Float(b)])
             })
         return HStack(spacing: 10) {
-            ColorPicker("Couleur d'arrière-plan", selection: color, supportsOpacity: false)
-                .labelsHidden()
-                .frame(width: 76, height: 38)
-            Text("Couleur d'arrière-plan").font(.system(size: 15))
+            eyeButton(isOn: session.stack.backgroundVisible) { session.toggleBackgroundVisible() }
+            Text("Fond").font(.system(size: 15, weight: .medium))
             Spacer()
-            Button { session.toggleBackgroundVisible() } label: {
-                Image(systemName: session.stack.backgroundVisible ? "checkmark.square.fill" : "square")
-                    .font(.system(size: 22))
-                    .foregroundStyle(session.stack.backgroundVisible ? Color.white : Color(white: 0.55))
-                    .frame(width: 32, height: 40)
-            }
-            .buttonStyle(.borderless)
+            ColorPicker("Fond", selection: color, supportsOpacity: false).labelsHidden()
         }
         .foregroundStyle(.white)
-        .padding(.leading, 24)
-        .padding(.trailing, 8)
-        .frame(height: 54)
-        .background(Self.rowBackground)
-        .padding(.vertical, 1)
+        .padding(.leading, 4)
+        .padding(.trailing, 14)
+        .frame(height: 48)
+        .background(RoundedRectangle(cornerRadius: 14).fill(Color.white.opacity(0.05)))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 2)
         .listRowInsets(EdgeInsets())
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
@@ -800,11 +798,11 @@ struct LayersPanel: View {
     }
 }
 
-/// Réglage ouvert sous un calque : opacité, puis roue des modes de fusion (aperçu en direct, une entrée d'historique).
+/// Réglage ouvert sous un calque : opacité, puis les modes rangés par effet (aperçu en direct, une entrée d'historique).
 private struct BlendEditor: View {
     @Bindable var session: CanvasSession
     @State private var opacity: Double
-    @State private var mode: PRCore.BlendMode?
+    @State private var mode: PRCore.BlendMode
 
     init(session: CanvasSession, item: StackItem) {
         self.session = session
@@ -813,62 +811,50 @@ private struct BlendEditor: View {
     }
 
     var body: some View {
-        VStack(spacing: 4) {
-            HStack {
-                Text("Opacité")
-                Spacer()
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Image(systemName: "circle.lefthalf.filled").font(.system(size: 16))
+                Slider(value: $opacity, in: 0...1)
+                    .onChange(of: opacity) { session.previewOpacity(Float(opacity)) }
                 Text("\(Int((opacity * 100).rounded())) %")
+                    .font(.system(size: 14)).monospacedDigit().frame(width: 50, alignment: .trailing)
             }
-            .font(.system(size: 13))
-            .foregroundStyle(.white.opacity(0.85))
-            Slider(value: $opacity, in: 0...1)
-                .onChange(of: opacity) { session.previewOpacity(Float(opacity)) }
-            BlendWheel(selection: $mode)
-                .frame(height: 230)
-                .onChange(of: mode) { if let mode { session.previewBlendMode(mode) } }
+            chip(.normal)
+            ForEach(PRCore.BlendMode.families, id: \.title) { family in
+                Text(tr(family.title)).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
+                    ForEach(family.modes, id: \.self) { chip($0) }
+                }
+            }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(Color(white: 0.14))
-        .padding(.vertical, 1)
+        .foregroundStyle(.white.opacity(0.9))
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 14).fill(Color.white.opacity(0.05)))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 2)
         .onAppear { session.beginOpacityEdit() }
         .onDisappear { session.commitOpacityEdit() }
     }
-}
 
-/// Roue des modes : la liste défile derrière une bande fixe ; le mode dans la bande est celui du calque.
-private struct BlendWheel: View {
-    @Binding var selection: PRCore.BlendMode?
-    private let rowHeight: CGFloat = 26
-
-    var body: some View {
-        GeometryReader { geometry in
-            ScrollView(.vertical, showsIndicators: false) {
-                LazyVStack(spacing: 0) {
-                    ForEach(PRCore.BlendMode.panelOrder, id: \.self) { mode in
-                        HStack {
-                            Text(mode.label)
-                            Spacer()
-                            Image(systemName: mode.symbol)
-                        }
-                        .font(.system(size: 13))
-                        .foregroundStyle(selection == mode ? Color.white : Color(white: 0.7))
-                        .padding(.horizontal, 10)
-                        .frame(height: rowHeight)
-                        .contentShape(Rectangle())
-                        .onTapGesture { withAnimation(.easeOut(duration: 0.2)) { selection = mode } }
-                    }
-                }
-                .scrollTargetLayout()
-            }
-            .contentMargins(.vertical, max(0, (geometry.size.height - rowHeight) / 2), for: .scrollContent)
-            .scrollTargetBehavior(.viewAligned)
-            .scrollPosition(id: $selection, anchor: .center)
-            .background {
-                Rectangle().fill(Color.accentColor).frame(height: rowHeight)
-            }
-            .background(Color(white: 0.12))
+    private func chip(_ item: PRCore.BlendMode) -> some View {
+        let chosen = mode == item
+        return Button {
+            mode = item
+            session.previewBlendMode(item)
+        } label: {
+            Text(item.label)
+                .font(.system(size: 13))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .foregroundStyle(chosen ? DockStyle.background : Color.white.opacity(0.9))
+                .padding(.horizontal, 4)
+                .frame(maxWidth: .infinity)
+                .frame(height: 36)
+                .background(RoundedRectangle(cornerRadius: 10).fill(chosen ? Color.white : Color.white.opacity(0.09)))
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.borderless)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 }
 

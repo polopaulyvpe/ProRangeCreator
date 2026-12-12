@@ -11,6 +11,16 @@
         }
       }
     },
+    "+%.2f EV" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "+%.2f EV"
+          }
+        }
+      }
+    },
     "+1 calque 16K RGBA16F" : {
       "localizations" : {
         "en" : {
@@ -141,6 +151,16 @@
         }
       }
     },
+    "Accords" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chords"
+          }
+        }
+      }
+    },
     "Acrylique" : {
       "localizations" : {
         "en" : {
@@ -171,6 +191,36 @@
         }
       }
     },
+    "Adhérence" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grip"
+          }
+        }
+      }
+    },
+    "Adoucir" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soften"
+          }
+        }
+      }
+    },
+    "Adoucir le bord" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soften the edge"
+          }
+        }
+      }
+    },
     "Adoucissement" : {
       "localizations" : {
         "en" : {
@@ -197,6 +247,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Display at launch"
+          }
+        }
+      }
+    },
+    "Afficher" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show"
           }
         }
       }
@@ -467,6 +527,16 @@
         }
       }
     },
+    "Anti-tremblement" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anti-shake"
+          }
+        }
+      }
+    },
     "Aperçu" : {
       "localizations" : {
         "en" : {
@@ -483,6 +553,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "3D preview"
+          }
+        }
+      }
+    },
+    "Aperçu à taille fixe ; la zone d'essai montre la taille réelle." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fixed-size preview; the test area shows the real size."
           }
         }
       }
@@ -727,6 +807,16 @@
         }
       }
     },
+    "Aucun pinceau enregistré. « Importer, enregistrer » en ajoute un, ou garde le pinceau actuel." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No saved brush. “Import, save” adds one, or keeps the current brush."
+          }
+        }
+      }
+    },
     "Aucun projet : ils apparaissent ici dès la première sauvegarde (automatique 30 s après une modification)." : {
       "localizations" : {
         "en" : {
@@ -797,12 +887,32 @@
         }
       }
     },
+    "Aucune sélection gardée." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No kept selection."
+          }
+        }
+      }
+    },
     "Auteur" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Author"
+          }
+        }
+      }
+    },
+    "Auto" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auto"
           }
         }
       }
@@ -827,12 +937,42 @@
         }
       }
     },
+    "Autres panoramas" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Other panoramas"
+          }
+        }
+      }
+    },
     "Avant" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Front"
+          }
+        }
+      }
+    },
+    "Avec le pinceau" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With the brush"
+          }
+        }
+      }
+    },
+    "Axe droit" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Straight axis"
           }
         }
       }
@@ -873,6 +1013,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Soft airbrush"
+          }
+        }
+      }
+    },
+    "Azimut : la forme tourne avec la direction vers laquelle penche le Pencil (au doigt, la rotation habituelle). Rondeur : la forme s'écrase à pression légère ou Pencil couché (formes importées seulement). Diffusion : bord adouci et grain plus marqué." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Azimuth: the shape turns with the direction the Pencil leans (with a finger, the usual rotation). Roundness: the shape flattens under light pressure or with the Pencil laid down (imported shapes only). Diffusion: softer edge and stronger grain."
           }
         }
       }
@@ -1147,6 +1297,16 @@
         }
       }
     },
+    "Cadrer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Frame"
+          }
+        }
+      }
+    },
     "Caler le trait sur la perspective" : {
       "localizations" : {
         "en" : {
@@ -1363,6 +1523,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Load selection"
+          }
+        }
+      }
+    },
+    "Chiffres" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Numbers"
+          }
+        }
+      }
+    },
+    "Choisir la taille" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose the size"
+          }
+        }
+      }
+    },
+    "Choisir tous les calques" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose all layers"
+          }
+        }
+      }
+    },
+    "choisis" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "chosen"
           }
         }
       }
@@ -1607,6 +1807,26 @@
         }
       }
     },
+    "Code" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code"
+          }
+        }
+      }
+    },
+    "Coins" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corners"
+          }
+        }
+      }
+    },
     "Coller" : {
       "localizations" : {
         "en" : {
@@ -1673,6 +1893,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Get started"
+          }
+        }
+      }
+    },
+    "Comparer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compare"
           }
         }
       }
@@ -1787,6 +2017,16 @@
         }
       }
     },
+    "copie" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "copy"
+          }
+        }
+      }
+    },
     "Copie de la sélection" : {
       "localizations" : {
         "en" : {
@@ -1833,6 +2073,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sunset"
+          }
+        }
+      }
+    },
+    "Couches" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Layers"
+          }
+        }
+      }
+    },
+    "Couches épaisses" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thick layers"
+          }
+        }
+      }
+    },
+    "Couches fraîches" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fresh layers"
           }
         }
       }
@@ -1903,6 +2173,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Darker color"
+          }
+        }
+      }
+    },
+    "Couleur précédente" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Previous color"
           }
         }
       }
@@ -2107,6 +2387,26 @@
         }
       }
     },
+    "Début et fin du trait" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start and end of the stroke"
+          }
+        }
+      }
+    },
+    "Défaire le groupe" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Undo the group"
+          }
+        }
+      }
+    },
     "Demi-tour" : {
       "localizations" : {
         "en" : {
@@ -2143,6 +2443,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Linear burn"
+          }
+        }
+      }
+    },
+    "Dépôt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paint"
           }
         }
       }
@@ -2213,6 +2523,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Difference"
+          }
+        }
+      }
+    },
+    "Diffusion" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diffusion"
           }
         }
       }
@@ -2333,6 +2653,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Duplicate"
+          }
+        }
+      }
+    },
+    "Dupliquer la sélection" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Duplicate the selection"
           }
         }
       }
@@ -2563,6 +2893,56 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Unlock layer"
+          }
+        }
+      }
+    },
+    "Échanger avec la couleur secondaire" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Swap with the secondary color"
+          }
+        }
+      }
+    },
+    "Empreinte" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Footprint"
+          }
+        }
+      }
+    },
+    "Entraîné" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dragged"
+          }
+        }
+      }
+    },
+    "Entraînement" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drag"
+          }
+        }
+      }
+    },
+    "Exporter ce calque" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export this layer"
           }
         }
       }
@@ -2997,12 +3377,32 @@
         }
       }
     },
+    "Fermer sans garder" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close without keeping"
+          }
+        }
+      }
+    },
     "Feutres" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Markers"
+          }
+        }
+      }
+    },
+    "Fiche" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Details"
           }
         }
       }
@@ -3127,6 +3527,26 @@
         }
       }
     },
+    "Foncer la peinture dessous" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Darken the paint below"
+          }
+        }
+      }
+    },
+    "Fond" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Background"
+          }
+        }
+      }
+    },
     "Fond noir, softbox principale, bande de contre-jour, dégradé du haut et cache. Pour les objets brillants." : {
       "localizations" : {
         "en" : {
@@ -3247,6 +3667,16 @@
         }
       }
     },
+    "Fusionner avec le dessous" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Merge with below"
+          }
+        }
+      }
+    },
     "Fusionner le groupe" : {
       "localizations" : {
         "en" : {
@@ -3287,12 +3717,42 @@
         }
       }
     },
+    "Gardées" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kept"
+          }
+        }
+      }
+    },
+    "Garder cette version" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep this version"
+          }
+        }
+      }
+    },
     "Garder la couverture" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Keep coverage"
+          }
+        }
+      }
+    },
+    "Garder la sélection" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep the selection"
           }
         }
       }
@@ -3467,6 +3927,16 @@
         }
       }
     },
+    "Grain" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grain"
+          }
+        }
+      }
+    },
     "Graphisme" : {
       "localizations" : {
         "en" : {
@@ -3513,6 +3983,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Group"
+          }
+        }
+      }
+    },
+    "Grouper avec le dessous" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Group with below"
+          }
+        }
+      }
+    },
+    "Guide du remplissage" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fill guide"
           }
         }
       }
@@ -3663,6 +4153,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Oil"
+          }
+        }
+      }
+    },
+    "Identité" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identity"
           }
         }
       }
@@ -3837,6 +4337,16 @@
         }
       }
     },
+    "Importer, enregistrer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import, save"
+          }
+        }
+      }
+    },
     "Importer, enregistrer…" : {
       "localizations" : {
         "en" : {
@@ -3967,6 +4477,16 @@
         }
       }
     },
+    "Interpolation" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Interpolation"
+          }
+        }
+      }
+    },
     "Inverser" : {
       "localizations" : {
         "en" : {
@@ -4087,6 +4607,16 @@
         }
       }
     },
+    "La couleur fonce la peinture déjà posée au lieu de la couvrir, comme de l'encre ou de l'aquarelle. Sur une zone vide, rien ne change." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The color darkens the paint already there instead of covering it, like ink or watercolor. Nothing changes on an empty area."
+          }
+        }
+      }
+    },
     "La couleur secondaire se choisit dans le panneau Couleur. L'aperçu montre la forme du trait, pas ses couleurs." : {
       "localizations" : {
         "en" : {
@@ -4177,6 +4707,16 @@
         }
       }
     },
+    "Lasso" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lasso"
+          }
+        }
+      }
+    },
     "Le bord du trait ressort plus foncé que son centre, comme une aquarelle qui sèche." : {
       "localizations" : {
         "en" : {
@@ -4217,6 +4757,16 @@
         }
       }
     },
+    "Le pinceau se mélange à la peinture déjà posée sur le calque : l'eau l'éclaircit et lui fait prendre la couleur de la toile, l'entraînement traîne cette couleur, la réserve fixe la longueur avant que le pinceau soit vide (lever le stylet le recharge). Sans eau ni flou, les autres réglages n'ont aucun effet. La zone d'essai ne montre pas le mélange : essaie sur la toile." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The brush blends with the paint already on the layer: water thins it and makes it pick up the canvas color, drag carries that color along, the reserve sets how far it goes before the brush runs dry (lifting the pencil refills it). Without water or blur, the other settings have no effect. The test area does not show the blending: try it on the canvas."
+          }
+        }
+      }
+    },
     "Le pinceau se mélange à la peinture déjà posée sur le calque : la dilution l'éclaircit et lui fait prendre la couleur de la toile, le tirage traîne cette couleur, la charge fixe la longueur avant que le pinceau soit vide (lever le stylet le recharge). Tout part de la dilution : à 0 (et sans flou), les autres réglages n'ont aucun effet. L'aperçu ci-dessous ne montre pas le mélange : essaie sur la toile." : {
       "localizations" : {
         "en" : {
@@ -4233,6 +4783,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The clipboard doesn't contain an image"
+          }
+        }
+      }
+    },
+    "Le remplissage ne suit plus ce calque" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fill no longer follows this layer"
+          }
+        }
+      }
+    },
+    "Le remplissage suit les contours de ce calque" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fill follows the outlines of this layer"
           }
         }
       }
@@ -4267,6 +4837,16 @@
         }
       }
     },
+    "Les couleurs que tu peins apparaissent ici." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The colors you paint with appear here."
+          }
+        }
+      }
+    },
     "Les couleurs vont au-delà du blanc. Ajoute un soleil, une softbox, un anneau ou un ciel physique dans Lumières : ils restent réglables (EV, température, taille). Les caches noirs retirent la lumière." : {
       "localizations" : {
         "en" : {
@@ -4283,6 +4863,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Lettering"
+          }
+        }
+      }
+    },
+    "Libre" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Free"
           }
         }
       }
@@ -4333,6 +4923,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Timeline, frame by frame, opacity, rotation and light keys, day / night cycle. Export an EXR sequence for Blender, Maya, Unreal, or a 360 video and a flat video that follows your camera."
+          }
+        }
+      }
+    },
+    "Limiter au calque du dessous" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Limit to the layer below"
+          }
+        }
+      }
+    },
+    "Limites des jauges" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gauge limits"
           }
         }
       }
@@ -4403,6 +5013,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "End length"
+          }
+        }
+      }
+    },
+    "lourd" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "heavy"
           }
         }
       }
@@ -4547,12 +5167,32 @@
         }
       }
     },
+    "Maillage" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mesh"
+          }
+        }
+      }
+    },
     "Maillage avancé" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Advanced mesh"
+          }
+        }
+      }
+    },
+    "Main plus sûre" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Steadier hand"
           }
         }
       }
@@ -4587,12 +5227,42 @@
         }
       }
     },
+    "Marque du grain" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grain mark"
+          }
+        }
+      }
+    },
+    "Masque" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mask"
+          }
+        }
+      }
+    },
     "Masque d'écrêtage" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Clipping mask"
+          }
+        }
+      }
+    },
+    "Masquer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide"
           }
         }
       }
@@ -4643,6 +5313,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Performance measurements (frame rate, hitches, report)"
+          }
+        }
+      }
+    },
+    "Miroir ↔" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mirror ↔"
+          }
+        }
+      }
+    },
+    "Miroir ↕" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mirror ↕"
           }
         }
       }
@@ -4803,6 +5493,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Motion"
+          }
+        }
+      }
+    },
+    "Moyenne" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Averaging"
           }
         }
       }
@@ -5177,6 +5877,16 @@
         }
       }
     },
+    "Opposée" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opposite"
+          }
+        }
+      }
+    },
     "Options" : {
       "localizations" : {
         "en" : {
@@ -5197,12 +5907,32 @@
         }
       }
     },
+    "Oublier le choix" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear choice"
+          }
+        }
+      }
+    },
     "Ouvrir" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Open"
+          }
+        }
+      }
+    },
+    "Ouvrir un fichier" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open a file"
           }
         }
       }
@@ -5267,6 +5997,16 @@
         }
       }
     },
+    "Partir d'une photo" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start from a photo"
+          }
+        }
+      }
+    },
     "Pas au format 2:1" : {
       "localizations" : {
         "en" : {
@@ -5297,12 +6037,42 @@
         }
       }
     },
+    "Peindre" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paint"
+          }
+        }
+      }
+    },
+    "Peindre avec" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paint with it"
+          }
+        }
+      }
+    },
     "Peindre l'effet" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Paint the effect"
+          }
+        }
+      }
+    },
+    "Peindre la sélection" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paint the selection"
           }
         }
       }
@@ -5357,6 +6127,16 @@
         }
       }
     },
+    "Peinture fraîche" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fresh paint"
+          }
+        }
+      }
+    },
     "Peintures" : {
       "localizations" : {
         "en" : {
@@ -5403,6 +6183,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Layered Photoshop (.psd)"
+          }
+        }
+      }
+    },
+    "Pile" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stack"
           }
         }
       }
@@ -5597,12 +6387,42 @@
         }
       }
     },
+    "Pointe" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tip"
+          }
+        }
+      }
+    },
+    "Points" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Points"
+          }
+        }
+      }
+    },
     "Points de fuite" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vanishing points"
+          }
+        }
+      }
+    },
+    "Posé" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laid down"
           }
         }
       }
@@ -5787,6 +6607,16 @@
         }
       }
     },
+    "Proportions" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proportions"
+          }
+        }
+      }
+    },
     "Proportions non reconnues : il faut une croix (4:3 ou 3:4), une bande (6:1 ou 1:6) ou six fichiers." : {
       "localizations" : {
         "en" : {
@@ -5847,6 +6677,16 @@
         }
       }
     },
+    "Protéger la transparence" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Protect transparency"
+          }
+        }
+      }
+    },
     "Pulsation" : {
       "localizations" : {
         "en" : {
@@ -5867,12 +6707,32 @@
         }
       }
     },
+    "Quand le trait repasse sur lui-même" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When the stroke crosses itself"
+          }
+        }
+      }
+    },
     "Quantité" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Amount"
+          }
+        }
+      }
+    },
+    "Quatre teintes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Four hues"
           }
         }
       }
@@ -5977,6 +6837,26 @@
         }
       }
     },
+    "recommandé" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "recommended"
+          }
+        }
+      }
+    },
+    "Recouvrement" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Overlap"
+          }
+        }
+      }
+    },
     "Redresser" : {
       "localizations" : {
         "en" : {
@@ -6033,6 +6913,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Look through the camera at this frame"
+          }
+        }
+      }
+    },
+    "Régler" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adjust"
+          }
+        }
+      }
+    },
+    "Régler ce pinceau" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adjust this brush"
+          }
+        }
+      }
+    },
+    "Remettre" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset"
           }
         }
       }
@@ -6167,12 +7077,32 @@
         }
       }
     },
+    "Reprendre" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resume"
+          }
+        }
+      }
+    },
     "Repris : " : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Imported: "
+          }
+        }
+      }
+    },
+    "Réserve de peinture" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paint reserve"
           }
         }
       }
@@ -6297,6 +7227,16 @@
         }
       }
     },
+    "Revenir à la version gardée" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Return to the kept version"
+          }
+        }
+      }
+    },
     "Revenir à un calque fixe" : {
       "localizations" : {
         "en" : {
@@ -6373,6 +7313,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nothing to transform on this layer"
+          }
+        }
+      }
+    },
+    "Rien dessous à grouper" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing below to group"
           }
         }
       }
@@ -6607,6 +7557,16 @@
         }
       }
     },
+    "Saturation" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saturation"
+          }
+        }
+      }
+    },
     "Sauvegarde" : {
       "localizations" : {
         "en" : {
@@ -6633,6 +7593,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Secondary"
+          }
+        }
+      }
+    },
+    "Sélectionner le contenu" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select the content"
+          }
+        }
+      }
+    },
+    "Sélections gardées" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kept selections"
           }
         }
       }
@@ -6887,6 +7867,16 @@
         }
       }
     },
+    "Stylet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pencil"
+          }
+        }
+      }
+    },
     "Stylos" : {
       "localizations" : {
         "en" : {
@@ -7053,6 +8043,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Delete mask"
+          }
+        }
+      }
+    },
+    "Sur la toile" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On the canvas"
           }
         }
       }
@@ -7507,6 +8507,16 @@
         }
       }
     },
+    "Tourner 45°" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn 45°"
+          }
+        }
+      }
+    },
     "Tourner ce calque" : {
       "localizations" : {
         "en" : {
@@ -7557,12 +8567,32 @@
         }
       }
     },
+    "Tous les jeux" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All sets"
+          }
+        }
+      }
+    },
     "Tout libérer" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Free all"
+          }
+        }
+      }
+    },
+    "Tout peindre" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paint everything"
           }
         }
       }
@@ -7587,12 +8617,32 @@
         }
       }
     },
+    "Tracé" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stroke"
+          }
+        }
+      }
+    },
     "Tracé du trait" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Stroke path"
+          }
+        }
+      }
+    },
+    "Trace ici pour essayer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Draw here to try it"
           }
         }
       }
@@ -7653,6 +8703,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Three axes (room, street)"
+          }
+        }
+      }
+    },
+    "Trois teintes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Three hues"
           }
         }
       }
@@ -7777,6 +8837,26 @@
         }
       }
     },
+    "Valeurs entre lesquelles la jauge de la toile se déplace." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Values between which the canvas gauge moves."
+          }
+        }
+      }
+    },
+    "Valider" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apply"
+          }
+        }
+      }
+    },
     "Vaporisateurs" : {
       "localizations" : {
         "en" : {
@@ -7813,6 +8893,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Opacity jitter"
+          }
+        }
+      }
+    },
+    "Variation de l'eau" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Water variation"
           }
         }
       }
@@ -8027,6 +9117,26 @@
         }
       }
     },
+    "Vider" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear"
+          }
+        }
+      }
+    },
+    "Vider le calque" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empty the layer"
+          }
+        }
+      }
+    },
     "Viser le centre de la vue" : {
       "localizations" : {
         "en" : {
@@ -8087,12 +9197,92 @@
         }
       }
     },
+    "Vitesse et hasard" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speed and randomness"
+          }
+        }
+      }
+    },
+    "Voile : un trait ne fonce pas là où il repasse sur lui-même. Couches : il s'accumule." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Veil: a stroke does not darken where it crosses itself. Layers: it builds up."
+          }
+        }
+      }
+    },
+    "Voile frais" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fresh veil"
+          }
+        }
+      }
+    },
+    "Voile léger" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Light veil"
+          }
+        }
+      }
+    },
+    "Voile régulier" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Even veil"
+          }
+        }
+      }
+    },
+    "Voir les exemples" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See the examples"
+          }
+        }
+      }
+    },
     "Voisin le plus proche" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nearest neighbor"
+          }
+        }
+      }
+    },
+    "Voisines" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neighbors"
+          }
+        }
+      }
+    },
+    "Voisines de l'opposée" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Around the opposite"
           }
         }
       }

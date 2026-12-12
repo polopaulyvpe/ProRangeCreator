@@ -11,7 +11,7 @@ struct ProRangeCreatorApp: App {
     }
 }
 
-/// La galerie au lancement (comme Procreate), puis la toile du projet ouvert.
+/// La galerie au lancement, puis la toile du projet ouvert.
 struct AppRootView: View {
     @Bindable var session: CanvasSession
 

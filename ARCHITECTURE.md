@@ -468,3 +468,7 @@ Méthode validée au point de contrôle :
   dans l'ordre (`dockShortcuts`, préférences de l'app) ; un panneau s'ancre au raccourci, ou au « + » si l'outil n'est pas dans la barre.
 - La jauge montre la taille ou l'opacité (`BrushGauge`, gardé dans `brushGauge`). Sa bulle dépend d'un `@GestureState` : elle disparaît aussi quand le système interrompt le geste.
 - `App/TopBar.swift` : `ProjectPanel` (contenu des entrées de la barre), barre contextuelle, messages, briques des panneaux.
+- Panneaux, tous sur `DockStyle.background`, choix actif en blanc, couleur d'accent `AccentColor` (catalogue d'images) :
+  `ColorPanel` (`ColorDrawer` : contenu du tiroir, gardé), `LayersPanel` (`BlendMode.families` : modes par effet),
+  `BrushPanel` (jeux et grille), `BrushStudioView` (`StudioGroup` : onglets, `StudioSection` : blocs, `ColumnsLayout` : colonnes),
+  `GalleryScreen`, `SelectionToolbar` et `TransformToolbar` (cases `BarCell`, largeur souple : une rangée même en portrait).

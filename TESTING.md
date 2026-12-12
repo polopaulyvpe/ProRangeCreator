@@ -107,3 +107,10 @@ Depuis le 2026-12-10 : Préférences > **Mesures de performances** affiche la ca
 Pas de test automatique d'interface. À contrôler : la bulle n'apparaît que pendant le geste sur la jauge ; le point passe de la taille à l'opacité ; les ronds pinceau et gomme
 ouvrent les pinceaux récents au second toucher ; la paume ne déclenche pas la barre pendant un
 trait ; ajout, retrait et ordre des raccourcis, retrouvés au relancement ; chaque entrée de la barre du haut et du « + » ouvre son panneau à côté du bouton ; portrait et paysage ; mode gaucher ; barres de sélection et de transformation.
+
+Écrans redessinés le 2026-12-12 : **Couleurs** (carré, barre de teintes, intensité et température, les quatre tiroirs, échange avec la
+couleur secondaire) ; **Calques** (œil, réglage du mode ouvert sous la ligne, actions du bas sur un ou plusieurs calques, glisser à gauche
+et à droite, déplacer, menu du calque actif) ; **Galerie** (créer, choisir la taille, importer, renommer, dupliquer, supprimer) ;
+**Pinceaux** (défilement des jeux, « Tous les jeux », pinceau en cours entouré) ; **Réglages du pinceau** (essai pendant le réglage, six
+onglets en portrait et en paysage, pinceau double, enregistrer, « Peindre avec ») ; **sélection et transformation** (rangée entière
+visible en portrait, « Valider », poignées blanches lisibles sur fond clair et sombre).

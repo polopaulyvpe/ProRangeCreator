@@ -1,42 +1,34 @@
 import PRCore
 import SwiftUI
 
-/// Onglets du panneau Couleurs (même organisation que Procreate).
-enum ColorTab: String, CaseIterable {
-    case disc, classic, harmony, value, palettes
+// Panneau Couleurs, pensé pour peindre de la lumière : la couleur et ses deux voisines en haut, un champ et sa barre de
+// teintes, l'intensité et la température toujours visibles, puis un tiroir (récentes, accords, palettes, chiffres).
+
+/// Contenu du tiroir, sous le champ de couleur. Le dernier ouvert est gardé.
+enum ColorDrawer: String, CaseIterable {
+    case recent, chords, palettes, numbers
 
     var label: String {
         switch self {
-        case .disc: tr("Disque")
-        case .classic: tr("Classique")
-        case .harmony: tr("Harmonie")
-        case .value: tr("Valeur")
+        case .recent: tr("Récentes")
+        case .chords: tr("Accords")
         case .palettes: tr("Palettes")
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .disc: "circle"
-        case .classic: "square.fill"
-        case .harmony: "point.3.connected.trianglepath.dotted"
-        case .value: "slider.horizontal.3"
-        case .palettes: "square.grid.3x3.fill"
+        case .numbers: tr("Chiffres")
         }
     }
 }
 
-/// Accords de couleurs de l'onglet Harmonie : décalages de teinte autour de la couleur courante.
+/// Accords de couleurs : décalages de teinte autour de la couleur courante.
 enum ColorHarmony: String, CaseIterable {
     case complementary, splitComplementary, analogous, triadic, tetradic
 
     var label: String {
         switch self {
-        case .complementary: tr("Complémentaire")
-        case .splitComplementary: tr("Complémentaires adjacentes")
-        case .analogous: tr("Analogue")
-        case .triadic: tr("Triade")
-        case .tetradic: tr("Tétradique")
+        case .complementary: tr("Opposée")
+        case .splitComplementary: tr("Voisines de l'opposée")
+        case .analogous: tr("Voisines")
+        case .triadic: tr("Trois teintes")
+        case .tetradic: tr("Quatre teintes")
         }
     }
 
@@ -62,12 +54,14 @@ private let builtInPalettes: [(String, [SIMD3<Double>])] = [
 
 struct ColorPanel: View {
     @Bindable var session: CanvasSession
-    @State private var tab: ColorTab = .classic
+    @AppStorage("colorDrawer") private var drawer: ColorDrawer = .recent
     @State private var hsb: HSBColor
-    @State private var harmony: ColorHarmony = .complementary
     @State private var hexText: String
     @State private var kelvin = 5500.0
     private let previous: SIMD3<Double>
+
+    private static let hues: [Color] = (0...12).map { Color(hue: Double($0) / 12, saturation: 1, brightness: 1) }
+    private static let kelvinRange = 1000.0...20000.0
 
     init(session: CanvasSession) {
         self.session = session
@@ -77,244 +71,263 @@ struct ColorPanel: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("Couleurs").font(.system(size: 28, weight: .bold)).foregroundStyle(.white.opacity(0.85))
-                Spacer()
-                RoundedRectangle(cornerRadius: 8).fill(swatch(session.color)).frame(width: 64, height: 34)
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(.white.opacity(0.3)))
-                Button { set(previous) } label: {
-                    RoundedRectangle(cornerRadius: 8).fill(swatch(previous)).frame(width: 64, height: 34)
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(.white.opacity(0.3)))
-                }
-                .buttonStyle(.plain)
-                // Couleur secondaire (dynamique de couleur des pinceaux) : toucher l'échange avec la couleur principale.
-                Button {
-                    let primary = session.color
-                    set(session.secondaryColor)
-                    session.secondaryColor = primary
-                } label: {
-                    ZStack {
-                        Circle().fill(swatch(session.secondaryColor)).frame(width: 34, height: 34)
-                            .overlay(Circle().stroke(.white.opacity(0.3)))
-                        Image(systemName: "arrow.left.arrow.right").font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(.white).shadow(radius: 2)
-                    }
-                }
-                .buttonStyle(.plain)
-                .contextMenu {
-                    Button("Couleur actuelle en secondaire", systemImage: "square.on.square") { session.secondaryColor = session.color }
-                }
+        VStack(spacing: 16) {
+            swatches
+            HStack(spacing: 12) {
+                SaturationBrightnessField(hsb: $hsb, onChange: apply)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                HueBar(hue: $hsb.hue, colors: Self.hues, onChange: apply)
+                    .frame(width: 36)
             }
-            Group {
-                switch tab {
-                case .disc: disc
-                case .classic: classic
-                case .harmony: harmonyView
-                case .value: valueView
-                case .palettes: palettes
-                }
-            }
-            .frame(minHeight: 330, alignment: .top)
-            if tab != .palettes { historyRow }
-            hdrRow
-            HStack(spacing: 0) {
-                ForEach(ColorTab.allCases, id: \.self) { t in
-                    Button { tab = t } label: {
-                        VStack(spacing: 4) {
-                            Image(systemName: t.symbol).font(.system(size: 20))
-                            Text(t.label).font(.caption)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .foregroundStyle(tab == t ? Color.accentColor : .white.opacity(0.75))
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
+            .frame(height: 230)
+            light
+            drawerPicker
+            drawerContent
+                .frame(height: 170, alignment: .top)
         }
-        .padding(20)
+        .padding(18)
         .frame(width: 400)
-        .background(Color(white: 0.2))
+        .background(DockStyle.background)
         .environment(\.colorScheme, .dark)
         .presentationCompactAdaptation(.popover)
-        .onChange(of: session.color) { _, c in
-            hexText = HexColor.format(c)
-        }
+        .onChange(of: session.color) { _, c in hexText = HexColor.format(c) }
     }
 
-    // MARK: - Onglets
+    // MARK: - Couleur courante, précédente et secondaire
 
-    private var classic: some View {
-        VStack(spacing: 18) {
-            SaturationBrightnessField(hsb: $hsb, onChange: apply)
-                .frame(height: 230)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-            GradientSlider(value: $hsb.hue, colors: (0...12).map { Color(hue: Double($0) / 12, saturation: 1, brightness: 1) }, onChange: apply)
-            GradientSlider(value: $hsb.saturation,
-                           colors: [Color(hue: hsb.hue, saturation: 0, brightness: hsb.brightness),
-                                    Color(hue: hsb.hue, saturation: 1, brightness: hsb.brightness)], onChange: apply)
-            GradientSlider(value: $hsb.brightness,
-                           colors: [.black, Color(hue: hsb.hue, saturation: hsb.saturation, brightness: 1)], onChange: apply)
-        }
-    }
-
-    private var disc: some View {
-        HueRing(hsb: $hsb, onChange: apply) {
-            SaturationBrightnessField(hsb: $hsb, onChange: apply)
-                .clipShape(Circle())
-        }
-        .frame(width: 320, height: 320)
-        .frame(maxWidth: .infinity)
-    }
-
-    private var harmonyView: some View {
-        VStack(spacing: 16) {
-            Picker("Accord", selection: $harmony) {
-                ForEach(ColorHarmony.allCases, id: \.self) { Text($0.label).tag($0) }
-            }
-            .pickerStyle(.menu)
-            HueRing(hsb: $hsb, onChange: apply) {
-                SaturationBrightnessField(hsb: $hsb, onChange: apply).clipShape(Circle())
-            }
-            .frame(width: 230, height: 230)
-            HStack(spacing: 10) {
-                ForEach(Array(harmony.offsets.enumerated()), id: \.offset) { _, offset in
-                    let h = hsb.hue + offset
-                    let c = HSBColor(hue: h - floor(h), saturation: hsb.saturation, brightness: hsb.brightness).rgb
-                    Button { set(c) } label: {
-                        RoundedRectangle(cornerRadius: 8).fill(swatch(c)).frame(height: 44)
+    private var swatches: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 0) {
+                Rectangle().fill(swatch(session.color))
+                    .overlay(alignment: .leading) {
+                        Text(hexText)
+                            .font(.system(size: 14, weight: .medium).monospaced())
+                            .foregroundStyle(isLight(session.color) ? Color.black : Color.white)
+                            .padding(.leading, 14)
                     }
+                Button { set(previous) } label: { Rectangle().fill(swatch(previous)).frame(width: 76) }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(Text(tr("Couleur précédente")))
+            }
+            .frame(height: 50)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.25)))
+            // Couleur secondaire (variations de couleur des pinceaux) : toucher l'échange avec la couleur principale.
+            Button {
+                let primary = session.color
+                set(session.secondaryColor)
+                session.secondaryColor = primary
+            } label: {
+                RoundedRectangle(cornerRadius: 14)
+                    .fill(swatch(session.secondaryColor))
+                    .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.25)))
+                    .overlay {
+                        Image(systemName: "arrow.left.arrow.right")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(isLight(session.secondaryColor) ? Color.black : Color.white)
+                    }
+                    .frame(width: 50, height: 50)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text(tr("Échanger avec la couleur secondaire")))
+            .contextMenu {
+                Button("Couleur actuelle en secondaire", systemImage: "square.on.square") { session.secondaryColor = session.color }
+            }
+        }
+    }
+
+    // MARK: - Lumière
+
+    /// Intensité HDR (la couleur peinte vaut couleur × 2^EV : lampes, soleil, reflets) et couleur par température.
+    private var light: some View {
+        let intensity = Binding<Double>(get: { session.colorEV / 16 },
+                                        set: { session.colorEV = ($0 * 16 * 4).rounded() / 4 })
+        let span = Self.kelvinRange.upperBound - Self.kelvinRange.lowerBound
+        let temperature = Binding<Double>(get: { (kelvin - Self.kelvinRange.lowerBound) / span },
+                                          set: { kelvin = ((Self.kelvinRange.lowerBound + $0 * span) / 100).rounded() * 100 })
+        let kelvinColors = [1000.0, 2500, 4000, 6500, 10000, 15000, 20000].map { swatch(Self.blackBody($0)) }
+        return VStack(spacing: 10) {
+            lightRow("sun.max", tr("Intensité HDR"), String(format: tr("+%.2f EV"), session.colorEV)) {
+                GradientSlider(value: intensity, colors: [Color(white: 0.25), swatch(session.color), .white], onChange: {})
+            }
+            lightRow("thermometer.medium", tr("Température"), "\(Int(kelvin)) K") {
+                GradientSlider(value: temperature, colors: kelvinColors, onChange: { set(Self.blackBody(kelvin)) })
+            }
+        }
+    }
+
+    private func lightRow<Control: View>(_ symbol: String, _ label: String, _ value: String,
+                                        @ViewBuilder slider: () -> Control) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol).font(.system(size: 17)).frame(width: 24)
+            slider()
+            Text(value).font(.system(size: 14)).monospacedDigit().frame(width: 82, alignment: .trailing)
+        }
+        .foregroundStyle(.white.opacity(0.85))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text(label))
+    }
+
+    /// Couleur d'un corps noir à la température choisie (sa composante la plus forte à 1), en sRGB encodé.
+    private static func blackBody(_ kelvin: Double) -> SIMD3<Double> {
+        let c = ColorTemperature.linearRGB(kelvin: kelvin)
+        let encoded = ColorTransfer.toEncoded(c / max(c.max(), 1e-6))
+        return SIMD3<Double>(Double(encoded.x), Double(encoded.y), Double(encoded.z))
+    }
+
+    // MARK: - Tiroir
+
+    private var drawerPicker: some View {
+        HStack(spacing: 4) {
+            ForEach(ColorDrawer.allCases, id: \.self) { item in
+                let chosen = drawer == item
+                Button { drawer = item } label: {
+                    Text(item.label)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(chosen ? DockStyle.background : Color.white.opacity(0.85))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 36)
+                        .background(RoundedRectangle(cornerRadius: 11).fill(chosen ? Color.white : Color.white.opacity(0.08)))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(chosen ? .isSelected : [])
+            }
+        }
+    }
+
+    @ViewBuilder private var drawerContent: some View {
+        switch drawer {
+        case .recent: recent
+        case .chords: chords
+        case .palettes: palettes
+        case .numbers: numbers
+        }
+    }
+
+    private var recent: some View {
+        VStack(alignment: .trailing, spacing: 12) {
+            if session.recentColors.isEmpty {
+                Text("Les couleurs que tu peins apparaissent ici.")
+                    .font(.callout).foregroundStyle(.white.opacity(0.6))
+                    .frame(maxWidth: .infinity, minHeight: 80)
+            } else {
+                dots(Array(session.recentColors.prefix(20)))
+                Button("Effacer") { session.recentColors.removeAll() }.font(.callout)
+            }
+        }
+    }
+
+    /// Les cinq accords d'un coup d'œil : une ligne chacun.
+    private var chords: some View {
+        ScrollView {
+            VStack(spacing: 8) {
+                ForEach(ColorHarmony.allCases, id: \.self) { chord in
+                    HStack(spacing: 8) {
+                        Text(chord.label).font(.system(size: 14)).foregroundStyle(.white.opacity(0.8))
+                            .lineLimit(1).minimumScaleFactor(0.8)
+                            .frame(width: 136, alignment: .leading)
+                        HStack(spacing: 0) {
+                            ForEach(chord.offsets, id: \.self) { offset in
+                                let c = shifted(offset)
+                                Button { set(c) } label: { Rectangle().fill(swatch(c)) }.buttonStyle(.plain)
+                            }
+                        }
+                        .frame(height: 34)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                    }
                 }
             }
         }
     }
 
-    private var valueView: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            valueSlider("Teinte", value: $hsb.hue, scale: 360, unit: "°")
-            valueSlider("Saturation", value: $hsb.saturation, scale: 100, unit: " %")
-            valueSlider("Luminosité", value: $hsb.brightness, scale: 100, unit: " %")
-            Divider()
-            rgbSlider("Rouge", 0)
-            rgbSlider("Vert", 1)
-            rgbSlider("Bleu", 2)
-            HStack {
-                Text("Hexadécimal").foregroundStyle(.white.opacity(0.75))
-                Spacer()
-                TextField("#RRGGBB", text: $hexText)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.body.monospaced())
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.characters)
-                    .frame(width: 130)
-                    .onSubmit {
-                        if let c = HexColor.parse(hexText) { set(c) } else { hexText = HexColor.format(session.color) }
-                    }
-            }
-        }
+    private func shifted(_ offset: Double) -> SIMD3<Double> {
+        let h = hsb.hue + offset
+        return HSBColor(hue: h - floor(h), saturation: hsb.saturation, brightness: hsb.brightness).rgb
     }
 
     private var palettes: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                historyRow
+            VStack(alignment: .leading, spacing: 10) {
                 ForEach(builtInPalettes, id: \.0) { name, colors in
-                    Text(name).font(.headline).foregroundStyle(.white.opacity(0.8))
-                    swatchStrip(colors)
+                    Text(tr(name)).font(.system(size: 14)).foregroundStyle(.white.opacity(0.7))
+                    dots(colors)
                 }
             }
         }
-        .frame(height: 330)
     }
 
-    private var historyRow: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Historique").font(.headline).foregroundStyle(.white.opacity(0.8))
-                Spacer()
-                Button("Effacer") { session.recentColors.removeAll() }
-                    .font(.callout)
-                    .buttonStyle(.bordered)
-            }
-            swatchStrip(session.recentColors)
-        }
-    }
-
-    private func swatchStrip(_ colors: [SIMD3<Double>]) -> some View {
-        HStack(spacing: 0) {
-            ForEach(0..<10, id: \.self) { i in
-                if i < colors.count {
-                    Button { set(colors[i]) } label: { Rectangle().fill(swatch(colors[i])) }
-                        .buttonStyle(.plain)
-                } else {
-                    Rectangle().fill(Color(white: 0.28))
+    private var numbers: some View {
+        ScrollView {
+            VStack(spacing: 8) {
+                HStack {
+                    Text("Code").frame(width: 92, alignment: .leading).foregroundStyle(.white.opacity(0.75))
+                    TextField("#RRGGBB", text: $hexText)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.body.monospaced())
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.characters)
+                        .onSubmit {
+                            if let c = HexColor.parse(hexText) { set(c) } else { hexText = HexColor.format(session.color) }
+                        }
                 }
+                valueSlider("Rouge", value: channel(0), scale: 255, unit: "")
+                valueSlider("Vert", value: channel(1), scale: 255, unit: "")
+                valueSlider("Bleu", value: channel(2), scale: 255, unit: "")
+                valueSlider("Teinte", value: hueValue, scale: 360, unit: "°")
+                valueSlider("Saturation", value: saturationValue, scale: 100, unit: " %")
+                valueSlider("Luminosité", value: brightnessValue, scale: 100, unit: " %")
+            }
+            .font(.system(size: 14))
+        }
+    }
+
+    private func dots(_ colors: [SIMD3<Double>]) -> some View {
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 10)
+        return LazyVGrid(columns: columns, spacing: 8) {
+            ForEach(Array(colors.enumerated()), id: \.offset) { _, c in
+                Button { set(c) } label: {
+                    Circle().fill(swatch(c))
+                        .overlay(Circle().strokeBorder(.white.opacity(0.25)))
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
         }
-        .frame(height: 44)
-        .clipShape(RoundedRectangle(cornerRadius: 10))
     }
 
     private func valueSlider(_ title: String, value: Binding<Double>, scale: Double, unit: String) -> some View {
         HStack {
-            Text(tr(title)).frame(width: 100, alignment: .leading).foregroundStyle(.white.opacity(0.75))
-            Slider(value: value, in: 0...1) { _ in apply() }
-                .onChange(of: value.wrappedValue) { _, _ in apply() }
-            Text("\(Int((value.wrappedValue * scale).rounded()))\(unit)").monospacedDigit().frame(width: 56, alignment: .trailing)
+            Text(tr(title)).frame(width: 92, alignment: .leading).foregroundStyle(.white.opacity(0.75))
+            Slider(value: value, in: 0...1)
+            Text("\(Int((value.wrappedValue * scale).rounded()))\(unit)").monospacedDigit().frame(width: 52, alignment: .trailing)
         }
     }
 
-    private func rgbSlider(_ title: String, _ index: Int) -> some View {
-        let binding = Binding<Double>(
-            get: { session.color[index] },
-            set: { v in
-                var c = session.color
-                c[index] = v
-                set(c)
-            })
-        return HStack {
-            Text(tr(title)).frame(width: 100, alignment: .leading).foregroundStyle(.white.opacity(0.75))
-            Slider(value: binding, in: 0...1)
-            Text("\(Int((session.color[index] * 255).rounded()))").monospacedDigit().frame(width: 56, alignment: .trailing)
-        }
+    private func channel(_ index: Int) -> Binding<Double> {
+        Binding(get: { session.color[index] }, set: { v in
+            var c = session.color
+            c[index] = v
+            set(c)
+        })
     }
 
-    // MARK: - Couleur courante
+    // Teinte, saturation et luminosité : la couleur suit chaque réglage.
+    private var hueValue: Binding<Double> { Binding(get: { hsb.hue }, set: { hsb.hue = $0; apply() }) }
+    private var saturationValue: Binding<Double> { Binding(get: { hsb.saturation }, set: { hsb.saturation = $0; apply() }) }
+    private var brightnessValue: Binding<Double> { Binding(get: { hsb.brightness }, set: { hsb.brightness = $0; apply() }) }
 
-    private func apply() {
-        session.color = hsb.rgb
-    }
+    // MARK: - Application
 
+    private func apply() { session.color = hsb.rgb }
 
-    /// Intensité HDR (la couleur peinte vaut couleur × 2^EV : lampes, soleil, reflets) et couleur par température.
-    private var hdrRow: some View {
-        VStack(spacing: 6) {
-            HStack {
-                Text("Intensité HDR").frame(width: 108, alignment: .leading)
-                Slider(value: $session.colorEV, in: 0...16, step: 0.25)
-                Text(String(format: tr("+%.2f EV"), session.colorEV)).monospacedDigit().frame(width: 84, alignment: .trailing)
-            }
-            HStack {
-                Text("Température").frame(width: 108, alignment: .leading)
-                Slider(value: $kelvin, in: 1000...20000, step: 100) { editing in if !editing { applyKelvin() } }
-                Text("\(Int(kelvin)) K").monospacedDigit().frame(width: 84, alignment: .trailing)
-            }
-        }
-        .font(.system(size: 14))
-        .foregroundStyle(.white.opacity(0.85))
-    }
-
-    /// Couleur d'un corps noir à la température choisie (sa composante la plus forte à 1).
-    private func applyKelvin() {
-        let c = ColorTemperature.linearRGB(kelvin: kelvin)
-        let encoded = ColorTransfer.toEncoded(c / max(c.max(), 1e-6))
-        set(SIMD3<Double>(Double(encoded.x), Double(encoded.y), Double(encoded.z)))
-    }
     private func set(_ c: SIMD3<Double>) {
         session.color = c
         hsb = HSBColor(rgb: c)
     }
+
+    private func isLight(_ c: SIMD3<Double>) -> Bool { 0.3 * c.x + 0.59 * c.y + 0.11 * c.z > 0.55 }
 
     private func swatch(_ c: SIMD3<Double>) -> Color { Color(.sRGB, red: c.x, green: c.y, blue: c.z) }
 }
@@ -346,41 +359,33 @@ struct SaturationBrightnessField: View {
     }
 }
 
-/// Anneau de teinte autour d'un contenu (disque saturation × luminosité).
-struct HueRing<Inner: View>: View {
-    @Binding var hsb: HSBColor
+/// Barre verticale des teintes, à côté du champ.
+struct HueBar: View {
+    @Binding var hue: Double
+    let colors: [Color]
     let onChange: () -> Void
-    @ViewBuilder let inner: Inner
 
     var body: some View {
         GeometryReader { geo in
-            let side = min(geo.size.width, geo.size.height)
-            let ring = side * 0.12
-            let angle = Angle(degrees: hsb.hue * 360 - 90)
-            ZStack {
-                Circle()
-                    .strokeBorder(AngularGradient(colors: (0...12).map { Color(hue: Double($0) / 12, saturation: 1, brightness: 1) },
-                                                  center: .center, startAngle: .degrees(-90), endAngle: .degrees(270)),
-                                  lineWidth: ring)
-                inner.frame(width: side - ring * 2 - 16, height: side - ring * 2 - 16)
-                Circle().stroke(.white, lineWidth: 3).frame(width: ring - 4, height: ring - 4)
-                    .offset(x: cos(angle.radians) * (side - ring) / 2, y: sin(angle.radians) * (side - ring) / 2)
+            ZStack(alignment: .top) {
+                RoundedRectangle(cornerRadius: 14)
+                    .fill(LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom))
+                RoundedRectangle(cornerRadius: 6)
+                    .strokeBorder(.white, lineWidth: 3)
+                    .shadow(radius: 2)
+                    .frame(height: 16)
+                    .offset(y: hue * (geo.size.height - 16))
             }
-            .frame(width: side, height: side)
-            .contentShape(Circle())
-            .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { g in
-                let dx = g.location.x - side / 2, dy = g.location.y - side / 2
-                guard (dx * dx + dy * dy).squareRoot() > side / 2 - ring - 4 else { return }
-                var h = (atan2(dy, dx) + .pi / 2) / (2 * .pi)
-                if h < 0 { h += 1 }
-                hsb.hue = Double(h)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { g in
+                hue = min(1, max(0, Double((g.location.y - 8) / (geo.size.height - 16))))
                 onChange()
             })
         }
     }
 }
 
-/// Glissière horizontale sur un dégradé, poignée ronde.
+/// Glissière horizontale sur un dégradé, avec un repère droit.
 struct GradientSlider: View {
     @Binding var value: Double
     let colors: [Color]
@@ -389,17 +394,22 @@ struct GradientSlider: View {
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
-                Capsule().fill(LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing)).frame(height: 10)
-                Capsule().fill(.white).frame(width: 26, height: 20).shadow(radius: 2)
-                    .offset(x: value * (geo.size.width - 26))
+                RoundedRectangle(cornerRadius: 7)
+                    .fill(LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing))
+                    .frame(height: 22)
+                RoundedRectangle(cornerRadius: 5)
+                    .strokeBorder(.white, lineWidth: 3)
+                    .shadow(radius: 2)
+                    .frame(width: 14, height: 30)
+                    .offset(x: value * (geo.size.width - 14))
             }
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).onChanged { g in
-                value = min(1, max(0, Double((g.location.x - 13) / (geo.size.width - 26))))
+                value = min(1, max(0, Double((g.location.x - 7) / (geo.size.width - 14))))
                 onChange()
             })
         }
-        .frame(height: 26)
+        .frame(height: 34)
     }
 }

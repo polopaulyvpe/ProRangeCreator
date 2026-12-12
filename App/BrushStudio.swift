@@ -5,47 +5,109 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// Sections de l'Atelier de pinceaux : l'empreinte, puis le geste, la matière déposée, et la fiche du pinceau.
-enum StudioSection: String, CaseIterable, Identifiable {
-    case shape, grain, strokePath, taper, stabilization, pencil, dynamics, rendering, colorDynamics, wetMix, preview, properties, about, materials
+/// Onglets des réglages d'un pinceau : on suit l'ordre du geste, de la pointe à la couleur déposée.
+enum StudioGroup: String, CaseIterable, Identifiable {
+    case tip, stroke, pencil, deposit, color, sheet
 
     var id: String { rawValue }
 
     var label: String {
         switch self {
-        case .strokePath: tr("Tracé du trait")
-        case .stabilization: tr("Stabilisation")
-        case .taper: tr("Effilement")
-        case .shape: tr("Forme")
-        case .grain: tr("Grain")
-        case .rendering: tr("Rendu")
-        case .wetMix: tr("Mélange humide")
-        case .colorDynamics: tr("Dynamique de couleur")
-        case .dynamics: tr("Dynamique")
-        case .pencil: tr("Apple Pencil")
-        case .properties: tr("Propriétés")
-        case .materials: tr("Matériaux")
-        case .preview: tr("Aperçu")
-        case .about: tr("À propos de ce pinceau")
+        case .tip: tr("Pointe")
+        case .stroke: tr("Tracé")
+        case .pencil: tr("Stylet")
+        case .deposit: tr("Dépôt")
+        case .color: tr("Couleur")
+        case .sheet: tr("Fiche")
         }
     }
 
     var symbol: String {
         switch self {
-        case .strokePath: "point.topleft.down.to.point.bottomright.curvepath"
-        case .stabilization: "waveform.path"
-        case .taper: "scribble"
-        case .shape: "seal.fill"
-        case .grain: "square.grid.3x3.fill"
-        case .rendering: "mountain.2.fill"
-        case .wetMix: "drop.fill"
-        case .colorDynamics: "fanblades.fill"
-        case .dynamics: "gauge.with.dots.needle.33percent"
+        case .tip: "seal"
+        case .stroke: "scribble"
         case .pencil: "applepencil"
-        case .properties: "list.bullet"
-        case .materials: "cube"
-        case .preview: "rectangle.portrait.on.rectangle.portrait"
-        case .about: "info.circle.fill"
+        case .deposit: "drop"
+        case .color: "paintpalette"
+        case .sheet: "list.bullet"
+        }
+    }
+
+    var sections: [StudioSection] {
+        switch self {
+        case .tip: [.shape, .grain]
+        case .stroke: [.spacing, .ends, .steadiness, .variation]
+        case .pencil: [.pencil]
+        case .deposit: [.rendering, .wet]
+        case .color: [.color]
+        case .sheet: [.about, .preview, .limits]
+        }
+    }
+}
+
+/// Blocs de réglages, montrés côte à côte dans leur onglet.
+enum StudioSection: String, Identifiable {
+    case shape, grain, spacing, ends, steadiness, variation, pencil, rendering, wet, color, about, preview, limits
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .shape: tr("Empreinte")
+        case .grain: tr("Grain")
+        case .spacing: tr("Espacement")
+        case .ends: tr("Début et fin du trait")
+        case .steadiness: tr("Main plus sûre")
+        case .variation: tr("Vitesse et hasard")
+        case .pencil: tr("Stylet")
+        case .rendering: tr("Recouvrement")
+        case .wet: tr("Peinture fraîche")
+        case .color: tr("Couleur")
+        case .about: tr("Identité")
+        case .preview: tr("Aperçu")
+        case .limits: tr("Limites des jauges")
+        }
+    }
+}
+
+/// Range ses éléments en colonnes, chacun dans la colonne la plus courte. Une colonne reste d'une largeur lisible.
+struct ColumnsLayout: Layout {
+    var minWidth: CGFloat = 320
+    var maxWidth: CGFloat = 460
+    var spacing: CGFloat = 18
+
+    private func arrange(_ available: CGFloat, _ subviews: Subviews) -> (frames: [CGRect], height: CGFloat) {
+        guard !subviews.isEmpty, available > 0 else { return ([], 0) }
+        let fitting = Int((available + spacing) / (minWidth + spacing))
+        let count = Swift.max(1, Swift.min(subviews.count, fitting))
+        let free = (available - CGFloat(count - 1) * spacing) / CGFloat(count)
+        let width = Swift.min(maxWidth, free)
+        let used = CGFloat(count) * width + CGFloat(count - 1) * spacing
+        let left = Swift.max(0, (available - used) / 2)
+        var heights = [CGFloat](repeating: 0, count: count)
+        var frames: [CGRect] = []
+        for view in subviews {
+            let column = heights.indices.min { heights[$0] < heights[$1] } ?? 0
+            let size = view.sizeThatFits(ProposedViewSize(width: width, height: nil))
+            let x = left + CGFloat(column) * (width + spacing)
+            frames.append(CGRect(x: x, y: heights[column], width: width, height: size.height))
+            heights[column] += size.height + spacing
+        }
+        let tallest = heights.max() ?? 0
+        return (frames, Swift.max(0, tallest - spacing))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let proposed = proposal.width ?? minWidth
+        let width = proposed.isFinite ? proposed : maxWidth
+        return CGSize(width: width, height: arrange(width, subviews).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let frames = arrange(bounds.width, subviews).frames
+        for (index, frame) in frames.enumerated() {
+            subviews[index].place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), anchor: .topLeading,
+                                  proposal: ProposedViewSize(width: frame.width, height: frame.height))
         }
     }
 }
@@ -63,12 +125,12 @@ extension CanvasSession {
     }
 }
 
-/// L'Atelier : sections à gauche, réglages au centre, bloc à dessin à droite ; Annuler ou valider (✓).
+/// Réglages du pinceau : zone d'essai en haut sur toute la largeur, onglets, puis les blocs de réglages côte à côte.
 struct BrushStudioView: View {
     @Bindable var session: CanvasSession
     @Environment(\.dismiss) private var dismiss
     @State private var draft: BrushSettings
-    @State private var section: StudioSection = .shape
+    @State private var group: StudioGroup = .tip
     @State private var clearToken = 0
     @State private var importing: (asGrain: Bool, invert: Bool)?
     @State private var showImporter = false
@@ -139,12 +201,15 @@ struct BrushStudioView: View {
     }
 
     var body: some View {
-        HStack(spacing: 0) {
-            sidebar
-            settingsColumn
-            pad
+        GeometryReader { geo in
+            VStack(spacing: 0) {
+                topBar
+                tryout.frame(height: Swift.max(180, geo.size.height * 0.3))
+                tabs
+                blocks
+            }
         }
-        .background(Color(white: 0.1).ignoresSafeArea())
+        .background(DockStyle.background.ignoresSafeArea())
         .environment(\.colorScheme, .dark)
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.image]) { result in
             guard case .success(let url) = result, let request = importing,
@@ -158,142 +223,165 @@ struct BrushStudioView: View {
         }
     }
 
-    // MARK: - Colonnes
+    // MARK: - Disposition
 
-    private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Atelier de pinceaux").font(.system(size: 26, weight: .bold)).foregroundStyle(.white.opacity(0.9))
-            if let image = FlatBrushPainter.preview(combined, width: 240, height: 80, radiusPixels: 16) {
-                Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fit)
-                    .padding(.vertical, 6)
-            }
+    /// Barre du haut : ce qu'on règle à gauche, quoi en faire à droite.
+    private var topBar: some View {
+        HStack(spacing: 10) {
+            barButton("Fermer sans garder", symbol: "xmark") { dismiss() }
+            Text(verbatim: combined.name).font(.system(size: 18, weight: .semibold)).lineLimit(1)
             if draft.secondary != nil || parkedPrimary != nil {
-                // Pinceau double : on règle l'un ou l'autre ; le bloc à dessin montre toujours les deux ensemble.
+                // Pinceau double : on règle l'un ou l'autre ; la zone d'essai montre toujours les deux ensemble.
                 Picker("Pinceau réglé", selection: Binding(get: { parkedPrimary != nil }, set: { editSecondary($0) })) {
                     Text("Principal").tag(false)
                     Text("Secondaire").tag(true)
                 }
                 .pickerStyle(.segmented)
+                .frame(width: 220)
             }
-            ScrollView {
-                VStack(spacing: 4) {
-                    ForEach(StudioSection.allCases) { s in
-                        Button { section = s } label: {
-                            HStack(spacing: 14) {
-                                Image(systemName: s.symbol).frame(width: 24)
-                                Text(s.label).font(.system(size: 18))
-                                Spacer()
-                            }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 11)
-                            .foregroundStyle(s == .materials ? Color.white.opacity(0.35) : Color.white.opacity(0.85))
-                            .background(RoundedRectangle(cornerRadius: 22).fill(section == s ? Color.accentColor : .clear))
-                        }
-                        .buttonStyle(.plain)
-                    }
+            Spacer(minLength: 0)
+            Menu {
+                Button(file == nil ? tr("Enregistrer dans Mes pinceaux") : tr("Enregistrer") + " « \(combined.name) »",
+                       systemImage: "square.and.arrow.down") { save() }
+                Button("Enregistrer une copie…", systemImage: "plus.square.on.square") {
+                    copyName = combined.name + " " + tr("copie")
+                    askingCopyName = true
                 }
+            } label: {
+                barLabel("Enregistrer", symbol: "square.and.arrow.down", filled: false)
+            }
+            .alert("Enregistrer une copie", isPresented: $askingCopyName) {
+                TextField("Nom du pinceau", text: $copyName)
+                Button("Annuler", role: .cancel) {}
+                Button("Enregistrer") { saveCopy(named: copyName) }
+            } message: {
+                Text("La copie rejoint Mes pinceaux ; le pinceau d'origine ne change pas.")
+            }
+            barButton("Peindre avec", symbol: "paintbrush.pointed", filled: true) {
+                session.settings = combined
+                session.showToast(combined.name)
+                dismiss()
             }
         }
-        .padding(22)
-        .frame(width: 300)
-        .background(RoundedRectangle(cornerRadius: 24).fill(Color(white: 0.15)).padding(8))
+        .foregroundStyle(.white)
+        .padding(.horizontal, 18)
+        .frame(height: 64)
     }
 
-    private var settingsColumn: some View {
+    private func barButton(_ title: String, symbol: String, filled: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) { barLabel(title, symbol: symbol, filled: filled) }.buttonStyle(.plain)
+    }
+
+    private func barLabel(_ title: String, symbol: String, filled: Bool) -> some View {
+        Label(tr(title), systemImage: symbol)
+            .font(.system(size: 15, weight: filled ? .semibold : .regular))
+            .lineLimit(1)
+            .foregroundStyle(filled ? DockStyle.background : Color.white)
+            .padding(.horizontal, 14)
+            .frame(height: 44)
+            .background(RoundedRectangle(cornerRadius: 13).fill(filled ? Color.white : Color.white.opacity(0.09)))
+            .contentShape(Rectangle())
+    }
+
+    /// Zone d'essai sur toute la largeur : on y trace pendant qu'on règle.
+    private var tryout: some View {
+        BrushPadView(settings: combined, clearToken: clearToken)
+            .clipShape(RoundedRectangle(cornerRadius: 18))
+            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Color.white.opacity(0.14)))
+            .overlay(alignment: .topLeading) {
+                Text("Trace ici pour essayer").font(.system(size: 13)).foregroundStyle(.white.opacity(0.5))
+                    .padding(14)
+                    .allowsHitTesting(false)
+            }
+            .overlay(alignment: .topTrailing) {
+                Button { clearToken += 1 } label: {
+                    Label("Vider", systemImage: "eraser")
+                        .font(.system(size: 14))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .frame(height: 40)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(DockStyle.background.opacity(0.85)))
+                }
+                .buttonStyle(.plain)
+                .padding(10)
+            }
+            .padding(.horizontal, 18)
+    }
+
+    private var tabs: some View {
+        HStack(spacing: 6) {
+            ForEach(StudioGroup.allCases) { item in
+                let chosen = group == item
+                Button { group = item } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: item.symbol).font(.system(size: 18)).frame(height: 22)
+                        Text(item.label).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                    }
+                    .foregroundStyle(chosen ? DockStyle.background : Color.white.opacity(0.9))
+                    .frame(maxWidth: 150)
+                    .frame(height: 54)
+                    .background(RoundedRectangle(cornerRadius: 14).fill(chosen ? Color.white : Color.white.opacity(0.07)))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(chosen ? .isSelected : [])
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
+    }
+
+    /// Un onglet d'un seul bloc étale ses cartes ; sinon chaque bloc garde son titre.
+    private var blocks: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text(parkedPrimary == nil ? draft.name : "\(combined.name) — secondaire")
-                    .font(.system(size: 26, weight: .semibold)).foregroundStyle(.white.opacity(0.75))
-                content
-            }
-            .padding(22)
-        }
-        .frame(width: 330)
-    }
-
-    private var pad: some View {
-        ZStack(alignment: .top) {
-            BrushPadView(settings: combined, clearToken: clearToken)
-                .ignoresSafeArea()
-            HStack(spacing: 14) {
-                Menu {
-                    Button("Effacer le bloc à dessin", systemImage: "trash") { clearToken += 1 }
-                } label: {
-                    Label("Bloc à dessin", systemImage: "scribble.variable")
-                        .font(.system(size: 18, weight: .semibold))
-                        .padding(.horizontal, 18).padding(.vertical, 11)
-                        .background(Capsule().stroke(Color.white.opacity(0.2)))
-                }
-                Spacer()
-                Menu {
-                    Button(file == nil ? "Enregistrer dans Mes pinceaux" : "Enregistrer « \(combined.name) »",
-                           systemImage: "square.and.arrow.down") { save() }
-                    Button("Enregistrer une copie…", systemImage: "plus.square.on.square") {
-                        copyName = "\(combined.name) copie"
-                        askingCopyName = true
+            ColumnsLayout {
+                if group.sections.count == 1 {
+                    content(group.sections[0])
+                } else {
+                    ForEach(group.sections) { section in
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(section.label).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white.opacity(0.65))
+                            content(section)
+                        }
                     }
-                } label: {
-                    Label("Enregistrer", systemImage: "square.and.arrow.down")
-                        .font(.system(size: 18, weight: .semibold))
-                        .padding(.horizontal, 18).padding(.vertical, 11)
-                        .background(Capsule().stroke(Color.white.opacity(0.2)))
-                }
-                .alert("Enregistrer une copie", isPresented: $askingCopyName) {
-                    TextField("Nom du pinceau", text: $copyName)
-                    Button("Annuler", role: .cancel) {}
-                    Button("Enregistrer") { saveCopy(named: copyName) }
-                } message: {
-                    Text("La copie rejoint Mes pinceaux ; le pinceau d'origine ne change pas.")
-                }
-                Button("Annuler") { dismiss() }
-                    .font(.system(size: 18))
-                    .padding(.horizontal, 18).padding(.vertical, 11)
-                    .background(Capsule().stroke(Color.white.opacity(0.2)))
-                Button {
-                    session.settings = combined
-                    session.showToast(combined.name)
-                    dismiss()
-                } label: {
-                    Image(systemName: "checkmark").font(.system(size: 22, weight: .bold)).foregroundStyle(.white)
-                        .frame(width: 54, height: 54).background(Circle().fill(Color.accentColor))
                 }
             }
-            .foregroundStyle(.white.opacity(0.9))
-            .padding(20)
+            .padding(.horizontal, 18)
+            .padding(.bottom, 24)
         }
+        .id(group)
     }
 
-    // MARK: - Sections
+    // MARK: - Blocs
 
-    @ViewBuilder private var content: some View {
+    @ViewBuilder private func content(_ section: StudioSection) -> some View {
         switch section {
-        case .strokePath: strokePath
-        case .stabilization: stabilization
-        case .taper: taper
         case .shape: shape
         case .grain: grain
-        case .rendering: rendering
-        case .wetMix: wetMix
-        case .colorDynamics: colorDynamics
-        case .dynamics: dynamics
+        case .spacing: strokePath
+        case .ends: taper
+        case .steadiness: stabilization
+        case .variation: dynamics
         case .pencil: pencil
-        case .properties: properties
-        case .materials: upcoming("Métal et rugosité servent aux modèles 3D (réglages lus dans certains pinceaux importés) : sans effet sur la peinture d'un panorama.")
-        case .preview: previewSection
+        case .rendering: rendering
+        case .wet: wetMix
+        case .color: colorDynamics
         case .about: about
+        case .preview: previewSection
+        case .limits: properties
         }
     }
 
     private var rendering: some View {
         Group {
             StudioCard {
-                Text("Mode de rendu").font(.headline)
-                Picker("Mode de rendu", selection: $draft.rendering) {
+                Text("Quand le trait repasse sur lui-même").font(.headline)
+                Picker("Recouvrement", selection: $draft.rendering) {
                     ForEach(BrushRendering.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
                 .pickerStyle(.inline)
                 .labelsHidden()
-                Text("Glacis léger et uniforme : un trait ne fonce pas là où il repasse sur lui-même. Intense et épais : il s'accumule.")
+                Text("Voile : un trait ne fonce pas là où il repasse sur lui-même. Couches : il s'accumule.")
                     .font(.caption).foregroundStyle(.white.opacity(0.5))
             }
             StudioCard {
@@ -307,8 +395,8 @@ struct BrushStudioView: View {
                     .font(.caption).foregroundStyle(.white.opacity(0.5))
             }
             StudioCard {
-                Toggle("Mode de fusion : Multiplier", isOn: $draft.multiplyBlend)
-                Text("La couleur fonce la peinture déjà posée au lieu de la couvrir, comme de l'encre ou de l'aquarelle (Minke). Sur une zone vide, rien ne change.")
+                Toggle("Foncer la peinture dessous", isOn: $draft.multiplyBlend)
+                Text("La couleur fonce la peinture déjà posée au lieu de la couvrir, comme de l'encre ou de l'aquarelle. Sur une zone vide, rien ne change.")
                     .font(.caption).foregroundStyle(.white.opacity(0.5))
             }
             if parkedPrimary == nil {
@@ -339,17 +427,17 @@ struct BrushStudioView: View {
     private var wetMix: some View {
         Group {
             StudioCard {
-                StudioSlider("Dilution", value: $draft.wetDilution, range: 0...1)
-                StudioSlider("Charge", value: $draft.wetCharge, range: 0...1)
-                StudioSlider("Attaque", value: $draft.wetAttack, range: 0...1)
-                StudioSlider("Tirage", value: $draft.wetPull, range: 0...1)
-                StudioSlider("Grade", value: $draft.wetGrade, range: 0...1)
+                StudioSlider("Eau", value: $draft.wetDilution, range: 0...1)
+                StudioSlider("Réserve de peinture", value: $draft.wetCharge, range: 0...1)
+                StudioSlider("Adhérence", value: $draft.wetAttack, range: 0...1)
+                StudioSlider("Entraînement", value: $draft.wetPull, range: 0...1)
+                StudioSlider("Marque du grain", value: $draft.wetGrade, range: 0...1)
                 StudioSlider("Flou", value: $draft.wetBlur, range: 0...1)
                 StudioSlider("Variation du flou", value: $draft.wetBlurJitter, range: 0...1)
-                StudioSlider("Variation d'humidité", value: $draft.wetnessJitter, range: 0...1)
+                StudioSlider("Variation de l'eau", value: $draft.wetnessJitter, range: 0...1)
             }
             StudioCard {
-                Text("Le pinceau se mélange à la peinture déjà posée sur le calque : la dilution l'éclaircit et lui fait prendre la couleur de la toile, le tirage traîne cette couleur, la charge fixe la longueur avant que le pinceau soit vide (lever le stylet le recharge). Tout part de la dilution : à 0 (et sans flou), les autres réglages n'ont aucun effet. L'aperçu ci-dessous ne montre pas le mélange : essaie sur la toile.")
+                Text("Le pinceau se mélange à la peinture déjà posée sur le calque : l'eau l'éclaircit et lui fait prendre la couleur de la toile, l'entraînement traîne cette couleur, la réserve fixe la longueur avant que le pinceau soit vide (lever le stylet le recharge). Sans eau ni flou, les autres réglages n'ont aucun effet. La zone d'essai ne montre pas le mélange : essaie sur la toile.")
                     .font(.caption).foregroundStyle(.white.opacity(0.5))
             }
         }
@@ -454,13 +542,13 @@ struct BrushStudioView: View {
                     }
                 }
                 Picker("Comportement", selection: $draft.grainMoving) {
-                    Text("Mobile").tag(true)
-                    Text("Texturé").tag(false)
+                    Text("Avec le pinceau").tag(true)
+                    Text("Sur la toile").tag(false)
                 }
                 .pickerStyle(.segmented)
                 if draft.grainMoving {
                     StudioSlider("Mouvement", value: $draft.grainMovement, range: 0...1) { v in
-                        v <= 0 ? "Glisse" : v >= 1 ? "Rouleau" : "\(Int((v * 100).rounded())) %"
+                        v <= 0 ? tr("Entraîné") : v >= 1 ? tr("Posé") : "\(Int((v * 100).rounded())) %"
                     }
                 }
             }
@@ -504,13 +592,13 @@ struct BrushStudioView: View {
                     .font(.caption).foregroundStyle(.white.opacity(0.5))
             }
             StudioCard {
-                Text("Stabilisation").font(.headline)
+                Text("Moyenne").font(.headline)
                 StudioSlider("Quantité", value: $draft.stabilization, range: 0...1)
                 Text("Moyenne des derniers points : gomme les tremblements, surtout quand on trace lentement.")
                     .font(.caption).foregroundStyle(.white.opacity(0.5))
             }
             StudioCard {
-                Text("Filtrage du mouvement").font(.headline)
+                Text("Anti-tremblement").font(.headline)
                 StudioSlider("Quantité", value: $draft.motionFiltering, range: 0...1)
                 Text("Ignore les petits écarts de la main autour du trait.")
                     .font(.caption).foregroundStyle(.white.opacity(0.5))
@@ -564,15 +652,15 @@ struct BrushStudioView: View {
                 StudioSlider("Opacité", value: $draft.tiltOpacity, range: 0...1)
                 StudioSlider("Taille", value: $draft.tiltSize, range: 0...2)
                 StudioSlider("Dégradé", value: $draft.tiltGradation, range: 0...1)
-                StudioSlider("Bavure", value: $draft.tiltBleed, range: 0...1)
+                StudioSlider("Diffusion", value: $draft.tiltBleed, range: 0...1)
                 StudioSlider("Rondeur", value: $draft.tiltRoundness, range: 0...1)
             }
             StudioCard {
                 Text("Pression (forme)").font(.headline)
-                StudioSlider("Bavure", value: $draft.pressureBleed, range: 0...1)
+                StudioSlider("Diffusion", value: $draft.pressureBleed, range: 0...1)
                 StudioSlider("Rondeur", value: $draft.pressureRoundness, range: 0...1)
                 Toggle("La forme suit l'azimut du Pencil", isOn: $draft.azimuthRotation)
-                Text("Azimut : la forme tourne avec la direction vers laquelle penche le Pencil (au doigt, la rotation habituelle). Rondeur : la forme s'écrase à pression légère ou Pencil couché (formes importées seulement). Bavure : bord adouci et grain plus marqué.")
+                Text("Azimut : la forme tourne avec la direction vers laquelle penche le Pencil (au doigt, la rotation habituelle). Rondeur : la forme s'écrase à pression légère ou Pencil couché (formes importées seulement). Diffusion : bord adouci et grain plus marqué.")
                     .font(.caption).foregroundStyle(.white.opacity(0.5))
             }
         }
@@ -584,7 +672,7 @@ struct BrushStudioView: View {
             StudioSlider("Taille minimale", value: $draft.minSizeDegrees, range: 0.05...10) { String(format: tr("%.2f°"), $0) }
             StudioSlider("Opacité maximale", value: $draft.maxOpacity, range: 0.05...1)
             StudioSlider("Opacité minimale", value: $draft.minOpacity, range: 0...1)
-            Text("Bornes des curseurs de taille et d'opacité de la toile.")
+            Text("Valeurs entre lesquelles la jauge de la toile se déplace.")
                 .font(.caption).foregroundStyle(.white.opacity(0.5))
         }
         .onChange(of: draft.maxSizeDegrees) { draft.radiusDegrees = min(draft.radiusDegrees, draft.maxSizeDegrees) }
@@ -596,7 +684,7 @@ struct BrushStudioView: View {
             if let image = FlatBrushPainter.preview(draft, width: 300, height: 120, radiusPixels: 24) {
                 Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fit)
             }
-            Text("Aperçu à taille fixe ; le bloc à dessin montre la taille réelle.")
+            Text("Aperçu à taille fixe ; la zone d'essai montre la taille réelle.")
                 .font(.caption).foregroundStyle(.white.opacity(0.5))
         }
     }
@@ -608,15 +696,15 @@ struct BrushStudioView: View {
                 TextField("Auteur", text: $draft.author)
             }
             StudioCard {
-                Button("Créer un point de réinitialisation") {
+                Button("Garder cette version") {
                     session.brushResetPoints[combined.name] = BrushResetPoint(settings: combined, date: Date())
                 }
                 if let point = session.brushResetPoints[combined.name] {
-                    Button("Réinitialiser le pinceau") {
+                    Button("Revenir à la version gardée") {
                         parkedPrimary = nil
                         draft = point.settings
                     }
-                    Text("Dernier point de réinitialisation : \(point.date.formatted(date: .numeric, time: .shortened))")
+                    Text("Version gardée le \(point.date.formatted(date: .numeric, time: .shortened))")
                         .font(.caption).foregroundStyle(.white.opacity(0.6))
                 }
             }
@@ -634,15 +722,9 @@ struct BrushStudioView: View {
         }
     }
 
-    private func upcoming(_ text: String) -> some View {
-        StudioCard {
-            Label("Bientôt", systemImage: "clock").font(.headline)
-            Text(tr(text)).font(.callout).foregroundStyle(.white.opacity(0.6))
-        }
-    }
 }
 
-/// Point de réinitialisation d'un pinceau (réglages et date).
+/// Version gardée d'un pinceau (réglages et date).
 struct BrushResetPoint {
     let settings: BrushSettings
     let date: Date
@@ -656,7 +738,7 @@ struct StudioCard<Content: View>: View {
         VStack(alignment: .leading, spacing: 12) { content }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 18).fill(Color(white: 0.17)))
+            .background(RoundedRectangle(cornerRadius: 16).fill(Color.white.opacity(0.06)))
             .foregroundStyle(.white.opacity(0.85))
     }
 }

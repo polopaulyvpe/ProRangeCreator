@@ -10,10 +10,10 @@ enum TransformMode: String, CaseIterable {
 
     var label: String {
         switch self {
-        case .freeform: tr("Freeform")
-        case .uniform: tr("Uniforme")
-        case .distort: tr("Déformation")
-        case .warp: tr("Déformer")
+        case .freeform: tr("Libre")
+        case .uniform: tr("Proportions")
+        case .distort: tr("Coins")
+        case .warp: tr("Maillage")
         }
     }
 
@@ -37,7 +37,7 @@ enum TransformHandle: Hashable {
     case rotate
     /// Poignée jaune : rotation de la boîte seule.
     case box
-    /// Maillage avancé : point de contrôle `j * 4 + i`.
+    /// Points du maillage : point de contrôle `j * 4 + i`.
     case mesh(Int)
 }
 
@@ -251,7 +251,7 @@ extension CanvasSession {
         case .move:
             var point = ndc
             if transformSnapping {
-                // Aimants : le déplacement suit l'axe horizontal ou vertical de l'écran le plus proche.
+                // Axe droit : le déplacement suit l'axe horizontal ou vertical de l'écran le plus proche.
                 let delta = ndc - drag.startNDC
                 point = abs(delta.x * viewSize.width) >= abs(delta.y * viewSize.height)
                     ? [ndc.x, drag.startNDC.y] : [drag.startNDC.x, ndc.y]
@@ -331,7 +331,7 @@ extension CanvasSession {
     /// Un huitième de tour dans le sens des aiguilles d'une montre.
     func rotateTransform45() { transform?.rotate(by: -.pi / 4) }
 
-    /// Adapter à la toile : le contenu remplit la vue (90 %), au centre de l'écran.
+    /// Cadrer : le contenu remplit la vue (90 %), au centre de l'écran.
     func fitTransformToView() {
         guard var t = transform, let center = view.direction(atNDC: .zero, aspect: lastAspect) else { return }
         let parameters = view.parameters(aspect: lastAspect)
@@ -372,10 +372,10 @@ struct TransformOverlay: View {
                             Path { $0.addLines(g.grid[i]) }.stroke(.black.opacity(0.7), lineWidth: 0.8)
                         }
                         if let stem = g.rotateStem {
-                            Path { $0.move(to: stem.0); $0.addLine(to: stem.1) }.stroke(Color.green, lineWidth: 1.5)
+                            Path { $0.move(to: stem.0); $0.addLine(to: stem.1) }.stroke(Color.white, lineWidth: 1.5)
                         }
                         if let stem = g.boxStem {
-                            Path { $0.move(to: stem.0); $0.addLine(to: stem.1) }.stroke(Color.orange, lineWidth: 1.5)
+                            Path { $0.move(to: stem.0); $0.addLine(to: stem.1) }.stroke(Color.white, lineWidth: 1.5)
                         }
                         ForEach(0..<g.handles.count, id: \.self) { i in
                             handleView(g.handles[i].handle).position(g.handles[i].point)
@@ -390,14 +390,25 @@ struct TransformOverlay: View {
         }
     }
 
+    /// Poignées blanches, chacune avec sa forme : coins et bords ronds, rotation avec sa flèche, boîte en losange.
     @ViewBuilder private func handleView(_ handle: TransformHandle) -> some View {
         switch handle {
         case .rotate:
-            Circle().fill(Color.green).overlay(Circle().stroke(.white, lineWidth: 1.5)).frame(width: 13, height: 13)
+            Image(systemName: "arrow.clockwise")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(DockStyle.background)
+                .frame(width: 24, height: 24)
+                .background(Circle().fill(.white))
+                .shadow(color: .black.opacity(0.5), radius: 2)
         case .box:
-            Rectangle().fill(Color.orange).overlay(Rectangle().stroke(.white, lineWidth: 1.2)).frame(width: 12, height: 12)
+            Rectangle().fill(.white)
+                .overlay(Rectangle().stroke(DockStyle.background, lineWidth: 2))
+                .frame(width: 13, height: 13)
+                .rotationEffect(.degrees(45))
         default:
-            Circle().fill(Color.accentColor).overlay(Circle().stroke(.white, lineWidth: 1.5)).frame(width: 13, height: 13)
+            Circle().fill(.white)
+                .overlay(Circle().stroke(DockStyle.background, lineWidth: 2))
+                .frame(width: 15, height: 15)
         }
     }
 }
@@ -407,80 +418,55 @@ struct SizeBadge: View {
     let size: SIMD2<Int>
 
     var body: some View {
-        Grid(alignment: .leading, horizontalSpacing: 40, verticalSpacing: 2) {
-            GridRow {
-                Text("Largeur").bold()
-                Text("\(size.x)px").foregroundStyle(.white.opacity(0.6))
-            }
-            GridRow {
-                Text("Hauteur").bold()
-                Text("\(size.y)px").foregroundStyle(.white.opacity(0.6))
-            }
-        }
-        .font(.system(size: 14))
-        .foregroundStyle(.white)
-        .padding(.horizontal, 18)
-        .padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color(white: 0.55).opacity(0.85)))
+        Text(verbatim: "\(size.x) × \(size.y) px")
+            .font(.system(size: 14, weight: .medium))
+            .monospacedDigit()
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14)
+            .frame(height: 34)
+            .background(Capsule().fill(DockStyle.background))
     }
 }
 
 // MARK: - Barre de l'outil Transformer
 
+/// Une seule rangée en bas, comme la sélection : la façon de déformer, les actions, puis remettre ou valider.
 struct TransformToolbar: View {
     @Bindable var session: CanvasSession
 
     var body: some View {
-        VStack(spacing: 14) {
-            HStack(spacing: 4) {
-                ForEach(TransformMode.allCases, id: \.self) { mode in
-                    Button { session.transformMode = mode } label: {
-                        Label(mode.label, systemImage: mode.symbol)
-                            .font(.system(size: 16))
-                            .padding(.horizontal, 18)
-                            .padding(.vertical, 8)
-                            .frame(minWidth: 150)
-                            .background(Capsule().fill(session.transformMode == mode ? Color.accentColor : .clear))
-                    }
-                    .buttonStyle(.plain)
+        HStack(spacing: 2) {
+            ForEach(TransformMode.allCases, id: \.self) { mode in
+                BarAction(mode.label, symbol: mode.symbol, highlighted: session.transformMode == mode) {
+                    session.transformMode = mode
                 }
             }
-            .padding(4)
-            .background(Capsule().fill(Color(white: 0.24)))
-
-            HStack(spacing: 0) {
-                if session.transformMode == .warp {
-                    BarAction("Maillage avancé", symbol: "square.grid.3x3.fill", highlighted: session.transformAdvancedMesh) {
-                        session.transformAdvancedMesh.toggle()
-                    }
-                } else {
-                    BarAction("Aimants", symbol: "bolt.circle.fill", highlighted: session.transformSnapping) {
-                        session.transformSnapping.toggle()
-                    }
+            BarSeparator()
+            if session.transformMode == .warp {
+                BarAction("Points", symbol: "circle.grid.3x3", highlighted: session.transformAdvancedMesh) {
+                    session.transformAdvancedMesh.toggle()
                 }
-                BarAction("Retourner horiz.", symbol: "flip.horizontal") { session.flipTransform(horizontally: true) }
-                BarAction("Retourner vertic.", symbol: "flip.horizontal") { session.flipTransform(horizontally: false) }
-                BarAction("Faire pivoter de 45°", symbol: "rotate.right") { session.rotateTransform45() }
-                BarAction("Adapter à la toile", symbol: "arrow.up.backward.and.arrow.down.forward") { session.fitTransformToView() }
-                Menu {
-                    Picker("Interpolation", selection: $session.transformFilter) {
-                        ForEach(ResamplingFilter.allCases, id: \.self) { Text($0.label).tag($0) }
-                    }
-                } label: {
-                    VStack(spacing: 5) {
-                        Image(systemName: "checkerboard.rectangle").font(.system(size: 21)).frame(height: 26)
-                        Text(session.transformFilter.label).font(.system(size: 14)).lineLimit(1).minimumScaleFactor(0.7)
-                    }
-                    .frame(maxWidth: .infinity)
+            } else {
+                BarAction("Axe droit", symbol: "ruler", highlighted: session.transformSnapping) {
+                    session.transformSnapping.toggle()
                 }
-                BarAction("Rétablir", symbol: "arrow.triangle.2.circlepath") { session.resetTransform() }
             }
+            BarAction("Miroir ↔", symbol: "arrow.left.and.right") { session.flipTransform(horizontally: true) }
+            BarAction("Miroir ↕", symbol: "arrow.up.and.down") { session.flipTransform(horizontally: false) }
+            BarAction("Tourner 45°", symbol: "rotate.right") { session.rotateTransform45() }
+            BarAction("Cadrer", symbol: "viewfinder") { session.fitTransformToView() }
+            Menu {
+                Picker("Interpolation", selection: $session.transformFilter) {
+                    ForEach(ResamplingFilter.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+            } label: {
+                BarCell(title: tr("Netteté"), symbol: "checkerboard.rectangle")
+            }
+            BarSeparator()
+            BarAction("Remettre", symbol: "arrow.counterclockwise") { session.resetTransform() }
+            BarAction("Valider", symbol: "checkmark") { session.applyTransform() }
         }
-        .foregroundStyle(.white)
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
-        .frame(maxWidth: 1040)
-        .background(RoundedRectangle(cornerRadius: 30).fill(Color(white: 0.15)))
+        .dockBackground()
         .environment(\.colorScheme, .dark)
     }
 }

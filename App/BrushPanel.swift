@@ -59,7 +59,7 @@ struct BrushEntry: Identifiable {
     var file: URL? = nil
 }
 
-/// Bibliothèque de pinceaux : catégories à gauche, aperçus de traits à droite (même organisation que Procreate).
+/// Bibliothèque de pinceaux : les jeux en haut, sur deux rangées, et les traits en grille dessous.
 struct BrushPanel: View {
     @Bindable var session: CanvasSession
     @State private var category = "Base"
@@ -76,7 +76,7 @@ struct BrushPanel: View {
         return names
     }
 
-    /// Encre : bord net, pointes effilées au début et à la fin, léger StreamLine, pression douce.
+    /// Encre : bord net, pointes effilées au début et à la fin, léger lissage, pression douce.
     static var ink: BrushSettings {
         var s = BrushSettings(radiusDegrees: 0.8, hardness: 1, spacing: 0.05, minimumSize: 0.05)
         s.name = "Encre"
@@ -111,94 +111,35 @@ struct BrushPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("Bibliothèque").font(.system(size: 28, weight: .bold)).foregroundStyle(.white.opacity(0.85))
+            HStack(spacing: 8) {
+                Text("Pinceaux").font(.system(size: 20, weight: .semibold)).foregroundStyle(.white.opacity(0.9))
                 Spacer()
-                Button {
-                    session.showBrushes = false
-                    session.showBrushLibrary = true
-                } label: {
-                    Image(systemName: "plus").font(.system(size: 26, weight: .regular)).foregroundStyle(.white.opacity(0.85))
-                }
-                .buttonStyle(.plain)
-            }
-            HStack(alignment: .top, spacing: 14) {
-                ScrollView {
-                    VStack(spacing: 8) {
-                        ForEach(categories, id: \.self) { name in
-                            Button { category = name } label: {
-                                HStack(spacing: 10) {
-                                    Image(systemName: symbol(name)).frame(width: 22)
-                                    Text(name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
-                                    Spacer(minLength: 0)
-                                }
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 14)
-                                .foregroundStyle(.white.opacity(0.85))
-                                .background(RoundedRectangle(cornerRadius: 12).fill(category == name ? Color.accentColor : Color(white: 0.27)))
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-                .frame(width: 180)
-                ScrollView {
-                    VStack(spacing: 6) {
-                        if ProCraftLibrary.sets.contains(where: { $0.name == category }), entries.isEmpty {
-                            ProgressView("Chargement des pinceaux…").padding()
-                        } else if entries.isEmpty {
-                            Text("Aucun pinceau enregistré. « + » pour en importer ou enregistrer le pinceau actuel.")
-                                .font(.callout).foregroundStyle(.white.opacity(0.6)).padding()
-                        }
-                        ForEach(entries) { entry in
-                            Button {
-                                session.choose(entry.settings, id: entry.id, file: entry.file)
-                                session.rememberRecentBrush(RecentBrush(id: entry.id, name: entry.name, settings: entry.settings, file: entry.file))
-                                session.showToast(entry.name)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(entry.name).font(.system(size: 16, weight: .semibold))
-                                    BrushStrokePreview(id: entry.id, settings: entry.settings)
-                                }
-                                .foregroundStyle(.white.opacity(0.9))
-                                .padding(12)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(RoundedRectangle(cornerRadius: 12).fill(isCurrent(entry) ? Color.accentColor : .clear))
-                            }
-                            .buttonStyle(.plain)
-                            .contextMenu {
-                                Button("Modifier dans l'Atelier", systemImage: "slider.horizontal.3") {
-                                    session.choose(entry.settings, id: entry.id, file: entry.file)
-                                    session.rememberRecentBrush(RecentBrush(id: entry.id, name: entry.name, settings: entry.settings, file: entry.file))
-                                    session.showBrushes = false
-                                    session.showBrushStudio = true
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            HStack {
-                Button {
+                headerButton("Régler", symbol: "slider.horizontal.3") {
                     session.showBrushes = false
                     session.showBrushStudio = true
-                } label: {
-                    Label("Atelier de pinceaux…", systemImage: "slider.horizontal.3")
-                        .font(.callout)
                 }
-                Spacer()
-                Button {
+                headerButton("Importer, enregistrer", symbol: "square.and.arrow.down") {
                     session.showBrushes = false
                     session.showBrushLibrary = true
-                } label: {
-                    Label("Importer, enregistrer…", systemImage: "square.and.arrow.down")
-                        .font(.callout)
                 }
             }
+            categoryStrip
+            ScrollView {
+                if ProCraftLibrary.sets.contains(where: { $0.name == category }), entries.isEmpty {
+                    ProgressView("Chargement des pinceaux…").frame(maxWidth: .infinity).padding(40)
+                } else if entries.isEmpty {
+                    Text("Aucun pinceau enregistré. « Importer, enregistrer » en ajoute un, ou garde le pinceau actuel.")
+                        .font(.callout).foregroundStyle(.white.opacity(0.6)).padding()
+                }
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 2), spacing: 10) {
+                    ForEach(entries) { entry in tile(entry) }
+                }
+            }
+            .id(category)
         }
-        .padding(20)
-        .frame(width: 540, height: 640)
-        .background(Color(white: 0.2))
+        .padding(18)
+        .frame(width: 560, height: 640)
+        .background(DockStyle.background)
         .environment(\.colorScheme, .dark)
         .presentationCompactAdaptation(.popover)
         .onAppear { saved = session.listBrushes() }
@@ -206,6 +147,97 @@ struct BrushPanel: View {
             guard let set = ProCraftLibrary.sets.first(where: { $0.name == category }), procraft[set.id] == nil else { return }
             procraft[set.id] = await ProCraftLibrary.load(set)
         }
+    }
+
+    private func headerButton(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(tr(title), systemImage: symbol)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 12)
+                .frame(height: 38)
+                .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.09)))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Les jeux sur deux rangées qui défilent ; le bouton de droite les liste tous, pour sauter directement à l'un d'eux.
+    private var categoryStrip: some View {
+        ScrollViewReader { proxy in
+            HStack(spacing: 10) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHGrid(rows: [GridItem(.fixed(38), spacing: 8), GridItem(.fixed(38))], spacing: 8) {
+                        ForEach(categories, id: \.self) { name in chip(name).id(name) }
+                    }
+                }
+                Menu {
+                    ForEach(categories, id: \.self) { name in
+                        Button(tr(name), systemImage: symbol(name)) {
+                            category = name
+                            withAnimation { proxy.scrollTo(name, anchor: .center) }
+                        }
+                    }
+                } label: {
+                    Image(systemName: "list.bullet")
+                        .font(.system(size: 18))
+                        .foregroundStyle(.white)
+                        .frame(width: 46, height: 84)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.09)))
+                }
+                .accessibilityLabel(Text(tr("Tous les jeux")))
+            }
+            .frame(height: 84)
+            .onAppear { proxy.scrollTo(category, anchor: .center) }
+        }
+    }
+
+    private func chip(_ name: String) -> some View {
+        let chosen = category == name
+        return Button { category = name } label: {
+            HStack(spacing: 7) {
+                Image(systemName: symbol(name)).font(.system(size: 14))
+                Text(tr(name)).font(.system(size: 14, weight: .medium)).lineLimit(1).fixedSize()
+            }
+            .foregroundStyle(chosen ? DockStyle.background : Color.white.opacity(0.9))
+            .padding(.horizontal, 12)
+            .frame(height: 38)
+            .background(RoundedRectangle(cornerRadius: 12).fill(chosen ? Color.white : Color.white.opacity(0.09)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+
+    /// Un pinceau : son trait, puis son nom.
+    private func tile(_ entry: BrushEntry) -> some View {
+        let current = isCurrent(entry)
+        return Button { pick(entry) } label: {
+            VStack(spacing: 8) {
+                BrushStrokePreview(id: entry.id, settings: entry.settings)
+                Text(entry.name).font(.system(size: 14)).lineLimit(1)
+            }
+            .foregroundStyle(.white.opacity(0.9))
+            .padding(12)
+            .frame(maxWidth: .infinity)
+            .background(RoundedRectangle(cornerRadius: 14).fill(Color.white.opacity(current ? 0.18 : 0.05)))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.white.opacity(current ? 0.95 : 0), lineWidth: 2))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button("Régler ce pinceau", systemImage: "slider.horizontal.3") {
+                pick(entry)
+                session.showBrushes = false
+                session.showBrushStudio = true
+            }
+        }
+    }
+
+    private func pick(_ entry: BrushEntry) {
+        session.choose(entry.settings, id: entry.id, file: entry.file)
+        session.rememberRecentBrush(RecentBrush(id: entry.id, name: entry.name, settings: entry.settings, file: entry.file))
+        session.showToast(entry.name)
     }
 
     private func isCurrent(_ entry: BrushEntry) -> Bool {

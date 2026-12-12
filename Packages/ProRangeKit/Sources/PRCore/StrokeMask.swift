@@ -2,7 +2,7 @@ import simd
 
 /// Rendu d'un trait (Atelier > Rendu). Le trait est d'abord accumulé dans un masque (voir `StrokeMask`),
 /// puis posé sur le calque en une fois : un glacis ne s'assombrit pas là où le trait repasse sur lui-même.
-/// Les noms reprennent ceux de Procreate ; leur comportement est le nôtre (son moteur n'est pas documenté) :
+/// Les noms affichés sont les nôtres ; les valeurs enregistrées n'ont pas changé, pour relire les anciens pinceaux :
 /// - glacis léger : le trait plafonne à l'opacité de chaque tampon, le flux le fait monter vers ce plafond ;
 /// - glacis uniforme : idem, flux sans effet de la pression ;
 /// - glacis intense : les tampons s'accumulent sans plafond (le comportement d'avant le masque) ;
@@ -13,12 +13,12 @@ public enum BrushRendering: String, CaseIterable, Codable, Sendable {
 
     public var label: String {
         switch self {
-        case .lightGlaze: tr("Glacis léger")
-        case .uniformGlaze: tr("Glacis uniforme")
-        case .intenseGlaze: tr("Glacis intense")
-        case .heavyGlaze: tr("Glacis épais")
-        case .uniformBlending: tr("Mélange uniforme")
-        case .intenseBlending: tr("Mélange intense")
+        case .lightGlaze: tr("Voile léger")
+        case .uniformGlaze: tr("Voile régulier")
+        case .intenseGlaze: tr("Couches")
+        case .heavyGlaze: tr("Couches épaisses")
+        case .uniformBlending: tr("Voile frais")
+        case .intenseBlending: tr("Couches fraîches")
         }
     }
 

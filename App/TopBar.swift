@@ -338,7 +338,7 @@ struct ProjectPanel: View {
 
 // MARK: - Briques des panneaux
 
-/// Panneau flottant sombre à coins arrondis, titre en gras.
+/// Panneau flottant sombre à coins arrondis, titre en haut.
 struct PanelContainer<Content: View>: View {
     let title: String
     let width: CGFloat
@@ -347,14 +347,14 @@ struct PanelContainer<Content: View>: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text(tr(title)).font(.system(size: 28, weight: .bold)).foregroundStyle(.white.opacity(0.85))
+                Text(tr(title)).font(.system(size: 20, weight: .semibold)).foregroundStyle(.white.opacity(0.9))
                 content
             }
             .padding(20)
         }
         .frame(width: width)
         .frame(maxHeight: 700)
-        .background(Color(white: 0.2))
+        .background(DockStyle.background)
         .environment(\.colorScheme, .dark)
         .presentationCompactAdaptation(.popover)
     }
@@ -377,7 +377,7 @@ struct PanelSection<Content: View>: View {
 
     var body: some View {
         VStack(spacing: 0) { content }
-            .background(RoundedRectangle(cornerRadius: 14).fill(Color(white: 0.15)))
+            .background(RoundedRectangle(cornerRadius: 14).fill(Color.white.opacity(0.07)))
     }
 }
 

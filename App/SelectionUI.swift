@@ -9,8 +9,8 @@ enum SelectionKind: String, CaseIterable {
 
     var label: String {
         switch self {
-        case .automatic: tr("Automatique")
-        case .freehand: tr("À main levée")
+        case .automatic: tr("Auto")
+        case .freehand: tr("Lasso")
         case .rectangle: tr("Rectangle")
         case .ellipse: tr("Ellipse")
         }
@@ -20,13 +20,13 @@ enum SelectionKind: String, CaseIterable {
         switch self {
         case .automatic: "wand.and.stars"
         case .freehand: "lasso"
-        case .rectangle: "rectangle.fill"
-        case .ellipse: "oval.fill"
+        case .rectangle: "rectangle.dashed"
+        case .ellipse: "circle.dashed"
         }
     }
 }
 
-/// Sélection mise de côté (Enregistrer et charger), le temps de la session.
+/// Sélection mise de côté (« Gardées »), le temps de la session.
 struct SavedSelection: Identifiable {
     let id = UUID()
     let name: String
@@ -214,10 +214,10 @@ extension CanvasSession {
 
     func featherSelection(degrees: Double) {
         guard hasSelection, degrees > 0 else { return }
-        recordSelection("Contour progressif") { $0.feather(radius: degrees * .pi / 180) }
+        recordSelection("Adoucir le bord") { $0.feather(radius: degrees * .pi / 180) }
     }
 
-    /// Remplissage de couleur : la sélection est peinte de la couleur courante sur le calque actif.
+    /// Peindre : la sélection est peinte de la couleur courante sur le calque actif.
     func fillSelectionWithColor() {
         guard hasSelection, let selection, let target = editTarget else { return }
         strokeCancelled()
@@ -236,7 +236,7 @@ extension CanvasSession {
         }
         let deltas = target.endOperation()
         guard !deltas.isEmpty else { return }
-        history.record(HistoryEntry(name: "Remplissage de couleur", layerID: target.id, deltas: deltas))
+        history.record(HistoryEntry(name: "Peindre la sélection", layerID: target.id, deltas: deltas))
         canvas?.invalidate(touched, layerID: target.id)
         refreshHistory()
         rememberColor()
@@ -255,7 +255,7 @@ extension CanvasSession {
         showLayers = false
     }
 
-    /// Copier et coller : le contenu sélectionné part sur un nouveau calque, au-dessus, prêt à être transformé.
+    /// Dupliquer : le contenu sélectionné part sur un nouveau calque, au-dessus, prêt à être transformé.
     func copyPasteSelection() {
         guard hasSelection, let selection, let source = readTarget, stack.canAddLayer else { return }
         strokeCancelled()
@@ -268,7 +268,7 @@ extension CanvasSession {
         selection.layer.beginOperation()
         selection.clear()
         let selectionDeltas = selection.layer.endOperation()
-        history.record(HistoryEntry(name: "Copier et coller", layerID: layer.id, deltas: deltas, structure: (before, stack.items),
+        history.record(HistoryEntry(name: "Dupliquer la sélection", layerID: layer.id, deltas: deltas, structure: (before, stack.items),
                                     otherLayers: selectionDeltas.isEmpty ? [] : [(selection.layer.id, selectionDeltas)]))
         refreshHistory()
         selectionUpdated()
@@ -277,7 +277,7 @@ extension CanvasSession {
         startTransform()
     }
 
-    /// Met la sélection de côté (Enregistrer et charger).
+    /// Met la sélection de côté (« Gardées »).
     func saveSelection() {
         guard hasSelection, let selection else { return }
         savedSelections.append(SavedSelection(name: "Sélection \(savedSelections.count + 1)", layer: selection.layer.duplicate()))
@@ -319,7 +319,7 @@ struct SelectionDragOverlay: View {
                     path.stroke(.white.opacity(0.7), lineWidth: 2.5)
                     path.stroke(.black, style: StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
                     if session.selectionKind == .freehand, let start = lasso.first {
-                        Circle().fill(Color(white: 0.78))
+                        Circle().fill(Color.white)
                             .frame(width: 18, height: 18)
                             .shadow(color: .black.opacity(0.25), radius: 1.5)
                             .position(start)
@@ -332,67 +332,73 @@ struct SelectionDragOverlay: View {
 
 // MARK: - Barre de l'outil Sélection
 
-/// Barre du bas de l'outil Sélection : la forme du tracé, puis les actions.
+/// Une seule rangée en bas : la forme du tracé, ajouter ou enlever, puis les actions. Ce qui est actif est blanc.
 struct SelectionToolbar: View {
     @Bindable var session: CanvasSession
 
     var body: some View {
-        VStack(spacing: 14) {
-            HStack(spacing: 4) {
-                ForEach(SelectionKind.allCases, id: \.self) { kind in
-                    Button {
-                        if session.selectionKind == .freehand, kind != .freehand { session.lassoPoints = [] }
-                        session.selectionKind = kind
-                    } label: {
-                        Label(kind.label, systemImage: kind.symbol)
-                            .font(.system(size: 16))
-                            .padding(.horizontal, 18)
-                            .padding(.vertical, 8)
-                            .frame(minWidth: 150)
-                            .background(Capsule().fill(session.selectionKind == kind ? Color.accentColor : .clear))
-                    }
-                    .buttonStyle(.plain)
+        HStack(spacing: 2) {
+            ForEach(SelectionKind.allCases, id: \.self) { kind in
+                BarAction(kind.label, symbol: kind.symbol, highlighted: session.selectionKind == kind) {
+                    if session.selectionKind == .freehand, kind != .freehand { session.lassoPoints = [] }
+                    session.selectionKind = kind
                 }
             }
-            .padding(4)
-            .background(Capsule().fill(Color(white: 0.24)))
-
-            HStack(spacing: 0) {
-                BarAction("Ajouter", symbol: "plus.rectangle.fill", highlighted: session.selectionCombine == .add) {
-                    session.selectionCombine = .add
-                }
-                BarAction("Enlever", symbol: "minus.rectangle.fill", highlighted: session.selectionCombine == .subtract) {
-                    session.selectionCombine = .subtract
-                }
-                BarAction("Inverser", symbol: "square.lefthalf.filled", enabled: session.hasSelection) { session.invertSelection() }
-                BarAction("Copier et coller", symbol: "circle.lefthalf.filled", enabled: session.hasSelection) {
-                    session.copyPasteSelection()
-                }
-                BarAction("Contour progressif", symbol: "circle.dashed.inset.filled", enabled: session.hasSelection) {
-                    session.showFeather = true
-                }
+            BarSeparator()
+            BarAction("Ajouter", symbol: "plus", highlighted: session.selectionCombine == .add) {
+                session.selectionCombine = .add
+            }
+            BarAction("Enlever", symbol: "minus", highlighted: session.selectionCombine == .subtract) {
+                session.selectionCombine = .subtract
+            }
+            BarSeparator()
+            BarAction("Inverser", symbol: "arrow.left.arrow.right", enabled: session.hasSelection) { session.invertSelection() }
+            BarAction("Adoucir", symbol: "camera.filters", enabled: session.hasSelection) { session.showFeather = true }
                 .popover(isPresented: $session.showFeather) { FeatherPanel(session: session) }
-                BarAction("Enregistrer et charger", symbol: "heart.fill") { session.showSavedSelections = true }
-                    .popover(isPresented: $session.showSavedSelections) { SavedSelectionsPanel(session: session) }
-                BarAction("Remplissage de couleur", symbol: "drop.fill", highlighted: session.selectionColorFill) {
-                    session.selectionColorFill.toggle()
-                    if session.selectionColorFill { session.fillSelectionWithColor() }
-                }
-                BarAction("Effacer", symbol: "xmark.square", enabled: session.hasSelection || !session.lassoPoints.isEmpty) {
-                    session.clearSelection()
-                }
+            BarAction("Dupliquer", symbol: "plus.square.on.square", enabled: session.hasSelection) { session.copyPasteSelection() }
+            BarAction("Peindre", symbol: "paintbrush", highlighted: session.selectionColorFill) {
+                session.selectionColorFill.toggle()
+                if session.selectionColorFill { session.fillSelectionWithColor() }
+            }
+            BarAction("Gardées", symbol: "bookmark") { session.showSavedSelections = true }
+                .popover(isPresented: $session.showSavedSelections) { SavedSelectionsPanel(session: session) }
+            BarAction("Vider", symbol: "xmark", enabled: session.hasSelection || !session.lassoPoints.isEmpty) {
+                session.clearSelection()
             }
         }
-        .foregroundStyle(.white)
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
-        .frame(maxWidth: 1180)
-        .background(RoundedRectangle(cornerRadius: 30).fill(Color(white: 0.15)))
+        .dockBackground()
         .environment(\.colorScheme, .dark)
     }
 }
 
-/// Action de barre du bas : icône au-dessus de son nom ; bleue quand elle est active, grisée quand elle est indisponible.
+/// Trait fin entre deux groupes d'une barre du bas.
+struct BarSeparator: View {
+    var body: some View {
+        Rectangle().fill(Color.white.opacity(0.25)).frame(width: 1, height: 30).padding(.horizontal, 4)
+    }
+}
+
+/// Case d'une barre du bas : icône au-dessus de son nom.
+struct BarCell: View {
+    let title: String
+    let symbol: String
+    var highlighted = false
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Image(systemName: symbol).font(.system(size: 19)).frame(height: 24)
+            Text(title).font(.system(size: 12)).lineLimit(1).minimumScaleFactor(0.65)
+        }
+        .foregroundStyle(highlighted ? DockStyle.background : Color.white)
+        .padding(.horizontal, 2)
+        .frame(minWidth: 44, maxWidth: 76)
+        .frame(height: 54)
+        .background(RoundedRectangle(cornerRadius: 13).fill(highlighted ? Color.white : Color.clear))
+        .contentShape(Rectangle())
+    }
+}
+
+/// Action d'une barre du bas ; grisée quand elle est indisponible.
 struct BarAction: View {
     let title: String
     let symbol: String
@@ -409,31 +415,22 @@ struct BarAction: View {
     }
 
     var body: some View {
-        Button(action: action) {
-            VStack(spacing: 5) {
-                Image(systemName: symbol)
-                    .font(.system(size: 21))
-                    .foregroundStyle(highlighted ? Color.accentColor : .white)
-                    .frame(height: 26)
-                Text(tr(title)).font(.system(size: 14)).lineLimit(1).minimumScaleFactor(0.7)
-            }
-            .frame(maxWidth: .infinity)
+        Button(action: action) { BarCell(title: tr(title), symbol: symbol, highlighted: highlighted) }
+            .buttonStyle(.plain)
             .opacity(enabled ? 1 : 0.35)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
+            .disabled(!enabled)
+            .accessibilityAddTraits(highlighted ? .isSelected : [])
     }
 }
 
-/// Contour progressif : quantité d'adoucissement du bord de la sélection.
+/// Adoucir : quantité d'adoucissement du bord de la sélection.
 struct FeatherPanel: View {
     @Bindable var session: CanvasSession
     @State private var amount = 20.0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Contour progressif").font(.headline)
+            Text("Adoucir le bord").font(.headline)
             HStack {
                 Text("Quantité")
                 Slider(value: $amount, in: 0...100, step: 1)
@@ -454,7 +451,7 @@ struct FeatherPanel: View {
     }
 }
 
-/// Enregistrer et charger : sélections mises de côté pendant la session.
+/// Sélections gardées pendant la session.
 struct SavedSelectionsPanel: View {
     @Bindable var session: CanvasSession
 
@@ -469,13 +466,13 @@ struct SavedSelectionsPanel: View {
                 }
                 .onDelete { session.savedSelections.remove(atOffsets: $0) }
                 if session.savedSelections.isEmpty {
-                    Text("Aucune sélection enregistrée.").foregroundStyle(.secondary)
+                    Text("Aucune sélection gardée.").foregroundStyle(.secondary)
                 }
             }
-            .navigationTitle("Sélections")
+            .navigationTitle("Sélections gardées")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                Button("Enregistrer", systemImage: "plus") { session.saveSelection() }
+                Button("Garder la sélection", systemImage: "plus") { session.saveSelection() }
                     .disabled(!session.hasSelection)
             }
         }

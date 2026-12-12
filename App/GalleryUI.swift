@@ -119,26 +119,35 @@ struct GallerySheet: View {
     private func reload() { projects = session.listProjects() }
 }
 
+/// Un projet : la bande panoramique, avec son nom et sa date posés en bas de l'image.
 struct ProjectCard: View {
     let project: ProjectInfo
     let isCurrent: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Group {
-                if let image = UIImage(contentsOfFile: project.url.appendingPathComponent(ProjectLibrary.thumbnailName).path) {
-                    Image(uiImage: image).resizable().aspectRatio(2, contentMode: .fit)
-                } else {
-                    Rectangle().fill(.quaternary).aspectRatio(2, contentMode: .fit)
-                        .overlay(Image(systemName: "globe").font(.largeTitle).foregroundStyle(.secondary))
-                }
+        Group {
+            if let image = UIImage(contentsOfFile: project.url.appendingPathComponent(ProjectLibrary.thumbnailName).path) {
+                Image(uiImage: image).resizable().aspectRatio(2, contentMode: .fit)
+            } else {
+                Rectangle().fill(.quaternary).aspectRatio(2, contentMode: .fit)
+                    .overlay(Image(systemName: "globe").font(.largeTitle).foregroundStyle(.secondary))
             }
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(isCurrent ? Color.accentColor : .clear, lineWidth: 3))
-            Text(project.name).font(.headline).lineLimit(1)
-            Text(project.modified, style: .relative).font(.caption).foregroundStyle(.secondary)
         }
-        .contentShape(Rectangle())
+        .overlay(alignment: .bottom) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(project.name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+                Spacer(minLength: 8)
+                Text(project.modified, style: .relative).font(.system(size: 13)).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14)
+            .padding(.bottom, 10)
+            .padding(.top, 30)
+            .background(LinearGradient(colors: [.black.opacity(0), .black.opacity(0.75)], startPoint: .top, endPoint: .bottom))
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Color.white.opacity(isCurrent ? 0.95 : 0.12), lineWidth: isCurrent ? 3 : 1))
+        .contentShape(RoundedRectangle(cornerRadius: 18))
     }
 }
 

@@ -70,9 +70,10 @@ Puis « Ajouter pour vérification ».
 
 ## Points à surveiller à la vérification
 
-- **Ressemblance avec Procreate** (règle 4.1, imitations) : l'interface de la toile est propre à l'app depuis le 2026-12-11 (les panneaux de couleur et de calques ont gardé leur organisation), avec nos
-  icônes et nos noms. Si Apple le reproche, la réponse est de modifier l'apparence (couleurs, disposition), pas de
-  retirer des fonctions.
+- **Ressemblance avec Procreate** (règle 4.1, imitations) : l'interface de la toile est propre à l'app
+  depuis le 2026-12-11, les couleurs, les calques, la galerie, les pinceaux et leurs réglages, la sélection et la transformation depuis
+  le 2026-12-12 (voir DECISIONS.md). Le risque est réduit, pas nul : un avis juridique reste utile, et le nom de l'app est à
+  décider. Si Apple reproche encore une ressemblance, modifier l'apparence (couleurs, disposition), pas retirer des fonctions.
 - **Pinceaux de ProCraft** : sous licence MIT, crédités dans l'app. ProCraft les a réglés d'après des types de pinceaux
   courants ; aucun fichier, nom ni image de Procreate n'y est.
 - **Mentions de Procreate, Photoshop, GIMP, Krita** : seulement pour dire quels fichiers l'app sait lire, avec la
