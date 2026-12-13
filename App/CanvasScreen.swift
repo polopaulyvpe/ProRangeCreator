@@ -79,6 +79,8 @@ final class CanvasSession {
     @ObservationIgnored var propertyEditID: UUID?
     // Interface (voir ToolDock.swift et TopBar.swift)
     var showingGallery = true
+    /// Scan de l'environnement avec la caméra (voir ScanUI.swift).
+    var showScan = false
     /// Réglage de taille en cours : un cercle montre la taille du pinceau sur la toile.
     var showSizePreview = false
     /// Panneau ouvert depuis la barre du projet.

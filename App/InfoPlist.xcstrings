@@ -1,6 +1,24 @@
 {
   "sourceLanguage" : "fr",
   "strings" : {
+    "NSCameraUsageDescription" : {
+      "comment" : "Message d'autorisation de la caméra (scan de l'environnement)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To scan your surroundings and turn them into a panorama you can paint. The images stay on your iPad."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour scanner ce qui t'entoure et en faire un panorama à peindre. Les images restent sur ton iPad."
+          }
+        }
+      }
+    },
     "NSPhotoLibraryAddUsageDescription" : {
       "comment" : "Message d'autorisation pour enregistrer dans Photos",
       "extractionState" : "manual",

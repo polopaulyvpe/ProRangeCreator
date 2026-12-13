@@ -93,6 +93,7 @@ Animation et performances (PRCore) : `AnimationTests` (ligne de temps et plage, 
 | `FrameAnimationTests` | Rotation autour de la verticale **exacte au pixel près** (couture comprise, décalages alignés ou non sur les tuiles, négatifs) ; cellules montrées à leur image, image vide après la dernière ; pistes d'opacité et de visibilité ; lacet : copie tournée, base intacte et enregistrée, cache vidé ; lumière animée demandée à l'écran, rastérisée à l'export = rendu direct ; pelures teintées (rouge avant, vert après) ; **projet v3 aller-retour** (cellules, pistes, ligne de temps, base et non l'image calculée) ; enregistrement incrémental ; duplication profonde ; **inclinaison et roulis** : copie tournée en parallèle = référence `rotateContent`, une lune inclinée de 30° est montée de 30°. `FrameAnimationBenchmarks` : temps d'une rotation et des pelures en 4K |
 | `LightToolsTests` | Anneau (trou au centre, plein dans la bande, rien au-delà) ; anneau et softbox en dégradé à **énergie constante** (2^EV quelle que soit la forme) ; dégradé plus fort en haut ; cache noir et opaque ; **extraction du soleil** d'un ciel peint (position à 0,3° près, taille, énergie à 0,2 EV, couleur) puis retrait (le ciel le remplace) ; rien dans un calque terne ; placement par le reflet (centre de la sphère chrome = derrière la caméra) ; anciennes lumières relues |
 | `HDRMergeTests` | Trois photos écrêtées à 1 (1/8, 1, 8, ordre mélangé) : expositions retrouvées, radiance retrouvée à 3 % sur 12 EV, valeurs au-delà de la photo la plus sombre gardées ; tailles différentes refusées |
+| `PanoramaScanTests` (PRImaging) | Les 40 repères couvrent toute la sphère à 24,5° près ; scène connue photographiée dans toutes les directions, expositions variées : retrouvée à 3 %, sans trou, lampe à 12 retrouvée à 10 % ; directions non vues transparentes ; erreur de suivi d'un degré corrigée ; recentrage |
 | `CameraPathTests` | Vue plate : la caméra visant une tache la met au centre, à l'opposé rien, décalée la tache est du bon côté ; interpolation de caméra par le plus court chemin ; exposition animée ; ligne de temps sans ces pistes relue |
 
 ## Mesures sur l'appareil
@@ -114,3 +115,8 @@ et à droite, déplacer, menu du calque actif) ; **Galerie** (créer, choisir la
 **Pinceaux** (défilement des jeux, « Tous les jeux », pinceau en cours entouré) ; **Réglages du pinceau** (essai pendant le réglage, six
 onglets en portrait et en paysage, pinceau double, enregistrer, « Peindre avec ») ; **sélection et transformation** (rangée entière
 visible en portrait, « Valider », poignées blanches lisibles sur fond clair et sombre).
+
+**Scan de l'environnement** (2026-12-13), à vérifier sur l'iPad : autorisation acceptée puis refusée ; ronds bien accrochés au décor en
+paysage et en portrait ; photo automatique ; flèche vers le prochain rond ; haut et bas du panorama ; raccords entre photos, dans une
+grande pièce et dans une petite ; fenêtre et lampe allumée (exposition baissée, elles ne sont plus blanches) ; arrêt avant la fin ; Annuler pendant l'assemblage ;
+depuis la galerie et depuis une toile ouverte ; durée de l'assemblage et mémoire en 8K.

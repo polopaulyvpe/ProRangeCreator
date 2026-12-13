@@ -102,6 +102,7 @@ struct GalleryScreen: View {
             Divider().padding(.vertical, 6)
             Button { showImporter = true } label: { SidebarLabel("Ouvrir un fichier", symbol: "folder") }
             PhotosPicker(selection: $photo, matching: .images) { SidebarLabel("Partir d'une photo", symbol: "photo") }
+            Button { session.showScan = true } label: { SidebarLabel("Scanner autour de soi", symbol: "camera.viewfinder") }
             Button { showTemplates = true } label: { SidebarLabel("Voir les exemples", symbol: "sparkles") }
             Spacer(minLength: 0)
         }

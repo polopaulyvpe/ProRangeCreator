@@ -707,6 +707,16 @@
         }
       }
     },
+    "Assemblage du panorama…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assembling the panorama…"
+          }
+        }
+      }
+    },
     "Assombrir" : {
       "localizations" : {
         "en" : {
@@ -1247,6 +1257,16 @@
         }
       }
     },
+    "Bouge un peu l'iPad pour qu'il se repère…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move the iPad a little so it can find its bearings…"
+          }
+        }
+      }
+    },
     "Bouton +" : {
       "localizations" : {
         "en" : {
@@ -1463,6 +1483,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Centered on the direction you were looking when it opened."
+          }
+        }
+      }
+    },
+    "Cet iPad ne sait pas suivre sa position dans la pièce : le scan n'y est pas possible." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This iPad cannot track its position in the room: scanning is not possible."
           }
         }
       }
@@ -3747,6 +3777,16 @@
         }
       }
     },
+    "Garder la puissance des lumières (HDR)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep the power of the lights (HDR)"
+          }
+        }
+      }
+    },
     "Garder la sélection" : {
       "localizations" : {
         "en" : {
@@ -4567,6 +4607,16 @@
         }
       }
     },
+    "L'app n'a pas le droit d'utiliser la caméra. Autorise-la dans Réglages, puis recommence." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The app is not allowed to use the camera. Allow it in Settings, then try again."
+          }
+        }
+      }
+    },
     "La caméra sert à l'export « Vidéo plate 16:9 » ; l'exposition s'applique aux deux vidéos." : {
       "localizations" : {
         "en" : {
@@ -4743,6 +4793,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The layer is locked"
+          }
+        }
+      }
+    },
+    "Le panorama n'a pas pu être assemblé. Recommence le scan." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The panorama could not be assembled. Please scan again."
           }
         }
       }
@@ -5617,6 +5677,16 @@
         }
       }
     },
+    "Ne bouge plus" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hold still"
+          }
+        }
+      }
+    },
     "Netteté" : {
       "localizations" : {
         "en" : {
@@ -5923,6 +5993,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Open"
+          }
+        }
+      }
+    },
+    "Ouvrir Réglages" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Settings"
           }
         }
       }
@@ -6347,6 +6427,16 @@
         }
       }
     },
+    "Plus doucement" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Slower"
+          }
+        }
+      }
+    },
     "Plus forte qu'un calque 16 bits (max 65 000) : écrêtée dans l'app, rendue à pleine puissance à l'export EXR 32 bits, TIFF 32 bits ou Radiance." : {
       "localizations" : {
         "en" : {
@@ -6677,6 +6767,16 @@
         }
       }
     },
+    "ProRange Creator ne collecte aucune donnée personnelle, n'utilise ni publicité ni pistage, et n'envoie rien sur Internet. Tes projets, pinceaux et réglages restent sur ton iPad, dans le dossier de l'app (visible dans l'app Fichiers). Les photos et fichiers que tu importes ne sont lus que lorsque tu les choisis. La caméra ne sert que pendant un scan, lancé par toi : ses images sont assemblées sur l'iPad, puis oubliées ; seul le panorama reste dans ton projet. Une image n'est enregistrée dans Photos que si tu le demandes depuis le menu de partage." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ProRange Creator collects no personal data, has no ads or tracking, and sends nothing over the internet. Your projects, brushes and settings stay on your iPad, in the app's folder (visible in the Files app). The photos and files you import are only read when you choose them. The camera is only used during a scan that you start: its images are assembled on the iPad, then discarded; only the panorama stays in your project. An image is only saved to Photos if you ask for it from the share sheet."
+          }
+        }
+      }
+    },
     "Protéger la transparence" : {
       "localizations" : {
         "en" : {
@@ -6733,6 +6833,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Four hues"
+          }
+        }
+      }
+    },
+    "Quitter" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leave"
+          }
+        }
+      }
+    },
+    "Quitter le scan ? Les photos prises seront perdues." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leave the scan? The photos taken will be lost."
           }
         }
       }
@@ -7107,6 +7227,16 @@
         }
       }
     },
+    "Reste à la même place et tourne sur toi-même. Vise chaque rond blanc sans bouger : la photo se prend toute seule. Commence par regarder ce que tu veux au centre du panorama." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stay in the same spot and turn around. Aim at each white dot and hold still: the photo is taken by itself. Start by facing what you want at the center of the panorama."
+          }
+        }
+      }
+    },
     "Retirer" : {
       "localizations" : {
         "en" : {
@@ -7243,6 +7373,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Back to a still layer"
+          }
+        }
+      }
+    },
+    "Reviens à ta place : tourne sur toi-même sans te déplacer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Go back to your spot: turn around without moving away"
+          }
+        }
+      }
+    },
+    "Reviens là où tu étais" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Go back to where you were"
           }
         }
       }
@@ -7573,6 +7723,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Backup"
+          }
+        }
+      }
+    },
+    "Scan" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan"
+          }
+        }
+      }
+    },
+    "Scanner autour de soi" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan around you"
           }
         }
       }
@@ -8577,6 +8747,16 @@
         }
       }
     },
+    "Tout est pris : touche Terminer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Everything is captured: tap Finish"
+          }
+        }
+      }
+    },
     "Tout libérer" : {
       "localizations" : {
         "en" : {
@@ -8717,12 +8897,32 @@
         }
       }
     },
+    "Trop sombre ou trop uni : vise un endroit avec plus de détails" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Too dark or too plain: aim at a spot with more detail"
+          }
+        }
+      }
+    },
     "Trou" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hole"
+          }
+        }
+      }
+    },
+    "Tu peux t'arrêter quand tu veux : ce qui n'est pas scanné reste vide, à toi de le peindre." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can stop whenever you want: what is not scanned stays empty, for you to paint."
           }
         }
       }
@@ -9133,6 +9333,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Empty the layer"
+          }
+        }
+      }
+    },
+    "Vise le rond blanc" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aim at the white dot"
           }
         }
       }

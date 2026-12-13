@@ -16,13 +16,14 @@ struct AppRootView: View {
     @Bindable var session: CanvasSession
 
     var body: some View {
-        Group {
+        ZStack {
             if session.showingGallery {
                 GalleryScreen(session: session)
             } else {
                 CanvasScreen(session: session)
             }
         }
+        .fullScreenCover(isPresented: $session.showScan) { ScanScreen(session: session) }
         .preferredColorScheme(session.colorScheme)
         .task { session.applyLaunchPreferences() }
     }

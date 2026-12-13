@@ -184,6 +184,7 @@ struct ProjectPanel: View {
                     PanelRowLabel("Insérer une photo")
                 }
                 .buttonStyle(.plain)
+                PanelRow("Scanner autour de soi") { session.menuSection = nil; session.showScan = true }
                 PanelRow("Ajouter du texte") { session.menuSection = nil; session.showTextSheet = true }
             }
             PanelSection {

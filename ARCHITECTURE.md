@@ -453,6 +453,11 @@ Méthode validée au point de contrôle :
   `StackCanvas.environment` en CGImage flottante 32 bits linéaire ; modèle importé mis à l'échelle, matériaux passés en PBR.
 - **Regard au gyroscope** (`App/ImmersiveUI.swift`) : `CMMotionManager` lu à chaque image dans `advance` (mode tiré, sans file).
 - **Fusion HDR** (`PRImaging/HDRMerge.swift`) : appelée par l'import quand plusieurs photos sont choisies.
+- **Scan de l'environnement** : `App/ScanUI.swift` (`ScanController` suit `ARSession` 30 fois par seconde sur le fil principal,
+  `ScanStore` garde les photos en JPEG et les assemble hors de ce fil, `insertScan` les pose sur la toile) ;
+  `PRImaging/PanoramaScan.swift` (`ScanPose`, `PanoramaAccumulator` : somme pondérée de radiances, `ScanAlignment` : petite rotation
+  par moindres carrés sur la luminance logarithmique, à deux finesses, `PanoramaStitcher`, `ScanTargets`). Le repère d'ARKit
+  (Y en haut, la caméra regarde −Z) est celui de l'app ; le cap de départ devient le centre du panorama.
 - **Animation** : pistes `pitch` et `roll` d'`ItemAnimation` (clé de cache `rotate`, `FrameEvaluator.rotatedCopy` en parallèle) ;
   `Timeline.exposure` et `Timeline.camera` (`CameraKey` : azimut, hauteur, champ vertical en degrés) ;
   `CameraProjection.render` (référence CPU de la vue plate) ; `AnimationExporter.exportCameraVideo` et `writeVideo` commun.

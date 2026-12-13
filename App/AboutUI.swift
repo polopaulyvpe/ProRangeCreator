@@ -23,7 +23,8 @@ struct AboutSheet: View {
                     ProRange Creator ne collecte aucune donnée personnelle, n'utilise ni publicité ni pistage, et n'envoie \
                     rien sur Internet. Tes projets, pinceaux et réglages restent sur ton iPad, dans le dossier de l'app \
                     (visible dans l'app Fichiers). Les photos et fichiers que tu importes ne sont lus que lorsque tu les \
-                    choisis. Une image n'est enregistrée dans Photos que si tu le demandes depuis le menu de partage.
+                    choisis. La caméra ne sert que pendant un scan, lancé par toi : ses images sont assemblées sur l'iPad, \
+                    puis oubliées ; seul le panorama reste dans ton projet. Une image n'est enregistrée dans Photos que si tu le demandes depuis le menu de partage.
                     """)
                     .font(.callout)
                 }
