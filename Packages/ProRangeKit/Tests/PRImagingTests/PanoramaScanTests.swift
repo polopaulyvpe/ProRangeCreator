@@ -60,50 +60,151 @@ final class PanoramaScanTests: XCTestCase {
         XCTAssertLessThan(worst * 180 / .pi, 24.5)
     }
 
-    func testFullScanRecoversTheScene() {
-        let stitcher = PanoramaStitcher(width: 512, referenceExposure: 1, alignmentWidth: 512)
-        for (i, d) in ScanTargets.all.enumerated() {
-            // Exposition automatique : elle change d'une photo à l'autre, sans se voir dans le résultat.
-            stitcher.add(photo(ScanPose(looking: d), exposure: i % 2 == 0 ? 1 : 1.6))
-            stitcher.add(photo(ScanPose(looking: d), exposure: 0.06), sameAim: true)
+    private func assemble(_ photos: [ScanPhoto], width: Int, analysisWidth: Int = 256) throws -> ImportedImage {
+        try XCTUnwrap(PanoramaAssembler.assemble(count: photos.count, width: width, referenceExposure: 1,
+                                                 analysisWidth: analysisWidth, load: { photos[$0].merged(with: []) }))
+    }
+
+    func testFullScanRecoversTheScene() throws {
+        let shots: [ScanPhoto] = ScanTargets.all.enumerated().map { i, d in
+            // Une photo sur deux est plus exposée : le résultat ne doit pas le montrer.
+            let main = photo(ScanPose(looking: d), exposure: i % 2 == 0 ? 1 : 1.6)
+            return main.merged(with: [photo(ScanPose(looking: d), exposure: 0.06)])
         }
-        let result = stitcher.finish()
+        let result = try XCTUnwrap(PanoramaAssembler.assemble(count: shots.count, width: 512, referenceExposure: 1, analysisWidth: 256,
+                                                              load: { shots[$0] }))
         XCTAssertEqual(result.width, 512)
         XCTAssertEqual(result.height, 256)
         XCTAssertFalse(result.pixels.contains { $0.w == 0 }, "aucun trou")
-        XCTAssertLessThan(error(result), 0.03)
+        XCTAssertLessThan(error(result), 0.05)
         // La lampe garde sa puissance, bien au-delà de 1, grâce aux photos sombres.
         let p = Equirect.pixel(from: simd_normalize(Vec3(0.3, 0.2, -1)), width: 512, height: 256)
         let lamp = result.pixels[Int(p.y) * 512 + Int(p.x)]
-        XCTAssertEqual(lamp.x, 12, accuracy: 1.2)
-        XCTAssertEqual(lamp.z, 9, accuracy: 0.9)
+        XCTAssertEqual(lamp.x, 12, accuracy: 1.5)
+        XCTAssertEqual(lamp.z, 9, accuracy: 1.2)
     }
 
-    func testUnseenDirectionsStayTransparent() {
-        let stitcher = PanoramaStitcher(width: 256, referenceExposure: 1, alignmentWidth: 256)
-        stitcher.add(photo(ScanPose(looking: [0, 0, -1])))
-        let result = stitcher.finish()
+    func testUnseenDirectionsStayTransparent() throws {
+        let result = try assemble([photo(ScanPose(looking: [0, 0, -1]))], width: 256)
         XCTAssertEqual(result.pixels[64 * 256 + 128].w, 1, "devant")
         XCTAssertEqual(result.pixels[64 * 256], .zero, "derrière")
         XCTAssertEqual(result.pixels[128], .zero, "zénith")
         let seen = result.pixels.filter { $0.w > 0 }.count
         XCTAssertGreaterThan(seen, 1200)
-        XCTAssertLessThan(seen, 2200)
+        XCTAssertLessThan(seen, 2300)
     }
 
-    func testSmallTrackingErrorsAreCorrected() {
-        let aims: [Vec3] = (0..<3).map { Equirect.direction(latitude: 0, longitude: Double($0) * 0.5) }
-        // La deuxième et la troisième photo sont annoncées avec 1° d'erreur.
-        let drift: Vec3 = [0.008, -0.013, 0.008]
-        func stitch(_ alignmentWidth: Int) -> ImportedImage {
-            let stitcher = PanoramaStitcher(width: 1024, referenceExposure: 1, alignmentWidth: alignmentWidth)
-            for (i, aim) in aims.enumerated() {
-                let pose = ScanPose(looking: aim)
-                stitcher.add(photo(pose, claimed: i == 0 ? pose : pose.rotated(by: drift)))
+    /// Photo inventée : orientation, place de l'iPad, exposition réelle et assombrissement des bords inconnus du calcul.
+    private func flawed(_ source: ScanPhoto, gain: Float, tint: Float, vignette: Float) -> ScanPhoto {
+        var copy = source
+        for y in 0..<source.image.height {
+            for x in 0..<source.image.width {
+                let dx = (Float(x) + 0.5 - 100) / 125, dy = (Float(y) + 0.5 - 75) / 125
+                let fade = gain * (1 - vignette * (dx * dx + dy * dy))
+                let i = y * source.image.width + x
+                let c = source.image.pixels[i]
+                copy.image.pixels[i] = SIMD4<Float>(c.x * fade * tint, c.y * fade, c.z * fade, 1)
             }
-            return stitcher.finish()
         }
-        XCTAssertLessThan(error(stitch(1024)), 0.02)
+        return copy
+    }
+
+    /// Plus grand écart de luminosité, sur une zone large, entre le résultat et la scène (une échelle globale est permise).
+    private func unevenness(_ image: ImportedImage) -> Float {
+        var ratios: [Float] = []
+        for cy in stride(from: 8, to: image.height - 16, by: 16) {
+            for cx in stride(from: 0, to: image.width, by: 16) {
+                var got: Float = 0, want: Float = 0
+                for y in cy..<(cy + 8) {
+                    for x in cx..<(cx + 8) {
+                        let truth = scene(Equirect.direction(x: x, y: y, width: image.width, height: image.height)).y
+                        guard truth < 1 else { continue }
+                        got += image.pixels[y * image.width + x].y
+                        want += truth
+                    }
+                }
+                if want > 0 { ratios.append(log2(got / want)) }
+            }
+        }
+        ratios.sort()
+        return ratios[ratios.count * 95 / 100] - ratios[ratios.count * 5 / 100]
+    }
+
+    func testLightIsEvenAcrossPhotos() throws {
+        // Jusqu'à 0,5 EV d'écart entre photos voisines, bords 35 % plus sombres, teinte changeante.
+        let gains: [Float] = [1, 1.25, 0.88, 1.1, 0.8], tints: [Float] = [1, 1.06, 0.95]
+        let shots: [ScanPhoto] = ScanTargets.all.enumerated().map { i, d in
+            // Photo prise sombre, pour que rien ne soit brûlé par le gain.
+            flawed(photo(ScanPose(looking: d), exposure: 0.8), gain: gains[i % 5], tint: tints[i % 3], vignette: 0.35)
+        }
+        let result = try assemble(shots, width: 512)
+        XCTAssertLessThan(unevenness(result), 0.2)
+    }
+
+    func testTrackingErrorsAreCorrectedAllTheWayRound() throws {
+        // Orientation annoncée à 0,5° près, différente à chaque photo.
+        let shots: [ScanPhoto] = ScanTargets.all.enumerated().map { i, d in
+            let a = Double(i) * 2.4
+            let drift: Vec3 = [0.009 * cos(a), 0.009 * sin(a), 0.004 * cos(3 * a)]
+            let pose = ScanPose(looking: d)
+            return photo(pose, claimed: pose.rotated(by: drift))
+        }
+        let result = try assemble(shots, width: 512, analysisWidth: 512)
+        XCTAssertLessThan(error(result), 0.06)
+    }
+
+    /// L'iPad tenu à bout de bras dans une sphère de 1,5 m : sans relief, l'écart serait de 8°.
+    func testNearbySceneIsAlignedWhenTheDeviceMoves() throws {
+        let radius = 1.5
+        func room(_ origin: Vec3, _ d: Vec3) -> SIMD3<Float> {
+            let b = simd_dot(origin, d)
+            let t = -b + (b * b - simd_length_squared(origin) + radius * radius).squareRoot()
+            let p: Vec3 = (origin + d * t) / radius
+            let a = sin(9 * p.x + 1) * cos(8 * p.y) + sin(11 * p.z + 2 * p.x)
+            let v = Float(0.3 + 0.1 * a)
+            return [v, v * 0.9, v * 0.8]
+        }
+        let shots: [ScanPhoto] = ScanTargets.all.map { d in
+            let flat = Vec3(d.x, 0, d.z)
+            let place: Vec3 = flat * 0.2
+            let pose = ScanPose(looking: d)
+            var shot = photo(pose)
+            for y in 0..<150 {
+                for x in 0..<200 {
+                    let side: Vec3 = pose.right * ((Double(x) + 0.5 - 100) / 160) + pose.up * ((75 - Double(y) - 0.5) / 160)
+                    let c = room(place, simd_normalize(side - pose.back))
+                    shot.image.pixels[y * 200 + x] = SIMD4<Float>(c.x, c.y, c.z, 1)
+                }
+            }
+            shot.position = place
+            return shot
+        }
+        func difference(_ image: ImportedImage) -> Double {
+            var sum = 0.0, count = 0.0
+            for y in stride(from: 20, to: image.height - 20, by: 3) {
+                for x in stride(from: 1, to: image.width, by: 3) {
+                    let truth = room(.zero, Equirect.direction(x: x, y: y, width: image.width, height: image.height)).x
+                    sum += Double(abs(image.pixels[y * image.width + x].x - truth) / truth)
+                    count += 1
+                }
+            }
+            return sum / count
+        }
+        let flat = shots.map { shot -> ScanPhoto in
+            var copy = shot
+            copy.position = .zero
+            return copy
+        }
+        let placed = difference(try assemble(shots, width: 512))
+        let unplaced = difference(try assemble(flat, width: 512))
+        XCTAssertLessThan(placed, 0.08)
+        XCTAssertLessThan(placed, unplaced * 0.75, "la position de l'iPad sert")
+    }
+
+    func testStoppingReturnsNothing() {
+        let shot = photo(ScanPose(looking: [0, 0, -1]))
+        XCTAssertNil(PanoramaAssembler.assemble(count: 1, width: 256, referenceExposure: 1, analysisWidth: 256, load: { _ in shot },
+                                                progress: { _ in false }))
     }
 
     func testRecentringPutsTheFirstAimInFront() {

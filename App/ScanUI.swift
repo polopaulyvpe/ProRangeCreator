@@ -10,7 +10,7 @@ import simd
 import SwiftUI
 
 // Scan de l'environnement : la caméra, guidée par le suivi 3D d'ARKit, photographie tout autour de soi ; les photos sont
-// assemblées en panorama (`PanoramaStitcher`) et posées sur un calque, prêt à être peint. ARKit suffit (pas de LiDAR).
+// assemblées en panorama (`PanoramaAssembler`) et posées sur un calque, prêt à être peint. ARKit suffit (pas de LiDAR).
 
 // MARK: - Photos gardées
 
@@ -21,6 +21,9 @@ struct ScanCapture: @unchecked Sendable {
     let center: SIMD2<Double>
     let pose: ScanPose
     let exposure: Double
+    /// Position de l'iPad par rapport au départ, en mètres.
+    let position: Vec3
+    /// Prise juste après la précédente, au même repère, avec une autre exposition.
     let sameAim: Bool
 }
 
@@ -41,6 +44,7 @@ actor ScanStore {
         let center: SIMD2<Double>
         let pose: ScanPose
         let exposure: Double
+        let position: Vec3
         let sameAim: Bool
     }
 
@@ -56,8 +60,13 @@ actor ScanStore {
                                                     options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: 0.95])
         else { return nil }
         let info = ScanInfo(focal: capture.focal, center: capture.center, pose: capture.pose,
-                            exposure: capture.exposure, sameAim: capture.sameAim)
+                            exposure: capture.exposure, position: capture.position, sameAim: capture.sameAim)
         let shot = Shot(data: data, capture: info)
+        // L'aperçu ne montre que les photos principales.
+        if capture.sameAim, !shots.isEmpty {
+            shots.append(shot)
+            return nil
+        }
         guard let photo = Self.decode(shot) else { return nil }
         shots.append(shot)
         // L'aperçu se règle sur la première photo.
@@ -68,23 +77,29 @@ actor ScanStore {
 
     /// Panorama final ; nil si on a quitté entre-temps ou si rien n'a été pris.
     func stitch(width: Int, progress: @escaping @Sendable (Double) -> Void) -> ImportedImage? {
-        let exposures = shots.filter { !$0.capture.sameAim }.map { $0.capture.exposure }.sorted()
-        guard !exposures.isEmpty else { return nil }
-        let stitcher = PanoramaStitcher(width: width, referenceExposure: exposures[exposures.count / 2])
-        for (i, shot) in shots.enumerated() {
-            if Task.isCancelled { return nil }
-            autoreleasepool {
-                if let photo = Self.decode(shot) { stitcher.add(photo, sameAim: shot.capture.sameAim) }
-            }
-            progress(Double(i + 1) / Double(shots.count))
+        // Un groupe par repère : la photo principale, puis les autres expositions.
+        var groups: [[Shot]] = []
+        for shot in shots {
+            if shot.capture.sameAim, !groups.isEmpty { groups[groups.count - 1].append(shot) } else { groups.append([shot]) }
         }
-        return stitcher.finish()
+        let exposures = groups.map { $0[0].capture.exposure }.sorted()
+        guard !exposures.isEmpty else { return nil }
+        let all = groups
+        return PanoramaAssembler.assemble(count: all.count, width: width, referenceExposure: exposures[exposures.count / 2],
+                                          load: { i in
+            guard let main = Self.decode(all[i][0]) else { return nil }
+            return main.merged(with: all[i].dropFirst().compactMap { Self.decode($0) })
+        }, progress: { value in
+            progress(value)
+            return !Task.isCancelled
+        })
     }
 
     private static func decode(_ shot: Shot) -> ScanPhoto? {
         guard let image = try? ImageDecoder.decode(data: shot.data) else { return nil }
         let info = shot.capture
-        return ScanPhoto(image: image, focal: info.focal, center: info.center, pose: info.pose, exposure: info.exposure)
+        return ScanPhoto(image: image, focal: info.focal, center: info.center, pose: info.pose, exposure: info.exposure,
+                         position: info.position)
     }
 
     private static func previewImage(_ panorama: ImportedImage) -> CGImage? {
@@ -127,8 +142,6 @@ final class ScanController {
     private(set) var doneCount = 0
     private(set) var preview: CGImage?
     private(set) var progress = 0.0
-    /// Deuxième photo, sombre, à chaque repère : lampes et soleil gardent leur puissance.
-    var capturesHighlights = true
 
     let total = ScanTargets.all.count
 
@@ -147,13 +160,30 @@ final class ScanController {
     @ObservationIgnored private var lastForward: Vec3?
     @ObservationIgnored private var lastTime: TimeInterval = 0
     @ObservationIgnored private var steadySince: TimeInterval?
-    @ObservationIgnored private var bracket: (target: Int, duration: Double, deadline: TimeInterval)?
+    @ObservationIgnored private var speed = 0.0
+    /// Exposition (durée × sensibilité) gardée pour tout le scan : sans elle, la lumière change d'une photo à l'autre.
+    @ObservationIgnored private var locked: Double?
+    /// Expositions encore à prendre au repère en cours.
+    @ObservationIgnored private var brackets: [Bracket] = []
+
+    private struct Bracket {
+        let target: Int
+        /// Part de l'exposition gardée.
+        let factor: Double
+        /// Moment de la demande, et exposition que la caméra a acceptée.
+        var requested: (time: TimeInterval, exposure: Double)?
+    }
 
     private static let aimTolerance = 5 * Double.pi / 180
-    private static let maxSpeed = 10 * Double.pi / 180
+    /// Au-delà, la photo serait floue.
+    private static let maxSpeed = 4 * Double.pi / 180
     private static let holdTime = 0.35
-    /// 4 EV de moins : une fenêtre ou une lampe n'est plus brûlée.
-    private static let bracketFactor = 16.0
+    /// 4 EV de moins : une fenêtre ou une lampe n'est plus brûlée. 2 EV de plus : un coin sombre n'est plus bouché.
+    private static let darkFactor = 1.0 / 16
+    private static let brightFactor = 4.0
+    /// Écart à la place de départ (mètres) : à corriger, puis refusé.
+    private static let driftWarning = 0.15
+    private static let driftLimit = 0.35
 
     // MARK: Démarrage
 
@@ -171,6 +201,8 @@ final class ScanController {
         configuration.worldAlignment = .gravity
         configuration.planeDetection = []
         configuration.environmentTexturing = .none
+        // La mise au point change légèrement le cadrage : elle reste fixe.
+        configuration.isAutoFocusEnabled = false
         view.session.run(configuration)
         stage = .ready
         UIApplication.shared.isIdleTimerDisabled = true
@@ -185,6 +217,7 @@ final class ScanController {
     func begin() {
         guard stage == .ready else { return }
         origin = nil
+        lockCamera()
         stage = .scanning
     }
 
@@ -192,7 +225,7 @@ final class ScanController {
     func stop() {
         loop?.cancel()
         stitching?.cancel()
-        restoreExposure()
+        releaseCamera()
         view.session.pause()
         UIApplication.shared.isIdleTimerDisabled = false
     }
@@ -200,7 +233,7 @@ final class ScanController {
     func finish(width: Int, then deliver: @escaping @MainActor (ImportedImage) -> Void) {
         guard stage == .scanning, doneCount > 0 else { return }
         loop?.cancel()
-        restoreExposure()
+        releaseCamera()
         view.session.pause()
         markers = []
         arrow = nil
@@ -235,9 +268,9 @@ final class ScanController {
         guard let origin else { return }
 
         // Vitesse de rotation, mesurée entre deux images de la caméra.
-        var speed = 0.0
         if let last = lastForward, frame.timestamp > lastTime {
-            speed = Sphere.angle(last, pose.forward) / (frame.timestamp - lastTime)
+            let now = Sphere.angle(last, pose.forward) / (frame.timestamp - lastTime)
+            speed = speed * 0.6 + now * 0.4
         }
         if frame.timestamp > lastTime {
             lastForward = pose.forward
@@ -245,8 +278,9 @@ final class ScanController {
         }
 
         let turned = pose.recentred(onLongitude: origin.longitude)
-        if let pending = bracket {
-            finishBracket(pending, frame: frame, pose: turned)
+        let place3 = ScanPose.recentre(position - origin.position, onLongitude: origin.longitude)
+        if !brackets.isEmpty {
+            advanceBrackets(frame: frame, pose: turned, position: place3)
             return
         }
         guard let next = nearestTarget(to: turned.forward) else {
@@ -262,7 +296,13 @@ final class ScanController {
         guard distance < Self.aimTolerance else {
             steadySince = nil
             hold = 0
-            hint = drift > 0.35 ? tr("Reviens à ta place : tourne sur toi-même sans te déplacer") : tr("Vise le rond blanc")
+            hint = drift > Self.driftWarning ? returnHint(frame, to: origin.position) : tr("Vise le rond blanc")
+            return
+        }
+        guard drift < Self.driftLimit else {
+            steadySince = nil
+            hold = 0
+            hint = returnHint(frame, to: origin.position)
             return
         }
         guard speed < Self.maxSpeed else {
@@ -275,9 +315,9 @@ final class ScanController {
         steadySince = start
         hold = Swift.min(1, (frame.timestamp - start) / Self.holdTime)
         hint = tr("Ne bouge plus")
-        let adjusting = Self.device?.isAdjustingExposure ?? false
-        // L'exposition automatique a fini de s'adapter, ou on a assez attendu.
-        if hold >= 1, !adjusting || frame.timestamp - start > 1.5 { take(next, frame: frame, pose: turned) }
+        // L'exposition gardée est revenue après les photos du repère précédent, ou on a assez attendu.
+        let isSettled = locked.map { matches(frame, $0) } ?? true
+        if hold >= 1, isSettled || frame.timestamp - start > 1.5 { take(next, frame: frame, pose: turned, position: place3) }
     }
 
     private func nearestTarget(to forward: Vec3) -> Int? {
@@ -291,67 +331,142 @@ final class ScanController {
 
     // MARK: Photos
 
-    private func take(_ target: Int, frame: ARFrame, pose: ScanPose) {
-        keep(frame, pose: pose, sameAim: false)
+    private func take(_ target: Int, frame: ARFrame, pose: ScanPose, position: Vec3) {
+        keep(frame, pose: pose, position: position, sameAim: false)
         captured.insert(target)
         doneCount = captured.count
         steadySince = nil
         hold = 0
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        guard capturesHighlights, let device = Self.device, device.isExposureModeSupported(.custom) else { return }
-        // Une durée sous le minimum de la caméra ferait planter l'app : on la borne sans arrondi.
-        let shortest = device.activeFormat.minExposureDuration
-        let wanted = CMTime(seconds: frame.camera.exposureDuration / Self.bracketFactor, preferredTimescale: 1_000_000_000)
-        let time = CMTimeMaximum(wanted, shortest)
-        let duration = time.seconds
-        guard duration < frame.camera.exposureDuration / 2, (try? device.lockForConfiguration()) != nil else { return }
-        device.setExposureModeCustom(duration: time, iso: AVCaptureDevice.currentISO, completionHandler: nil)
-        device.unlockForConfiguration()
-        bracket = (target, duration, frame.timestamp + 0.8)
+        guard locked != nil else { return }
+        // D'autres expositions seulement là où la photo en a besoin.
+        let (burnt, blocked) = Self.extremes(frame.capturedImage)
+        if burnt > 0.002 { brackets.append(Bracket(target: target, factor: Self.darkFactor)) }
+        if blocked > 0.08 { brackets.append(Bracket(target: target, factor: Self.brightFactor)) }
+    }
+
+    /// Demande l'exposition suivante, puis attend la première image qui l'a vraiment reçue.
+    private func advanceBrackets(frame: ARFrame, pose: ScanPose, position: Vec3) {
+        guard let locked, let current = brackets.first else { return }
         hint = tr("Ne bouge plus")
-    }
-
-    /// La caméra met quelques images à changer d'exposition : on attend la première vraiment sombre.
-    private func finishBracket(_ pending: (target: Int, duration: Double, deadline: TimeInterval), frame: ARFrame, pose: ScanPose) {
-        let arrived = frame.camera.exposureDuration < pending.duration * 1.5
-        guard arrived || frame.timestamp > pending.deadline else { return }
-        if arrived, Sphere.angle(pose.forward, ScanTargets.all[pending.target]) < 3 * Self.aimTolerance {
-            keep(frame, pose: pose, sameAim: true)
+        guard let requested = current.requested else {
+            let accepted = setExposure(locked * current.factor) ?? locked
+            // La caméra ne peut pas aller plus loin que l'exposition gardée : photo inutile.
+            if abs(log2(accepted / locked)) < 0.7 { dropBracket() } else { brackets[0].requested = (frame.timestamp, accepted) }
+            return
         }
-        restoreExposure()
+        let elapsed = frame.timestamp - requested.time
+        let arrived = elapsed > 0.1 && matches(frame, requested.exposure)
+        guard arrived || elapsed > 0.8 else { return }
+        if arrived, Sphere.angle(pose.forward, ScanTargets.all[current.target]) < 3 * Self.aimTolerance {
+            keep(frame, pose: pose, position: position, sameAim: true)
+        }
+        dropBracket()
     }
 
-    private func restoreExposure() {
-        guard bracket != nil else { return }
-        bracket = nil
-        guard let device = Self.device, (try? device.lockForConfiguration()) != nil else { return }
-        if device.isExposureModeSupported(.continuousAutoExposure) { device.exposureMode = .continuousAutoExposure }
-        device.unlockForConfiguration()
+    private func dropBracket() {
+        brackets.removeFirst()
+        if brackets.isEmpty, let locked { setExposure(locked) }
     }
 
-    private func keep(_ frame: ARFrame, pose: ScanPose, sameAim: Bool) {
+    /// Part des points brûlés et des points presque noirs de l'image (plan de luminance, un point sur 16 dans chaque sens).
+    private static func extremes(_ buffer: CVPixelBuffer) -> (burnt: Double, blocked: Double) {
+        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddressOfPlane(buffer, 0) else { return (0, 0) }
+        let width = CVPixelBufferGetWidthOfPlane(buffer, 0), height = CVPixelBufferGetHeightOfPlane(buffer, 0)
+        let rowBytes = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
+        let bytes = base.assumingMemoryBound(to: UInt8.self)
+        var high = 0, low = 0, count = 0
+        for y in stride(from: 8, to: height, by: 16) {
+            for x in stride(from: 8, to: width, by: 16) {
+                let value = bytes[y * rowBytes + x]
+                if value > 238 { high += 1 } else if value < 34 { low += 1 }
+                count += 1
+            }
+        }
+        guard count > 0 else { return (0, 0) }
+        return (Double(high) / Double(count), Double(low) / Double(count))
+    }
+
+    private func keep(_ frame: ARFrame, pose: ScanPose, position: Vec3, sameAim: Bool) {
         let k = frame.camera.intrinsics
-        // Sensibilité de l'image elle-même quand elle est connue, sinon celle de la caméra à cet instant.
-        let recorded = (frame.exifData[kCGImagePropertyExifISOSpeedRatings as String] as? [NSNumber])?.first?.doubleValue
-        let iso = recorded ?? Double(Self.device?.iso ?? 100)
         let capture = ScanCapture(buffer: frame.capturedImage,
                                   focal: [Double(k.columns.0.x), Double(k.columns.1.y)],
                                   center: [Double(k.columns.2.x), Double(k.columns.2.y)],
-                                  pose: pose, exposure: Swift.max(1e-7, frame.camera.exposureDuration * iso), sameAim: sameAim)
-        lockWhiteBalance()
+                                  pose: pose, exposure: Swift.max(1e-7, Self.exposure(of: frame)), position: position, sameAim: sameAim)
         let store = self.store
         Task { [weak self] in
             if let made = await store.add(capture) { self?.preview = made.image }
         }
     }
 
-    /// Les couleurs ne doivent pas changer d'une photo à l'autre.
-    private func lockWhiteBalance() {
-        guard let device = Self.device, device.whiteBalanceMode != .locked, device.isWhiteBalanceModeSupported(.locked),
-              (try? device.lockForConfiguration()) != nil else { return }
-        device.whiteBalanceMode = .locked
+    // MARK: Caméra
+
+    /// Durée × sensibilité : celle de l'image elle-même quand elle est connue, sinon celle de la caméra à cet instant.
+    private static func exposure(of frame: ARFrame) -> Double {
+        let recorded = (frame.exifData[kCGImagePropertyExifISOSpeedRatings as String] as? [NSNumber])?.first?.doubleValue
+        return frame.camera.exposureDuration * (recorded ?? Double(device?.iso ?? 100))
+    }
+
+    private func matches(_ frame: ARFrame, _ expected: Double) -> Bool {
+        abs(log2(Swift.max(1e-9, Self.exposure(of: frame)) / Swift.max(1e-9, expected))) < 0.4
+    }
+
+    /// Rien ne doit changer d'une photo à l'autre : exposition, couleurs et courbe de contraste sont figées sur le premier regard.
+    private func lockCamera() {
+        guard let device = Self.device, (try? device.lockForConfiguration()) != nil else { return }
+        // Sans cela, iPadOS éclaircit ou assombrit chaque zone de l'image à sa façon.
+        if device.activeFormat.isGlobalToneMappingSupported { device.isGlobalToneMappingEnabled = true }
+        if device.isWhiteBalanceModeSupported(.locked) { device.whiteBalanceMode = .locked }
+        device.unlockForConfiguration()
+        guard device.isExposureModeSupported(.custom) else { return }
+        locked = setExposure(device.exposureDuration.seconds * Double(device.iso))
+    }
+
+    /// Répartit l'exposition entre durée et sensibilité : 1/60 s au plus tant que la sensibilité le permet, contre le flou.
+    /// Rend l'exposition vraiment demandée, bornée par la caméra.
+    @discardableResult
+    private func setExposure(_ value: Double) -> Double? {
+        guard let device = Self.device, value > 0, (try? device.lockForConfiguration()) != nil else { return nil }
+        let format = device.activeFormat
+        let lowISO = Double(format.minISO), highISO = Double(format.maxISO)
+        var duration = Swift.min(1.0 / 60, value / lowISO)
+        var iso = value / duration
+        if iso > highISO {
+            iso = highISO
+            duration = Swift.min(1.0 / 30, value / highISO)
+        }
+        // Hors des bornes de la caméra, l'app planterait.
+        var time = CMTime(seconds: duration, preferredTimescale: 1_000_000_000)
+        time = CMTimeMaximum(CMTimeMinimum(time, format.maxExposureDuration), format.minExposureDuration)
+        let sensitivity = Swift.min(format.maxISO, Swift.max(format.minISO, Float(iso)))
+        device.setExposureModeCustom(duration: time, iso: sensitivity, completionHandler: nil)
+        device.unlockForConfiguration()
+        return time.seconds * Double(sensitivity)
+    }
+
+    private func releaseCamera() {
+        brackets = []
+        guard locked != nil else { return }
+        locked = nil
+        guard let device = Self.device, (try? device.lockForConfiguration()) != nil else { return }
+        if device.isExposureModeSupported(.continuousAutoExposure) { device.exposureMode = .continuousAutoExposure }
+        if device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) { device.whiteBalanceMode = .continuousAutoWhiteBalance }
         device.unlockForConfiguration()
     }
+
+    /// Dans quel sens ramener l'iPad vers sa place de départ, vu de l'écran.
+    private func returnHint(_ frame: ARFrame, to start: Vec3) -> String {
+        let point = SIMD4<Float>(Float(start.x), Float(start.y), Float(start.z), 1)
+        let seen = frame.camera.viewMatrix(for: orientation) * point
+        let x = abs(seen.x), y = abs(seen.y), z = abs(seen.z)
+        if x >= y, x >= z { return seen.x > 0 ? tr("Décale l'iPad vers la droite") : tr("Décale l'iPad vers la gauche") }
+        if y >= z { return seen.y > 0 ? tr("Monte un peu l'iPad") : tr("Descends un peu l'iPad") }
+        return seen.z < 0 ? tr("Avance un peu l'iPad") : tr("Recule un peu l'iPad")
+    }
+
+    private var orientation: UIInterfaceOrientation { view.window?.windowScene?.interfaceOrientation ?? .landscapeRight }
 
     private static var device: AVCaptureDevice? { ARWorldTrackingConfiguration.configurableCaptureDeviceForPrimaryCamera }
 
@@ -360,7 +475,7 @@ final class ScanController {
     private func updateMarkers(frame: ARFrame, pose: ScanPose, origin: Double, next: Int) {
         let size = view.bounds.size
         guard size.width > 1, size.height > 1 else { return }
-        let orientation = view.window?.windowScene?.interfaceOrientation ?? .landscapeRight
+        let orientation = self.orientation
         let place = frame.camera.transform.columns.3
         let eye = SIMD3<Float>(place.x, place.y, place.z)
         let c = cos(origin), s = sin(origin)
@@ -476,12 +591,13 @@ struct ScanScreen: View {
     private var introduction: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Scanner autour de soi").font(.system(size: 22, weight: .semibold))
-            Text("Reste à la même place et tourne sur toi-même. Vise chaque rond blanc sans bouger : la photo se prend toute seule. Commence par regarder ce que tu veux au centre du panorama.")
+            Text("Garde l'iPad au même endroit et tourne autour de lui, comme s'il était posé sur un pied. Vise chaque rond blanc sans bouger : la photo se prend toute seule.")
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Commence par viser ce que tu veux au centre du panorama, avec une lumière moyenne : ni une fenêtre, ni un coin sombre.")
                 .fixedSize(horizontal: false, vertical: true)
             Text("Tu peux t'arrêter quand tu veux : ce qui n'est pas scanné reste vide, à toi de le peindre.")
                 .foregroundStyle(.white.opacity(0.75))
                 .fixedSize(horizontal: false, vertical: true)
-            Toggle("Garder la puissance des lumières (HDR)", isOn: $scan.capturesHighlights)
             Button { scan.begin() } label: {
                 Text("Commencer")
                     .font(.system(size: 17, weight: .semibold))

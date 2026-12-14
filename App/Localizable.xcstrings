@@ -957,6 +957,16 @@
         }
       }
     },
+    "Avance un peu l'iPad" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move the iPad forward a little"
+          }
+        }
+      }
+    },
     "Avant" : {
       "localizations" : {
         "en" : {
@@ -1917,6 +1927,16 @@
         }
       }
     },
+    "Commence par viser ce que tu veux au centre du panorama, avec une lumière moyenne : ni une fenêtre, ni un coin sombre." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start by aiming at what you want at the center of the panorama, in average light: not a window, not a dark corner."
+          }
+        }
+      }
+    },
     "Commencer" : {
       "localizations" : {
         "en" : {
@@ -2427,6 +2447,26 @@
         }
       }
     },
+    "Décale l'iPad vers la droite" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move the iPad to the right"
+          }
+        }
+      }
+    },
+    "Décale l'iPad vers la gauche" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move the iPad to the left"
+          }
+        }
+      }
+    },
     "Défaire le groupe" : {
       "localizations" : {
         "en" : {
@@ -2503,6 +2543,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Move down"
+          }
+        }
+      }
+    },
+    "Descends un peu l'iPad" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lower the iPad a little"
           }
         }
       }
@@ -3747,6 +3797,16 @@
         }
       }
     },
+    "Garde l'iPad au même endroit et tourne autour de lui, comme s'il était posé sur un pied. Vise chaque rond blanc sans bouger : la photo se prend toute seule." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep the iPad in the same spot and walk around it, as if it were on a tripod. Aim at each white dot and hold still: the photo is taken by itself."
+          }
+        }
+      }
+    },
     "Gardées" : {
       "localizations" : {
         "en" : {
@@ -3773,16 +3833,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Keep coverage"
-          }
-        }
-      }
-    },
-    "Garder la puissance des lumières (HDR)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Keep the power of the lights (HDR)"
           }
         }
       }
@@ -5537,6 +5587,16 @@
         }
       }
     },
+    "Monte un peu l'iPad" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Raise the iPad a little"
+          }
+        }
+      }
+    },
     "Monter" : {
       "localizations" : {
         "en" : {
@@ -6977,6 +7037,16 @@
         }
       }
     },
+    "Recule un peu l'iPad" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move the iPad back a little"
+          }
+        }
+      }
+    },
     "Redresser" : {
       "localizations" : {
         "en" : {
@@ -7227,16 +7297,6 @@
         }
       }
     },
-    "Reste à la même place et tourne sur toi-même. Vise chaque rond blanc sans bouger : la photo se prend toute seule. Commence par regarder ce que tu veux au centre du panorama." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stay in the same spot and turn around. Aim at each white dot and hold still: the photo is taken by itself. Start by facing what you want at the center of the panorama."
-          }
-        }
-      }
-    },
     "Retirer" : {
       "localizations" : {
         "en" : {
@@ -7373,16 +7433,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Back to a still layer"
-          }
-        }
-      }
-    },
-    "Reviens à ta place : tourne sur toi-même sans te déplacer" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Go back to your spot: turn around without moving away"
           }
         }
       }

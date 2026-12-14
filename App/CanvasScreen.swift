@@ -81,6 +81,9 @@ final class CanvasSession {
     var showingGallery = true
     /// Scan de l'environnement avec la caméra (voir ScanUI.swift).
     var showScan = false
+    /// Loupe de la pipette, tant que le doigt est posé.
+    var eyedropper: EyedropperLoupe?
+    @ObservationIgnored var eyedropperTiles = EyedropperTiles()
     /// Réglage de taille en cours : un cercle montre la taille du pinceau sur la toile.
     var showSizePreview = false
     /// Panneau ouvert depuis la barre du projet.
@@ -1098,17 +1101,9 @@ final class CanvasSession {
 
     // MARK: - Couleur
 
-    /// Pipette : couleur affichée sous le doigt (toute la pile composée sur le papier blanc).
-    func pickColor(ndc: SIMD2<Double>, aspect: Double) {
-        guard let d = view.direction(atNDC: ndc, aspect: aspect) else { return }
-        let p = Equirect.pixel(from: d, width: stack.width, height: stack.height)
-        let x = min(stack.width - 1, max(0, Int(p.x)))
-        let y = min(stack.height - 1, max(0, Int(p.y)))
-        let coord = TileCoord.containing(x: x, y: y)
-        let tile = LayerCompositor.compositeTile(coord, stack: stack, paper: stack.background, space: blendSpace)
-        let px = tile[(y % TileSize.side) * TileSize.side + x % TileSize.side]
-        let encoded = ColorTransfer.toEncoded(SIMD3<Float>(px.x, px.y, px.z))
-        color = [Double(min(1, max(0, encoded.x))), Double(min(1, max(0, encoded.y))), Double(min(1, max(0, encoded.z)))]
+    /// Pipette : la couleur suit le doigt dans la loupe (voir EyedropperUI.swift) ; elle n'est prise qu'au lâcher.
+    func pickColor(_ picked: SIMD3<Double>) {
+        color = picked
         tool = .brush
     }
 
@@ -1162,8 +1157,12 @@ final class CanvasMTKView: MTKView {
 
     private func canDraw(_ touch: UITouch) -> Bool { touch.type == .pencil || fingerDraws }
 
-    /// Un trait est en cours (la pipette au doigt ne doit pas l'interrompre : main posée sur l'écran).
-    var isDrawing: Bool { drawingTouch != nil }
+    /// La pipette prend la main sur le trait que ce même doigt venait de commencer ; faux si le Pencil dessine.
+    func yieldToEyedropper() -> Bool {
+        if drawingTouch?.type == .pencil { return false }
+        drawingTouch = nil
+        return true
+    }
 
     /// Doigt posé pendant qu'une forme parfaite est affichée : il la contraint (cercle parfait, angles de 15°).
     private var constrainTouch: UITouch?
@@ -1317,6 +1316,10 @@ final class CanvasCoordinator: NSObject, UIGestureRecognizerDelegate {
     // MARK: - Navigation
 
     @objc func handlePinch(_ gesture: UIPinchGestureRecognizer) {
+        guard session.eyedropper == nil else {
+            gesture.scale = 1
+            return
+        }
         trackNavigation(gesture)
         session.view.zoom(by: Double(gesture.scale))
         gesture.scale = 1
@@ -1324,6 +1327,12 @@ final class CanvasCoordinator: NSObject, UIGestureRecognizerDelegate {
     }
 
     @objc func handlePan(_ gesture: UIPanGestureRecognizer) {
+        // La toile ne suit pas le doigt pendant la pipette : c'est le doigt qui se promène sur les couleurs.
+        guard session.eyedropper == nil else {
+            session.isNavigating = false
+            gesture.setTranslation(.zero, in: gesture.view)
+            return
+        }
         trackNavigation(gesture)
         guard let view = gesture.view, view.bounds.width > 0, view.bounds.height > 0 else { return }
         let t = gesture.translation(in: view)
@@ -1335,6 +1344,10 @@ final class CanvasCoordinator: NSObject, UIGestureRecognizerDelegate {
 
     @objc func handleRotation(_ gesture: UIRotationGestureRecognizer) {
         trackNavigation(gesture)
+        guard session.eyedropper == nil else {
+            gesture.rotation = 0
+            return
+        }
         if gesture.state == .began { session.rotationBegan() }
         session.view.rotate(by: Double(gesture.rotation))
         gesture.rotation = 0
@@ -1400,11 +1413,21 @@ final class CanvasCoordinator: NSObject, UIGestureRecognizerDelegate {
     // MARK: - Pipette
 
     @objc func handleEyedropper(_ gesture: UILongPressGestureRecognizer) {
-        guard session.preferences.eyedropperHold, let view = gesture.view as? CanvasMTKView,
-              !view.isDrawing,
-              gesture.state == .began || gesture.state == .changed else { return }
-        session.strokeCancelled()
-        session.pickColor(ndc: view.ndc(gesture.location(in: view)), aspect: Double(view.bounds.width / max(view.bounds.height, 1)))
+        guard let view = gesture.view as? CanvasMTKView else { return }
+        switch gesture.state {
+        case .began:
+            // Pas pendant un trait au Pencil (main posée), ni quand le doigt tient une sélection ou une transformation.
+            guard session.preferences.eyedropperHold, session.transform == nil, session.tool != .select,
+                  !session.quickShapeApplied, view.yieldToEyedropper() else { return }
+            session.strokeCancelled()
+            session.eyedropperBegan(at: gesture.location(in: view), in: view.bounds.size)
+        case .changed:
+            session.eyedropperMoved(to: gesture.location(in: view), in: view.bounds.size)
+        case .ended:
+            session.eyedropperEnded()
+        default:
+            session.eyedropper = nil
+        }
     }
 
     /// Pendant qu'une forme parfaite est réglée, un doigt la contraint : il ne déplace pas la vue.
@@ -1587,6 +1610,9 @@ struct CanvasScreen: View {
             }
             ColorDropSwatch(session: session)
                 .ignoresSafeArea()
+            EyedropperOverlay(session: session)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
             if session.showSizePreview {
                 BrushSizePreview(session: session)
                     .allowsHitTesting(false)

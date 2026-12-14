@@ -453,10 +453,15 @@ Méthode validée au point de contrôle :
   `StackCanvas.environment` en CGImage flottante 32 bits linéaire ; modèle importé mis à l'échelle, matériaux passés en PBR.
 - **Regard au gyroscope** (`App/ImmersiveUI.swift`) : `CMMotionManager` lu à chaque image dans `advance` (mode tiré, sans file).
 - **Fusion HDR** (`PRImaging/HDRMerge.swift`) : appelée par l'import quand plusieurs photos sont choisies.
+- **Pipette au doigt** (`App/EyedropperUI.swift`) : `EyedropperTiles` garde les tuiles composées pendant le geste (6 nouvelles au plus
+  par image), la loupe lit 33 × 33 points de l'écran ; pincement, glissé et rotation sont ignorés tant que la loupe est ouverte.
 - **Scan de l'environnement** : `App/ScanUI.swift` (`ScanController` suit `ARSession` 30 fois par seconde sur le fil principal,
   `ScanStore` garde les photos en JPEG et les assemble hors de ce fil, `insertScan` les pose sur la toile) ;
-  `PRImaging/PanoramaScan.swift` (`ScanPose`, `PanoramaAccumulator` : somme pondérée de radiances, `ScanAlignment` : petite rotation
-  par moindres carrés sur la luminance logarithmique, à deux finesses, `PanoramaStitcher`, `ScanTargets`). Le repère d'ARKit
+  `PRImaging/PanoramaScan.swift` (`ScanPose`, `ScanPhoto`, `PanoramaAccumulator` : aperçu, `ScanTargets`) ;
+  `PRImaging/PanoramaAssembler.swift` (fusion des expositions d'un repère, rendu photo par photo en pleine taille) ;
+  `PRImaging/ScanAnalysis.swift` (sur un panorama de 1024 : lumière par moindres carrés, relief par balayage de 24 distances,
+  recalage de chaque photo sur la moyenne des autres, coupes par `MinCut`, teinte de fond commune). Chaque photo est lue deux
+  fois (analyse, rendu) pour ne jamais les avoir toutes en mémoire. Le repère d'ARKit
   (Y en haut, la caméra regarde −Z) est celui de l'app ; le cap de départ devient le centre du panorama.
 - **Animation** : pistes `pitch` et `roll` d'`ItemAnimation` (clé de cache `rotate`, `FrameEvaluator.rotatedCopy` en parallèle) ;
   `Timeline.exposure` et `Timeline.camera` (`CameraKey` : azimut, hauteur, champ vertical en degrés) ;
