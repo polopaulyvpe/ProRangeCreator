@@ -49,7 +49,7 @@ final class ScanAnalysis {
     private(set) var photos: [ScanPhoto]
     /// Centre du panorama : position médiane de l'iPad.
     let origin: Vec3
-    /// Inverse de la distance, en 1/m.
+    /// Inverse de la distance de la scène, en 1/m (la même partout).
     private(set) var inverseDepth: [Float]
     private(set) var labels: [Int16]
     private(set) var lights: [Light]
@@ -73,7 +73,7 @@ final class ScanAnalysis {
         let middle = Vec3(median(0), median(1), median(2))
         origin = middle
         hasParallax = photos.contains { simd_distance($0.position, middle) > 0.01 }
-        // 2,5 m partout tant que le relief n'est pas mesuré.
+        // 2,5 m tant que la distance de la pièce n'est pas choisie.
         inverseDepth = [Float](repeating: hasParallax ? 0.4 : 0, count: width * (width / 2))
         labels = [Int16](repeating: -1, count: width * (width / 2))
         lights = [Light](repeating: Light(), count: photos.count)
@@ -86,13 +86,15 @@ final class ScanAnalysis {
         unfold()
         solveLights()
         guard progress(0.2) else { return false }
-        let rounds = 2
-        for round in 0...rounds {
-            if round > 0 { alignAll() }
-            measureDepth()
+        chooseDistance()
+        unfold()
+        solveLights()
+        guard progress(0.4) else { return false }
+        for round in 1...2 {
+            alignAll()
             unfold()
             solveLights()
-            guard progress(0.2 + 0.2 * Double(round + 1)) else { return false }
+            guard progress(0.4 + 0.2 * Double(round)) else { return false }
         }
         applyLights()
         findSeams()
@@ -246,186 +248,59 @@ final class ScanAnalysis {
         }
     }
 
-    // MARK: Relief
+    // MARK: Distance de la scène
 
-    /// Balayage de distances : on garde celle où les photos qui se recouvrent disent la même chose ; les aplats reprennent la
-    /// distance de leurs voisins. Deux temps : relief général très lisse, puis détail tiré vers ce relief.
-    private func measureDepth() {
+    /// Une seule distance pour toute la pièce, celle où les photos qui se recouvrent se ressemblent le plus. Une distance par
+    /// point suivait mal les murs unis et les déformait (essai du 2026-12-14) ; une distance commune ne déforme rien et corrige
+    /// l'essentiel du décalage dû au déplacement de l'iPad.
+    private func chooseDistance() {
         guard hasParallax else { return }
-        let photos = self.photos, origin = self.origin, lights = self.lights, nominal = self.nominal
-        let grays: [[Float]] = parallelMap(photos.count) { i in
-            let image = photos[i].image
-            let camera = ScanCamera(photos[i], origin: origin)
-            var gray = [Float](repeating: 0, count: image.pixels.count)
-            for y in 0..<image.height {
-                for x in 0..<image.width {
-                    let p = simd_max(image.pixels[y * image.width + x], SIMD4<Float>.zero) * nominal[i]
-                    let light = lights[i].correction(camera.radiusSquared([Double(x) + 0.5, Double(y) + 0.5]))
-                    let value = SIMD3<Float>(log2(p.x + Self.floorValue), log2(p.y + Self.floorValue), log2(p.z + Self.floorValue))
-                    gray[y * image.width + x] = simd_dot(value + light, Self.grayWeights)
-                }
-            }
-            return gray
+        var best = (inverse: Float(0.4), spread: Double.infinity)
+        for inverse in Self.inverseDistances {
+            setInverseDepth(inverse)
+            unfold()
+            solveLights()
+            let spread = disagreement()
+            if spread < best.spread { best = (inverse, spread) }
         }
-        let cameras = photos.map { ScanCamera($0, origin: origin) }
-        let sizes = photos.map { $0.image.width }
-        let size = width / 2, rows = height / 2
-        let steps = Self.depthSteps
-        let costRows: [[Float]] = parallelMap(rows) { y in
-            Self.depthCosts(row: y, size: size, cameras: cameras, grays: grays, widths: sizes)
-        }
-        // Petite fenêtre 5 × 5.
-        let smooth: [[Float]] = parallelMap(rows) { y in
-            var row = [Float](repeating: 0, count: size * steps)
-            let lines = (y - 2...y + 2).filter { $0 >= 0 && $0 < rows }
-            for x in 0..<size {
-                for line in lines {
-                    for k in -2...2 {
-                        let source = ((x + k + size) % size) * steps
-                        for s in 0..<steps { row[x * steps + s] += costRows[line][source + s] }
-                    }
-                }
-            }
-            let scale = 1 / Float(lines.count * 5)
-            for i in row.indices { row[i] *= scale }
-            return row
-        }
-        var cost = Array(smooth.joined())
-        var depth = Self.bestDepth(cost, size: size, penalty: 0.06)
-        depth = ScanGrid.blur(depth, size, 8)
-        for i in depth.indices {
-            for s in 0..<steps { cost[i * steps + s] += Swift.min(0.1, 0.02 * abs(Float(s) - depth[i])) }
-        }
-        depth = ScanGrid.blur(Self.bestDepth(cost, size: size, penalty: 0.03), size, 4)
-        let scale = Float(Self.maxInverse) / Float(steps - 1)
-        for y in 0..<height {
-            for x in 0..<width {
-                let u = (Double(x) + 0.5) / Double(width), v = (Double(y) + 0.5) / Double(height)
-                inverseDepth[y * width + x] = ScanGrid.sample(depth, size, u, v) * scale
-            }
-        }
+        setInverseDepth(best.inverse)
     }
 
-    private static let depthSteps = 24
-    /// Distance la plus courte essayée : 60 cm.
-    private static let maxInverse = 1.6
+    /// Inverses des distances essayées (1/m) : l'infini, 5 m, 2,9 m, 2 m, 1,4 m, 1,1 m.
+    private static let inverseDistances: [Float] = [0, 0.2, 0.35, 0.5, 0.7, 0.9]
+
+    private func setInverseDepth(_ value: Float) {
+        for i in inverseDepth.indices { inverseDepth[i] = value }
+    }
+
+    /// Écart moyen entre les photos qui voient le même point (luminance, EV).
+    private func disagreement() -> Double {
+        var total = 0.0
+        var count = 0
+        for y in stride(from: 1, to: height, by: 3) {
+            for x in stride(from: 1, to: width, by: 3) {
+                var sum: Float = 0, squares: Float = 0, seen: Float = 0
+                for i in layers.indices {
+                    let cell = layers[i].index(x, y, width)
+                    guard cell >= 0, layers[i].color[cell].w == 1 else { continue }
+                    let value = gray(i, cell)
+                    sum += value
+                    squares += value * value
+                    seen += 1
+                }
+                guard seen > 1 else { continue }
+                let mean = sum / seen
+                total += Double(Swift.max(0, squares / seen - mean * mean).squareRoot())
+                count += 1
+            }
+        }
+        return count > 0 ? total / Double(count) : .infinity
+    }
 
     /// Largeur réelle d'une case de la ligne `y`, par rapport à l'équateur.
     private static func narrowing(_ y: Int, _ height: Int) -> Double {
         let latitude = (0.5 - (Double(y) + 0.5) / Double(height)) * Double.pi
         return cos(latitude)
-    }
-
-    private static func depthCosts(row y: Int, size: Int, cameras: [ScanCamera], grays: [[Float]], widths: [Int]) -> [Float] {
-        var result = [Float](repeating: 0, count: size * depthSteps)
-        var near: [Int] = []
-        var values: [Float] = []
-        let limit = cos(50 * Double.pi / 180)
-        for x in 0..<size {
-            let d = Equirect.direction(x: x, y: y, width: size, height: size / 2)
-            near.removeAll(keepingCapacity: true)
-            for i in cameras.indices where -simd_dot(d, cameras[i].back) > limit { near.append(i) }
-            for s in 0..<depthSteps {
-                let q = Double(s) / Double(depthSteps - 1) * maxInverse
-                values.removeAll(keepingCapacity: true)
-                var sum: Float = 0
-                for i in near {
-                    guard let p = cameras[i].project(d, q) else { continue }
-                    let value = bilinear(grays[i], widths[i], p)
-                    values.append(value)
-                    sum += value
-                }
-                // Vu par une seule photo : rien à comparer, coût neutre.
-                var cost: Float = 0.15
-                if values.count > 1 {
-                    let mean = sum / Float(values.count)
-                    cost = 0
-                    for value in values { cost += Swift.min(1, abs(value - mean)) }
-                    cost /= Float(values.count)
-                }
-                result[x * depthSteps + s] = cost
-            }
-        }
-        return result
-    }
-
-    @inline(__always)
-    private static func bilinear(_ map: [Float], _ width: Int, _ p: SIMD2<Double>) -> Float {
-        let height = map.count / width
-        let x = p.x - 0.5, y = p.y - 0.5
-        let x0 = Swift.min(Swift.max(0, width - 2), Swift.max(0, Int(x)))
-        let y0 = Swift.min(Swift.max(0, height - 2), Swift.max(0, Int(y)))
-        let fx = Float(x - Double(x0)), fy = Float(y - Double(y0))
-        let i = y0 * width + x0
-        let top = map[i] * (1 - fx) + map[i + 1] * fx
-        let bottom = map[i + width] * (1 - fx) + map[i + width + 1] * fx
-        return top * (1 - fy) + bottom * fy
-    }
-
-    /// Meilleur pas de distance de chaque case (fractionnaire), en payant les sauts entre voisins dans quatre directions.
-    private static func bestDepth(_ cost: [Float], size: Int, penalty: Float) -> [Float] {
-        let rows = size / 2, steps = depthSteps
-        let jump = penalty * 6
-        var total = [Float](repeating: 0, count: cost.count)
-        func sweep(_ startX: Int, _ startY: Int, _ dx: Int, _ dy: Int, _ length: Int) {
-            var previous = [Float](repeating: 0, count: steps)
-            var current = previous
-            var lowest: Float = 0
-            var x = startX, y = startY
-            for _ in 0..<length {
-                let cell = (y * size + x) * steps
-                var next = Float.greatestFiniteMagnitude
-                for s in 0..<steps {
-                    var best = Swift.min(previous[s], lowest + jump)
-                    if s > 0 { best = Swift.min(best, previous[s - 1] + penalty) }
-                    if s < steps - 1 { best = Swift.min(best, previous[s + 1] + penalty) }
-                    let value = cost[cell + s] + best - lowest
-                    current[s] = value
-                    total[cell + s] += value
-                    next = Swift.min(next, value)
-                }
-                swap(&previous, &current)
-                lowest = next
-                x += dx
-                y += dy
-            }
-        }
-        for y in 0..<rows {
-            sweep(0, y, 1, 0, size)
-            sweep(size - 1, y, -1, 0, size)
-        }
-        for x in 0..<size {
-            sweep(x, 0, 0, 1, rows)
-            sweep(x, rows - 1, 0, -1, rows)
-        }
-        var best = [Float](repeating: 0, count: size * rows)
-        for i in best.indices {
-            let cell = i * steps
-            var s = 0
-            for k in 1..<steps where total[cell + k] < total[cell + s] { s = k }
-            var fraction: Float = 0
-            if s > 0, s < steps - 1 {
-                let before = total[cell + s - 1], after = total[cell + s + 1]
-                let bend = before - 2 * total[cell + s] + after
-                if bend > 1e-9 { fraction = Swift.min(0.5, Swift.max(-0.5, (before - after) / (2 * bend))) }
-            }
-            best[i] = Float(s) + fraction
-        }
-        // Médiane 5 × 5 : les erreurs isolées disparaissent.
-        var result = best
-        var window: [Float] = []
-        for y in 0..<rows {
-            for x in 0..<size {
-                window.removeAll(keepingCapacity: true)
-                for j in -2...2 {
-                    let row = Swift.min(rows - 1, Swift.max(0, y + j)) * size
-                    for i in -2...2 { window.append(best[row + (x + i + size) % size]) }
-                }
-                window.sort()
-                result[y * size + x] = window[12]
-            }
-        }
-        return result
     }
 
     // MARK: Recalage

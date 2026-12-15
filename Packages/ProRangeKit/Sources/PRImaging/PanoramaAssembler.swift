@@ -2,9 +2,10 @@ import Foundation
 import PRCore
 import simd
 
-// Assemblage du scan, dans l'ordre des logiciels de panorama : lumière égalisée entre les photos, recalage de toutes les
-// photos ensemble, coupes placées là où deux photos disent la même chose, fondu étroit. S'y ajoute un relief grossier, tiré
-// de la position de l'iPad (suivi ARKit) : sans lui, un iPad qui bouge de 20 cm dédouble tout ce qui est proche.
+// Assemblage du scan, dans l'ordre des logiciels de panorama (OpenCV, OpenPano) : projection sur une sphère, lumière égalisée
+// entre les photos, recalage de toutes les photos ensemble, coupes placées là où deux photos disent la même chose, fondu étroit.
+// La sphère est placée à la distance de la pièce et chaque photo y est projetée depuis la position de l'iPad (suivi ARKit) :
+// un iPad qui bouge de 20 cm dédouble moins ce qui est proche.
 // L'analyse se fait sur un petit panorama, le rendu relit les photos une à une.
 
 /// Écriture partagée entre tâches : chacune écrit ses propres cases.
@@ -34,9 +35,11 @@ extension ScanPhoto {
             let photo: ScanPhoto
             let scale: Float
         }
+        // Échelle mesurée sur les zones bien exposées des deux photos ; si la mesure contredit l'exposition annoncée, la photo
+        // n'est pas utilisée.
         func source(_ other: ScanPhoto?) -> Source? {
-            guard let other else { return nil }
-            return Source(photo: other, scale: Float(exposure / other.exposure) * measuredRatio(to: other))
+            guard let other, let ratio = measuredRatio(to: other) else { return nil }
+            return Source(photo: other, scale: Float(exposure / other.exposure) * ratio)
         }
         let dark = source(others.filter { $0.exposure < exposure }.min { $0.exposure < $1.exposure })
         let bright = source(others.filter { $0.exposure > exposure }.max { $0.exposure < $1.exposure })
@@ -57,6 +60,13 @@ extension ScanPhoto {
                     let clipped = peak >= HDRMerge.saturation
                     o *= used.scale
                     o.w = clipped ? 0 : 1
+                    // Garde-fou : la photo sombre ne peut pas assombrir un point brûlé, la claire ne peut pas éclaircir
+                    // franchement un point sombre (taches blanches du scan du 2026-12-14).
+                    let main3 = SIMD3<Float>(c.x, c.y, c.z)
+                    var o3 = SIMD3<Float>(o.x, o.y, o.z)
+                    o3 = burnt > 0 ? simd_max(o3, main3)
+                                   : simd_clamp(o3, main3 * 0.5, main3 * 2 + SIMD3<Float>(repeating: 0.004))
+                    o = SIMD4<Float>(o3, o.w)
                     // Une photo claire brûlée à cet endroit n'apprend rien.
                     if burnt > 0 || !clipped {
                         let t = Swift.max(burnt, blocked)
@@ -84,7 +94,7 @@ extension ScanPhoto {
     }
 
     /// Écart entre le rapport d'exposition annoncé et celui des images (la caméra applique sa propre courbe) : médiane.
-    private func measuredRatio(to other: ScanPhoto) -> Float {
+    private func measuredRatio(to other: ScanPhoto) -> Float? {
         let nominal = Float(exposure / other.exposure)
         let step = Swift.max(1, Int((Double(image.pixels.count) / 4000).squareRoot()))
         var ratios: [Float] = []
@@ -99,9 +109,11 @@ extension ScanPhoto {
                 if a > 0, b > 0 { ratios.append(a / b) }
             }
         }
+        // Trop peu de points communs : l'exposition annoncée fait foi (les garde-fous de `merged` limitent les dégâts).
         guard ratios.count >= 40 else { return 1 }
         ratios.sort()
-        return Swift.min(2.5, Swift.max(0.4, ratios[ratios.count / 2]))
+        let ratio = ratios[ratios.count / 2]
+        return ratio > 0.4 && ratio < 2.5 ? ratio : nil
     }
 }
 

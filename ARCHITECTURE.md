@@ -459,7 +459,8 @@ Méthode validée au point de contrôle :
   `ScanStore` garde les photos en JPEG et les assemble hors de ce fil, `insertScan` les pose sur la toile) ;
   `PRImaging/PanoramaScan.swift` (`ScanPose`, `ScanPhoto`, `PanoramaAccumulator` : aperçu, `ScanTargets`) ;
   `PRImaging/PanoramaAssembler.swift` (fusion des expositions d'un repère, rendu photo par photo en pleine taille) ;
-  `PRImaging/ScanAnalysis.swift` (sur un panorama de 1024 : lumière par moindres carrés, relief par balayage de 24 distances,
+  `PRImaging/ScanAnalysis.swift` (sur un panorama de 1024 : lumière par moindres carrés, distance commune de la pièce
+  choisie parmi six,
   recalage de chaque photo sur la moyenne des autres, coupes par `MinCut`, teinte de fond commune). Chaque photo est lue deux
   fois (analyse, rendu) pour ne jamais les avoir toutes en mémoire. Le repère d'ARKit
   (Y en haut, la caméra regarde −Z) est celui de l'app ; le cap de départ devient le centre du panorama.

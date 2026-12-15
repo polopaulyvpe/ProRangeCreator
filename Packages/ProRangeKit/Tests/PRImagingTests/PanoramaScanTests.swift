@@ -201,6 +201,33 @@ final class PanoramaScanTests: XCTestCase {
         XCTAssertLessThan(placed, unplaced * 0.75, "la position de l'iPad sert")
     }
 
+    /// Photo prise avec `exposure` mais annoncée avec `claimed` (exposition mal lue sur l'appareil).
+    private func mislabelled(_ pose: ScanPose, exposure: Double, claimed: Double) -> ScanPhoto {
+        let shot = photo(pose, exposure: exposure)
+        return ScanPhoto(image: shot.image, focal: shot.focal, center: shot.center, pose: shot.pose, exposure: claimed)
+    }
+
+    /// Luminance moyenne hors de la lampe.
+    private func meanLevel(_ image: ImportedImage) -> Float {
+        let kept = image.pixels.filter { $0.y < 0.9 }
+        return kept.reduce(Float(0)) { $0 + $1.y } / Float(Swift.max(1, kept.count))
+    }
+
+    func testBrighterShotFillsDarkAreasWithoutWhiteSpots() {
+        let pose = ScanPose(looking: [0, 0, -1])
+        let dark = photo(pose, exposure: 0.1)
+        let truth = meanLevel(dark.image)
+        // Bonne exposition : les zones sombres sont reprises de la photo claire, au même niveau.
+        let good = dark.merged(with: [photo(pose, exposure: 1)])
+        XCTAssertEqual(meanLevel(good.image), truth, accuracy: truth * 0.1)
+        // Exposition mal annoncée (2,5 fois trop faible) : pas de zone éclaircie au-delà du double.
+        let wrong = dark.merged(with: [mislabelled(pose, exposure: 1, claimed: 0.4)])
+        XCTAssertLessThan(meanLevel(wrong.image), truth * 2.05)
+        for (merged, original) in zip(wrong.image.pixels, dark.image.pixels) where original.y < 0.9 {
+            XCTAssertLessThanOrEqual(merged.y, original.y * 2 + 0.0041)
+        }
+    }
+
     func testStoppingReturnsNothing() {
         let shot = photo(ScanPose(looking: [0, 0, -1]))
         XCTAssertNil(PanoramaAssembler.assemble(count: 1, width: 256, referenceExposure: 1, analysisWidth: 256, load: { _ in shot },
