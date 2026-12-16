@@ -10,10 +10,11 @@ public struct BuiltInBrush: Sendable, Identifiable {
 }
 
 public enum BuiltInBrushes {
-    public static let categories = drawingCategories + ["Nuages", "Ciel nocturne", "Atmosphère", "Végétation", "Tampons"]
+    /// Six jeux courts : chaque pinceau fait quelque chose que les autres ne font pas.
+    public static let categories = [watercolorCategory, "Dessin", "Encre", "Peinture", "Ciel", "Nature"]
 
     /// Générés une fois, au premier accès.
-    public static let all: [BuiltInBrush] = drawingPack() + make()
+    public static let all: [BuiltInBrush] = watercolorPack() + drawingPack() + make()
 
     /// Substitut des formes internes de Procreate (non incluses dans les .brush) : tache ronde granuleuse.
     public static let substituteShape: BrushTexture = shape("Substitut granuleux") { x, y in
@@ -112,7 +113,6 @@ public enum BuiltInBrushes {
 
     private static func make() -> [BuiltInBrush] {
         let cloudGrain = grain("Grain nuageux") { u, v in fbm(u * 8, v * 8, octaves: 5, period: 8, seed: 3) * 1.4 - 0.15 }
-        let fineGrain = grain("Grain fin") { u, v in 0.55 + 0.9 * (fbm(u * 32, v * 32, octaves: 3, period: 32, seed: 9) - 0.5) }
 
         let cumulus = shape("Cumulus") { x, y in
             let blobs: [(Float, Float, Float)] = [(-0.42, -0.05, 0.42), (-0.05, 0.2, 0.55), (0.4, 0.02, 0.45), (0.1, -0.2, 0.5), (-0.25, 0.32, 0.3)]
@@ -123,10 +123,6 @@ public enum BuiltInBrushes {
             }
             let base = smoothstep(-0.55, -0.3, y) // dessous plus plat
             return v * base * (0.65 + 0.5 * fbm(x * 3 + 5, y * 3 + 5, period: 64, seed: 4))
-        }
-        let stratus = shape("Stratus") { x, y in
-            let e = (x * x / 0.9 + y * y / 0.07).squareRoot()
-            return (1 - smoothstep(0.4, 1, e)) * (0.45 + 0.7 * fbm(x * 2 + 9, y * 9, period: 64, seed: 6))
         }
         let cirrus = shape("Cirrus") { x, y in
             let bend = y - 0.25 * x * x
@@ -144,20 +140,6 @@ public enum BuiltInBrushes {
                 v = max(v, brightness * exp(-d2))
             }
             return v
-        }
-        let rays = shape("Rayons") { x, y in
-            let beam = exp(-(y * y) / 0.02)
-            let ends = smoothstep(-1, -0.6, x) * (1 - smoothstep(0.6, 1, x))
-            return beam * ends * (0.6 + 0.5 * fbm(x * 4, 0.5, period: 64, seed: 30))
-        }
-        let sparkle = shape("Étincelle") { x, y in
-            let ax = abs(x), ay = abs(y)
-            let horizontal: Float = exp(-ax / 0.025) * exp(-ay / 0.35)
-            let vertical: Float = exp(-ay / 0.025) * exp(-ax / 0.35)
-            let cross = max(horizontal, vertical)
-            let r2: Float = x * x + y * y
-            let core: Float = exp(-r2 / 0.01)
-            return cross + core
         }
         let foliage = shape("Feuillage") { x, y in
             var v: Float = 0
@@ -188,12 +170,6 @@ public enum BuiltInBrushes {
             let d = (x * x + y * y).squareRoot()
             return (1 - smoothstep(0.3, 0.34, d)) + 0.5 * exp(-d * d / 0.15)
         }
-        let moon = shape("Lune") { x, y in
-            let d = (x * x + y * y).squareRoot()
-            let disk = 1 - smoothstep(0.6, 0.63, d)
-            let craters = 0.78 + 0.22 * fbm(x * 3 + 1, y * 3 + 1, octaves: 5, period: 64, seed: 60)
-            return disk * craters
-        }
         let hills = shape("Collines") { x, y in
             let wave1: Float = 0.22 * sin(x * 2.1 + 0.4)
             let wave2: Float = 0.1 * sin(x * 5.3 + 1.7)
@@ -217,37 +193,17 @@ public enum BuiltInBrushes {
             }
             return v
         }
-        let buildings = shape("Bâtiments") { x, y in
-            if y < -0.85 { return 1 }
-            var left: Float = -1
-            var i = 0
-            while left < 1 {
-                let width = 0.1 + 0.15 * hash(i, 16, 90)
-                let top = -0.6 + 1.1 * pow(hash(i, 17, 90), 1.5)
-                if x >= left, x < left + width, y <= top { return 1 }
-                left += width + 0.01
-                i += 1
-            }
-            return 0
-        }
 
         return [
-            BuiltInBrush(category: "Nuages", name: "Cumulus", settings: brush(radius: 6, opacity: 0.9, spacing: 0.35, shape: cumulus, grain: cloudGrain, grainScale: 8, grainDepth: 0.5)),
-            BuiltInBrush(category: "Nuages", name: "Stratus", settings: brush(radius: 8, opacity: 0.6, spacing: 0.25, pressureOpacity: true, shape: stratus, follow: true)),
-            BuiltInBrush(category: "Nuages", name: "Cirrus", settings: brush(radius: 7, opacity: 0.7, spacing: 0.3, shape: cirrus, follow: true)),
-            BuiltInBrush(category: "Ciel nocturne", name: "Étoiles", settings: brush(radius: 4, spacing: 1.6, pressureSize: false, shape: stars)),
-            BuiltInBrush(category: "Ciel nocturne", name: "Étoile seule", settings: brush(radius: 0.4, hardness: 0.2, spacing: 3, pressureSize: true)),
-            BuiltInBrush(category: "Atmosphère", name: "Brume", settings: brush(radius: 12, opacity: 0.12, hardness: 0, spacing: 0.15, pressureOpacity: true, grain: cloudGrain, grainScale: 15, grainDepth: 0.6)),
-            BuiltInBrush(category: "Atmosphère", name: "Rayons", settings: brush(radius: 10, opacity: 0.35, spacing: 0.2, shape: rays, follow: true)),
-            BuiltInBrush(category: "Atmosphère", name: "Étincelles", settings: brush(radius: 1.5, spacing: 2.5, shape: sparkle)),
-            BuiltInBrush(category: "Atmosphère", name: "Craie", settings: brush(radius: 1.5, opacity: 0.9, hardness: 0.6, spacing: 0.12, grain: fineGrain, grainScale: 1.5, grainDepth: 0.9)),
-            BuiltInBrush(category: "Végétation", name: "Feuillage", settings: brush(radius: 3, spacing: 0.6, shape: foliage)),
-            BuiltInBrush(category: "Végétation", name: "Herbe", settings: brush(radius: 2.5, spacing: 0.5, shape: grass)),
-            BuiltInBrush(category: "Tampons", name: "Soleil", settings: brush(radius: 4, spacing: 20, pressureSize: false, shape: sun)),
-            BuiltInBrush(category: "Tampons", name: "Lune", settings: brush(radius: 3, spacing: 20, pressureSize: false, shape: moon)),
-            BuiltInBrush(category: "Tampons", name: "Collines", settings: brush(radius: 20, spacing: 20, pressureSize: false, shape: hills)),
-            BuiltInBrush(category: "Tampons", name: "Pins", settings: brush(radius: 12, spacing: 20, pressureSize: false, shape: pines)),
-            BuiltInBrush(category: "Tampons", name: "Bâtiments", settings: brush(radius: 14, spacing: 20, pressureSize: false, shape: buildings)),
+            BuiltInBrush(category: "Ciel", name: "Cumulus", settings: brush(radius: 6, opacity: 0.9, spacing: 0.35, shape: cumulus, grain: cloudGrain, grainScale: 8, grainDepth: 0.5)),
+            BuiltInBrush(category: "Ciel", name: "Cirrus", settings: brush(radius: 7, opacity: 0.7, spacing: 0.3, shape: cirrus, follow: true)),
+            BuiltInBrush(category: "Ciel", name: "Étoiles", settings: brush(radius: 4, spacing: 1.6, pressureSize: false, shape: stars)),
+            BuiltInBrush(category: "Ciel", name: "Brume", settings: brush(radius: 12, opacity: 0.12, hardness: 0, spacing: 0.15, pressureOpacity: true, grain: cloudGrain, grainScale: 15, grainDepth: 0.6)),
+            BuiltInBrush(category: "Nature", name: "Feuillage", settings: brush(radius: 3, spacing: 0.6, shape: foliage)),
+            BuiltInBrush(category: "Nature", name: "Herbe", settings: brush(radius: 2.5, spacing: 0.5, shape: grass)),
+            BuiltInBrush(category: "Ciel", name: "Soleil", settings: brush(radius: 4, spacing: 20, pressureSize: false, shape: sun)),
+            BuiltInBrush(category: "Nature", name: "Collines", settings: brush(radius: 20, spacing: 20, pressureSize: false, shape: hills)),
+            BuiltInBrush(category: "Nature", name: "Pins", settings: brush(radius: 12, spacing: 20, pressureSize: false, shape: pines)),
         ]
     }
 }

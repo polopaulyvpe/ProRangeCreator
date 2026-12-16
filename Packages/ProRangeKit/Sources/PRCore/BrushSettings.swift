@@ -162,14 +162,42 @@ public struct BrushSettings: Equatable, Sendable {
         return s
     }
 
-    /// Façon de poser le trait de ce pinceau.
-    public func strokeStyle(color: SIMD3<Float>, mode: DabMode) -> StrokeStyle {
+    // MARK: Aquarelle (voir `WatercolorStyle`), chacune dans [0, 1]
+    /// Force du pigment ; 0 = pinceau ordinaire.
+    public var waterStrength: Double = 0
+    public var waterEdge: Double = 0.7
+    public var waterFlow: Double = 0.7
+    public var waterGranulation: Double = 0.35
+    public var waterBlooms: Double = 0.3
+    public var waterSoftness: Double = 0
+    public var waterWobble: Double = 0.5
+    public var waterDryness: Double = 0
+    /// Taille du grain du papier, en degrés.
+    public var waterPaperDegrees: Double = 0.32
+
+    public var isWatercolor: Bool { waterStrength > 0 }
+
+    /// Aquarelle d'un trait : l'opacité du curseur règle la quantité de pigment, pas la forme de la tache.
+    private func watercolorStyle(seed: UInt64) -> WatercolorStyle? {
+        guard isWatercolor else { return nil }
+        func unit(_ v: Double) -> Float { Float(min(1, max(0, v))) }
+        var random = StrokeRandom(seed: seed)
+        let draw = SIMD3<Float>(Float(random.next()), Float(random.next()), Float(random.next())) * 90
+        return WatercolorStyle(radius: Float(radiusDegrees * .pi / 180), seed: draw, strength: unit(waterStrength * opacity),
+                               edge: unit(waterEdge), flow: unit(waterFlow), granulation: unit(waterGranulation),
+                               blooms: unit(waterBlooms), softness: unit(waterSoftness), wobble: unit(waterWobble),
+                               dryness: unit(waterDryness), paper: Float(max(0.02, waterPaperDegrees) * .pi / 180))
+    }
+
+    /// Façon de poser le trait de ce pinceau. `seed` : tirage du trait (les taches d'aquarelle ne sont jamais les mêmes).
+    public func strokeStyle(color: SIMD3<Float>, mode: DabMode, seed: UInt64 = 0) -> StrokeStyle {
         StrokeStyle(color: color, mode: mode, capsPrimary: rendering.capsOpacity,
                     capsSecondary: secondary?.rendering.capsOpacity ?? true, dual: secondary == nil ? nil : dualBlendMode,
                     varyingColor: mode == .paint && varyingColor, multiply: mode == .paint && multiplyBlend,
                     wetEdges: Float(min(1, max(0, wetEdges))),
                     grain: texturizesStroke ? StrokeGrain(texture: grain!, scale: max(0.05, grainScaleDegrees) * .pi / 180,
-                                                          depth: Float(grainDepth), mode: grainBlendMode) : nil)
+                                                          depth: Float(grainDepth), mode: grainBlendMode) : nil,
+                    watercolor: watercolorStyle(seed: seed))
     }
 
     /// Grain texturé (fixé à la toile) : appliqué au trait entier plutôt qu'à chaque tampon (voir `StrokeGrain`) ;
@@ -328,7 +356,8 @@ public struct BrushSettings: Equatable, Sendable {
         }
 
         let size = max(radiusDegrees * .pi / 180 * sizeScale, 1e-5)
-        let alpha = min(1, max(0, opacity * alphaScale))
+        // Aquarelle : l'opacité du curseur est portée par le pigment (voir `watercolorStyle`), la tache garde sa taille.
+        let alpha = min(1, max(0, (isWatercolor ? 1 : opacity) * alphaScale))
         var position = center
         // Décalages dans le plan tangent : en travers du trait (dispersion latérale) et le long (variation linéaire).
         var shift = SIMD2<Double>.zero

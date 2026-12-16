@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import PRCore
 import PRImaging
 import PRStorage
@@ -106,7 +107,8 @@ extension CanvasSession {
 
     /// Enregistre dans le fichier du projet (créé au premier enregistrement, renommé si le nom a changé),
     /// avec la vignette de la galerie et le timelapse.
-    func saveProject(silently: Bool = false) {
+    /// `inBackground` : l'app va être suspendue, la vignette est écrite tout de suite.
+    func saveProject(silently: Bool = false, inBackground: Bool = false) {
         strokeCancelled()
         // Le contenu d'une transformation en cours est découpé du calque : il est recollé avant d'enregistrer.
         applyTransform()
@@ -121,9 +123,7 @@ extension CanvasSession {
             // Le timelapse vit à côté du paquet : déplacé au premier enregistrement, jamais recopié ensuite.
             try timelapseRecorder?.relocate(to: library.timelapseDirectory(for: url))
             // Vignette de la galerie, rendue à l'enregistrement seulement (pas après chaque opération).
-            if let rgba = renderUnfolded(width: 640, height: 320) {
-                TimelapseRecorder.writeJPEG(rgba, width: 640, height: 320, to: url.appendingPathComponent(ProjectLibrary.thumbnailName))
-            }
+            writeThumbnail(for: url, now: inBackground)
             projectURL = url
             projectName = url.deletingPathExtension().lastPathComponent
             hasUnsavedChanges = false
@@ -131,6 +131,40 @@ extension CanvasSession {
             if !silently { fileMessage = "Enregistré : \(projectName)" }
         } catch {
             fileMessage = "Échec de l'enregistrement : \(error.localizedDescription)"
+        }
+    }
+
+    /// Vignette aussi fine que la grande image de la galerie (2048 × 1024). Le rendu est immédiat ; la conversion et
+    /// l'écriture se font à côté, pour ne pas retarder un trait.
+    func writeThumbnail(for project: URL, now: Bool = false) {
+        let width = Self.thumbnailWidth, height = Self.thumbnailWidth / 2
+        guard let halves = renderUnfoldedHalves(width: width, height: height) else { return }
+        let url = project.appendingPathComponent(ProjectLibrary.thumbnailName)
+        if now {
+            TimelapseRecorder.writeJPEG(Self.encoded(halves), width: width, height: height, to: url)
+            return
+        }
+        Task { [weak self] in
+            await Task.detached(priority: .utility) {
+                TimelapseRecorder.writeJPEG(Self.encoded(halves), width: width, height: height, to: url)
+            }.value
+            self?.thumbnailRevision += 1
+        }
+    }
+
+    static var thumbnailWidth: Int { 2048 }
+
+    /// Projet d'une ancienne version : sa vignette est refaite en grand la première fois qu'on l'ouvre.
+    private func refreshOldThumbnail(of project: URL) {
+        let url = project.appendingPathComponent(ProjectLibrary.thumbnailName)
+        if let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+           let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+           let width = info[kCGImagePropertyPixelWidth] as? Int, width >= Self.thumbnailWidth { return }
+        // La toile doit d'abord avoir affiché ce projet.
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1.5))
+            guard let self, self.projectURL == project, !self.hasUnsavedChanges, self.canvas?.isStroking != true else { return }
+            self.writeThumbnail(for: project)
         }
     }
 
@@ -159,6 +193,7 @@ extension CanvasSession {
             timelapseRecorder?.switchTo(sibling)
             timelapseFrames = timelapseRecorder?.frameCount ?? 0
             UserDefaults.standard.set(project.url.lastPathComponent, forKey: Self.lastProjectKey)
+            refreshOldThumbnail(of: project.url)
             fileMessage = "Ouvert : \(project.name)"
         } catch {
             fileMessage = "Impossible d'ouvrir \(project.name) : \(error)"
@@ -240,7 +275,7 @@ extension CanvasSession {
         guard hasUnsavedChanges, canvas?.isStroking != true else { return }
         autosaveTask?.cancel()
         let task = UIApplication.shared.beginBackgroundTask(withName: "Sauvegarde")
-        saveProject(silently: true)
+        saveProject(silently: true, inBackground: true)
         UIApplication.shared.endBackgroundTask(task)
     }
 

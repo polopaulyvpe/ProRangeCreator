@@ -33,12 +33,17 @@ final class StrokeMaskGPUTests: XCTestCase {
         // Le dernier cas ajoute les bords humides (aquarelle).
         // Puis le grain texturé du trait entier, seul et avec un secondaire.
         let strokeGrain = StrokeGrain(texture: grain, scale: 0.12, depth: 0.85, mode: .linearBurn)
-        let cases: [(BlendSpace, DualBlendMode?, Float, StrokeGrain?)] = [
-            (.perceptual, .hardMix, 0, nil), (.linear, .multiply, 0, nil), (.perceptual, nil, 0, nil), (.perceptual, nil, 0.8, nil),
-            (.perceptual, nil, 0, strokeGrain), (.linear, .normal, 0.3, strokeGrain)]
-        for (space, dual, wet, stroked) in cases {
-            let style = StrokeStyle(color: [0.9, 0.4, 0.1], capsPrimary: true, capsSecondary: false, dual: dual, wetEdges: wet,
+        // Enfin l'aquarelle : une tache d'eau, puis un pinceau sec très granuleux.
+        let pool = WatercolorStyle(radius: 0.12, seed: [12.3, -4.5, 7.8], blooms: 0.8)
+        let dry = WatercolorStyle(radius: 0.12, seed: [-31, 2, 18], granulation: 1, softness: 0.4, dryness: 0.9, paper: 0.03)
+        let cases: [(BlendSpace, DualBlendMode?, Float, StrokeGrain?, WatercolorStyle?)] = [
+            (.perceptual, .hardMix, 0, nil, nil), (.linear, .multiply, 0, nil, nil), (.perceptual, nil, 0, nil, nil),
+            (.perceptual, nil, 0.8, nil, nil), (.perceptual, nil, 0, strokeGrain, nil), (.linear, .normal, 0.3, strokeGrain, nil),
+            (.perceptual, nil, 0, nil, pool), (.linear, nil, 0, nil, dry)]
+        for (space, dual, wet, stroked, water) in cases {
+            var style = StrokeStyle(color: [0.9, 0.4, 0.1], capsPrimary: true, capsSecondary: false, dual: dual, wetEdges: wet,
                                     grain: stroked)
+            style.watercolor = water
 
             let layer = TiledLayer(name: "cpu", width: width, height: height, format: .rgba16Float)
             layer.fill(background)

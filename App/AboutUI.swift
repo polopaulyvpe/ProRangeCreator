@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// À propos : version, confidentialité, et les licences du code et des pinceaux repris d'autres projets
+/// À propos : version, confidentialité, et les licences du code repris d'autres projets
 /// (la licence MIT de ProCraft demande que sa notice accompagne l'app).
 struct AboutSheet: View {
     @Environment(\.dismiss) private var dismiss
@@ -39,12 +39,15 @@ struct AboutSheet: View {
         }
     }
 
-    /// Notices des projets dont l'app reprend du code ou des pinceaux (voir NOTICE.md dans le dépôt).
+    /// Notices des projets dont l'app reprend du code (voir NOTICE.md dans le dépôt).
     static let notice = """
     ProCraft — https://github.com/artcraft-android/procraft
     Le lissage du tracé, la vitesse du trait, la lecture des pinceaux Photoshop, GIMP et Krita, les bords humides, \
-    les modes de fusion du grain et du pinceau double sont portés du moteur de ProCraft. Les pinceaux des jeux \
-    « ProCraft » (réglages, formes et grains) ont été écrits par ProCraft lui-même.
+    les modes de fusion du grain et du pinceau double sont portés du moteur de ProCraft.
+
+    bcdec — https://github.com/iOrange/bcdec
+    La lecture des images DDS compressées (BC1 à BC7) est portée de bcdec. Copyright (c) 2022 Sergii Kudlai. \
+    Même licence que ProCraft, ci-dessous.
 
     MIT License
 

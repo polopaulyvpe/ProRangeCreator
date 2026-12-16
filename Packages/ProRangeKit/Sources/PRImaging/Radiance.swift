@@ -98,7 +98,8 @@ public enum RadianceWriter {
     }
 }
 
-/// Lecteur Radiance `.hdr` (RLE nouveau style ou pixels bruts, orientation -Y +X).
+/// Lecteur Radiance (`.hdr`, `.hdri`, `.pic`, `.rgbe`) : compression par canal, ancienne compression par pixel ou pixels
+/// bruts, RGBE ou XYZE, dans les huit orientations.
 public enum RadianceReader {
     public enum Failure: Error {
         case notRadiance
@@ -112,57 +113,119 @@ public enum RadianceReader {
         public let pixels: [SIMD3<Float>]
     }
 
-    public static func read(_ url: URL) throws -> Image {
-        let bytes = [UInt8](try Data(contentsOf: url))
+    public static func read(_ url: URL) throws -> Image { try read(Data(contentsOf: url, options: .mappedIfSafe)) }
+
+    static func isRadiance(_ data: Data) -> Bool { data.prefix(2).elementsEqual([0x23, 0x3F]) }
+
+    public static func read(_ data: Data) throws -> Image {
+        let bytes = [UInt8](data)
         var offset = 0
         func readLine() throws -> String {
             guard let end = bytes[offset...].firstIndex(of: 0x0A) else { throw Failure.corrupt }
-            defer { offset = end + 1 }
-            return String(decoding: bytes[offset..<end], as: UTF8.self)
+            let stop = end > offset && bytes[end - 1] == 0x0D ? end - 1 : end
+            let line = String(decoding: bytes[offset..<stop], as: UTF8.self)
+            offset = end + 1
+            return line
         }
-        guard try readLine().hasPrefix("#?") else { throw Failure.notRadiance }
-        while try !readLine().isEmpty {}
-        let parts = try readLine().split(separator: " ")
-        guard parts.count == 4, parts[0] == "-Y", parts[2] == "+X", let height = Int(parts[1]), let width = Int(parts[3]) else {
+        guard isRadiance(data) else { throw Failure.notRadiance }
+        var isXYZ = false
+        while true {
+            let line = try readLine()
+            if line.isEmpty { break }
+            if line.hasPrefix("FORMAT="), line.contains("xyze") { isXYZ = true }
+        }
+        // « -Y hauteur +X largeur » en général ; le premier axe est celui qui passe d'une ligne de données à la suivante.
+        let parts = try readLine().split(separator: " ").map(String.init)
+        let axes = ["-Y", "+Y", "-X", "+X"]
+        guard parts.count == 4, let lines = Int(parts[1]), let length = Int(parts[3]),
+              (1...65536).contains(lines), (1...65536).contains(length),
+              axes.contains(parts[0]), axes.contains(parts[2]), parts[0].last != parts[2].last else {
             throw Failure.unsupported("orientation")
         }
+        let rowsFirst = parts[0].hasSuffix("Y")
+        let width = rowsFirst ? length : lines
+        let height = rowsFirst ? lines : length
+        guard width * height <= ImageDecoder.maxPixels else { throw ImageDecoder.Failure.tooLarge(width: width, height: height) }
+        // Y monte dans ces fichiers : « -Y » va de haut en bas.
+        let majorForward = rowsFirst ? parts[0] == "-Y" : parts[0] == "+X"
+        let minorForward = rowsFirst ? parts[2] == "+X" : parts[2] == "-Y"
 
-        var pixels: [SIMD3<Float>] = []
-        pixels.reserveCapacity(width * height)
-        for _ in 0..<height {
+        var pixels = [SIMD3<Float>](repeating: .zero, count: width * height)
+        var line = [UInt8](repeating: 0, count: length * 4) // canaux entrelacés
+        for n in 0..<lines {
             guard offset + 4 <= bytes.count else { throw Failure.corrupt }
-            if bytes[offset] == 2, bytes[offset + 1] == 2, Int(bytes[offset + 2]) << 8 | Int(bytes[offset + 3]) == width {
+            let marked = bytes[offset] == 2 && bytes[offset + 1] == 2
+                && Int(bytes[offset + 2]) << 8 | Int(bytes[offset + 3]) == length
+            if marked, (8..<32768).contains(length) {
                 offset += 4
-                var channels = [[UInt8]](repeating: [], count: 4)
-                for k in 0..<4 {
-                    while channels[k].count < width {
-                        guard offset < bytes.count else { throw Failure.corrupt }
-                        let count = Int(bytes[offset])
-                        offset += 1
-                        if count > 128 {
-                            guard offset < bytes.count else { throw Failure.corrupt }
-                            channels[k].append(contentsOf: repeatElement(bytes[offset], count: count - 128))
-                            offset += 1
-                        } else {
-                            guard count > 0, offset + count <= bytes.count else { throw Failure.corrupt }
-                            channels[k].append(contentsOf: bytes[offset..<(offset + count)])
-                            offset += count
-                        }
-                    }
-                    guard channels[k].count == width else { throw Failure.corrupt }
-                }
-                for x in 0..<width {
-                    pixels.append(RadianceWriter.decode([channels[0][x], channels[1][x], channels[2][x], channels[3][x]]))
-                }
+                for k in 0..<4 { try readChannel(bytes, &offset, into: &line, channel: k, length: length) }
             } else {
-                guard offset + width * 4 <= bytes.count else { throw Failure.corrupt }
-                for x in 0..<width {
-                    let o = offset + x * 4
-                    pixels.append(RadianceWriter.decode([bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]]))
-                }
-                offset += width * 4
+                try readPixels(bytes, &offset, into: &line, length: length)
+            }
+            let major = majorForward ? n : lines - 1 - n
+            for x in 0..<length {
+                var c = RadianceWriter.decode([line[x * 4], line[x * 4 + 1], line[x * 4 + 2], line[x * 4 + 3]])
+                if isXYZ { c = rgb(fromXYZ: c) }
+                let minor = minorForward ? x : length - 1 - x
+                pixels[rowsFirst ? major * width + minor : minor * width + major] = c
             }
         }
         return Image(width: width, height: height, pixels: pixels)
+    }
+
+    private static func rgb(fromXYZ c: SIMD3<Float>) -> SIMD3<Float> {
+        let r: Float = 3.2406 * c.x - 1.5372 * c.y - 0.4986 * c.z
+        let g: Float = -0.9689 * c.x + 1.8758 * c.y + 0.0415 * c.z
+        let b: Float = 0.0557 * c.x - 0.2040 * c.y + 1.0570 * c.z
+        return SIMD3(max(0, r), max(0, g), max(0, b))
+    }
+
+    /// Un canal d'une ligne : plages (128 + n, octet) ou littéraux (n, octets).
+    private static func readChannel(_ bytes: [UInt8], _ offset: inout Int, into line: inout [UInt8], channel: Int, length: Int) throws {
+        var x = 0
+        while x < length {
+            guard offset + 1 < bytes.count else { throw Failure.corrupt }
+            let code = Int(bytes[offset])
+            offset += 1
+            if code > 128 {
+                guard x + code - 128 <= length else { throw Failure.corrupt }
+                let value = bytes[offset]
+                offset += 1
+                for _ in 0..<(code - 128) {
+                    line[x * 4 + channel] = value
+                    x += 1
+                }
+            } else {
+                guard code > 0, x + code <= length, offset + code <= bytes.count else { throw Failure.corrupt }
+                for _ in 0..<code {
+                    line[x * 4 + channel] = bytes[offset]
+                    offset += 1
+                    x += 1
+                }
+            }
+        }
+    }
+
+    /// Pixels bruts ; (1, 1, 1, n) répète le précédent n fois, n étant décalé de 8 bits par répétition enchaînée.
+    private static func readPixels(_ bytes: [UInt8], _ offset: inout Int, into line: inout [UInt8], length: Int) throws {
+        var x = 0
+        var shift = 0
+        while x < length {
+            guard offset + 4 <= bytes.count else { throw Failure.corrupt }
+            if x > 0, bytes[offset] == 1, bytes[offset + 1] == 1, bytes[offset + 2] == 1 {
+                let count = Int(bytes[offset + 3]) << shift
+                guard x + count <= length else { throw Failure.corrupt }
+                for _ in 0..<count {
+                    for k in 0..<4 { line[x * 4 + k] = line[x * 4 - 4 + k] }
+                    x += 1
+                }
+                shift = min(shift + 8, 24)
+            } else {
+                for k in 0..<4 { line[x * 4 + k] = bytes[offset + k] }
+                x += 1
+                shift = 0
+            }
+            offset += 4
+        }
     }
 }

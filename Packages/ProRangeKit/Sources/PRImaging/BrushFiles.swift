@@ -634,6 +634,9 @@ public enum NativeBrushFile {
         ("tiltBrightness", \.tiltBrightness), ("tiltSecondary", \.tiltSecondary),
         ("pressureRoundness", \.pressureRoundness), ("tiltRoundness", \.tiltRoundness), ("pressureBleed", \.pressureBleed),
         ("tiltBleed", \.tiltBleed), ("tiltGradation", \.tiltGradation),
+        ("waterStrength", \.waterStrength), ("waterEdge", \.waterEdge), ("waterFlow", \.waterFlow),
+        ("waterGranulation", \.waterGranulation), ("waterBlooms", \.waterBlooms), ("waterSoftness", \.waterSoftness),
+        ("waterWobble", \.waterWobble), ("waterDryness", \.waterDryness), ("waterPaperDegrees", \.waterPaperDegrees),
     ] }
 
     /// Courbes de pression, par nom (seules les courbes non linéaires sont écrites).

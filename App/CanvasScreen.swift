@@ -79,6 +79,8 @@ final class CanvasSession {
     @ObservationIgnored var propertyEditID: UUID?
     // Interface (voir ToolDock.swift et TopBar.swift)
     var showingGallery = true
+    /// Change quand une vignette vient d'être écrite : la galerie la relit.
+    var thumbnailRevision = 0
     /// Scan de l'environnement avec la caméra (voir ScanUI.swift).
     var showScan = false
     /// Loupe de la pipette, tant que le doigt est posé.
@@ -90,7 +92,6 @@ final class CanvasSession {
     var menuSection: ProjectSection?
     /// Ligne dépliée à côté de la barre d'outils.
     var dockPanel: DockPanel?
-    var recentBrushes: [RecentBrush] = []
     var showAdjustments = false
     var showBrushes = false
     var exportKind: ExportKind = .exr
@@ -610,7 +611,8 @@ final class CanvasSession {
         canvas.forceCPU = tool.needsCPU
         // Pinceau et gomme : trait à masque (glacis, flux, pinceau double).
         let masked = tool == .brush || tool == .eraser
-        canvas.beginStroke(style: masked ? settings.strokeStyle(color: linearColor, mode: tool == .brush ? .paint : .erase) : nil)
+        canvas.beginStroke(style: masked ? settings.strokeStyle(color: linearColor, mode: tool == .brush ? .paint : .erase,
+                                                                 seed: UInt64.random(in: 1...UInt64.max)) : nil)
         if tool == .brush { rememberColor() }
         previousDabCenter = nil
         strokeRandom = StrokeRandom(seed: UInt64.random(in: 1...UInt64.max))
@@ -858,22 +860,41 @@ final class CanvasSession {
 
     /// Anticipation : les touches prédites du Pencil (où la main sera dans quelques millisecondes) sont tracées à l'avance
     /// et montrées une image ; le trait réel les remplace dès qu'il arrive. Sans effet sur l'état du trait.
-    func strokePredicted(_ points: [(ndc: SIMD2<Double>, pressure: Double, tilt: Double, azimuth: SIMD2<Double>?)], aspect: Double) {
+    ///
+    /// Même sans touche prédite, l'encre va jusqu'à la pointe : la courbe retient son dernier segment et la stabilisation
+    /// garde jusqu'à 50 ms de trait en réserve ; cette fin encore provisoire est montrée ici au lieu de manquer à l'écran.
+    func strokePredicted(_ points: [(ndc: SIMD2<Double>, pressure: Double, tilt: Double, azimuth: SIMD2<Double>?, time: Double)],
+                         aspect: Double) {
         guard let canvas, canvas.isStroking else { return }
-        guard canvas.usesFastPath, tool == .brush || tool == .eraser, stabilizer == nil, !quickShapeApplied,
-              transform == nil, tool != .select, !points.isEmpty, !strokeLockPending else {
+        guard canvas.usesFastPath, tool == .brush || tool == .eraser, !quickShapeApplied,
+              transform == nil, tool != .select, !strokeLockPending else {
             canvas.setPrediction([])
             return
         }
         let saved = (brushPath, secondaryPath, strokeRandom, secondaryRandom, previousDabCenter, previousSecondaryCenter,
                      strokeDistance, strokeRecords.count, wetMixers)
         var dabs: [SphericalDab] = []
-        for point in points {
-            guard let raw = view.direction(atNDC: point.ndc, aspect: aspect) else { continue }
-            let d = assisted(raw)
-            let sample = StrokeSample(point: d, pressure: preferences.mappedPressure(point.pressure), tilt: point.tilt,
-                                      azimuth: azimuthAngle(at: d, toward: point.azimuth, aspect: aspect) ?? strokeAzimuth)
-            dabs += advancePaths(sample, finishing: false)
+        if var ahead = stabilizer {
+            // Copie du stabilisateur : il reçoit les touches prédites, puis rattrape la pointe comme au lever.
+            var smoothed: [StrokeStabilizer.Output] = []
+            for point in points {
+                smoothed += ahead.add(point.ndc, pressure: preferences.mappedPressure(point.pressure), time: point.time)
+            }
+            smoothed += ahead.finish()
+            let tilt = points.last?.tilt ?? strokeTilt
+            for point in smoothed {
+                guard let raw = view.direction(atNDC: point.point, aspect: aspect) else { continue }
+                dabs += advancePaths(StrokeSample(point: assisted(raw), pressure: point.pressure, tilt: tilt, azimuth: strokeAzimuth),
+                                     finishing: false)
+            }
+        } else {
+            for point in points {
+                guard let raw = view.direction(atNDC: point.ndc, aspect: aspect) else { continue }
+                let d = assisted(raw)
+                let sample = StrokeSample(point: d, pressure: preferences.mappedPressure(point.pressure), tilt: point.tilt,
+                                          azimuth: azimuthAngle(at: d, toward: point.azimuth, aspect: aspect) ?? strokeAzimuth)
+                dabs += advancePaths(sample, finishing: false)
+            }
         }
         dabs += advancePaths(nil, finishing: true)
         (brushPath, secondaryPath, strokeRandom, secondaryRandom, previousDabCenter, previousSecondaryCenter,
@@ -1145,7 +1166,10 @@ final class CanvasMTKView: MTKView {
     }
 
     /// Touche qui trace le trait en cours (le Pencil ; le doigt seulement si la préférence l'autorise).
-    private var drawingTouch: UITouch?
+    private var drawingTouch: UITouch? {
+        didSet { if drawingTouch == nil { lowLatency.end() } }
+    }
+    private lazy var lowLatency = LowLatencyInk(view: self)
 
     private var fingerPainting: Bool { coordinator?.session.preferences.fingerPainting ?? false }
 
@@ -1183,6 +1207,7 @@ final class CanvasMTKView: MTKView {
         }
         guard drawingTouch == nil, let touch = touches.first(where: canDraw) else { return }
         drawingTouch = touch
+        if touch.type == .pencil, session.preferences.lowLatencyPencil { lowLatency.begin() }
         session.strokeBegan(ndc: ndc(point(touch)), aspect: aspect, pressure: pressure(touch), tilt: tilt(touch),
                             azimuth: azimuth(touch), time: touch.timestamp, pen: touch.type == .pencil)
     }
@@ -1201,7 +1226,7 @@ final class CanvasMTKView: MTKView {
         }
         // Anticipation : le trait est prolongé jusqu'où UIKit prévoit le Pencil (une image d'avance sur la main).
         let predicted = touch.type == .pencil ? event?.predictedTouches(for: touch) ?? [] : []
-        session.strokePredicted(predicted.map { (ndc: ndc(point($0)), pressure: pressure($0), tilt: tilt($0), azimuth: azimuth($0)) },
+        session.strokePredicted(predicted.map { (ndc: ndc(point($0)), pressure: pressure($0), tilt: tilt($0), azimuth: azimuth($0), time: $0.timestamp) },
                                 aspect: aspect)
     }
 
@@ -1265,11 +1290,14 @@ final class CanvasCoordinator: NSObject, UIGestureRecognizerDelegate {
     func render(in view: MTKView) {
         let frameStart = CACurrentMediaTime()
         session.advance(now: frameStart)
-        guard let renderer, let queue, let canvas = session.canvas,
-              let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,
-              let commands = queue.makeCommandBuffer() else { return }
+        guard let renderer, let queue, let canvas = session.canvas, let commands = queue.makeCommandBuffer() else { return }
         canvas.encodeFrame(into: commands)
-        guard let layers = canvas.panoramaLayers() else { return }
+        // L'image de l'écran n'est demandée qu'une fois la peinture encodée : l'attendre d'abord retarderait le trait.
+        guard let layers = canvas.panoramaLayers(), let pass = view.currentRenderPassDescriptor,
+              let drawable = view.currentDrawable else {
+            commands.commit() // les dabs encodés ne doivent pas être perdus
+            return
+        }
 
         let size = view.drawableSize
         let parameters = session.view.parameters(aspect: Double(size.width / max(size.height, 1)))
@@ -1287,7 +1315,10 @@ final class CanvasCoordinator: NSObject, UIGestureRecognizerDelegate {
             session.lastDrawnView = session.view
             session.viewRevision &+= 1
         }
-        guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
+        guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else {
+            commands.commit()
+            return
+        }
         try? renderer.encode(into: encoder, pixelFormat: view.colorPixelFormat, layers: layers, uniforms: uniforms)
         encoder.endEncoding()
         commands.present(drawable)

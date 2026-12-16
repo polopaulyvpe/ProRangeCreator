@@ -20,7 +20,6 @@ extension CanvasSession {
         toneMapping = preferences.toneMapping
         setBlendSpace(preferences.blendSpace)
         restoreLastBrushes()
-        ProCraftLibrary.prefetch()
     }
 
     var colorScheme: ColorScheme? {
@@ -44,6 +43,7 @@ struct PreferencesSheet: View {
                         ForEach(Preferences.Theme.allCases, id: \.self) { Text($0.label).tag($0) }
                     }
                     Toggle("Mode gaucher (curseurs à droite)", isOn: $session.preferences.leftHanded)
+                    Toggle("Latence réduite du Pencil (iPadOS 18 et plus)", isOn: $session.preferences.lowLatencyPencil)
                     Toggle("Mesures de performances (cadence, saccades, rapport)", isOn: $session.showPerformance)
                     Button("Revoir la visite de bienvenue (à la galerie)") { UserDefaults.standard.set(false, forKey: "welcomeShown") }
                 }

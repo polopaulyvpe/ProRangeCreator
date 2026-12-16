@@ -28,6 +28,26 @@ extension CanvasSession {
 
     /// Vue dépliée entière rendue hors écran (exposition et courbe de l'écran), en RGBA 8 bits sRGB.
     func renderUnfolded(width: Int, height: Int) -> [UInt8]? {
+        renderUnfoldedHalves(width: width, height: height).map(Self.encoded)
+    }
+
+    /// Linéaire demi-flottant (affiché) vers RGBA 8 bits sRGB, sur tous les cœurs.
+    nonisolated static func encoded(_ halves: [Float16]) -> [UInt8] {
+        var rgba = [UInt8](repeating: 255, count: halves.count)
+        let chunk = 4 * 16384
+        rgba.withUnsafeMutableBufferPointer { out in
+            DispatchQueue.concurrentPerform(iterations: (halves.count + chunk - 1) / chunk) { part in
+                for i in stride(from: part * chunk, to: min(halves.count, (part + 1) * chunk), by: 4) {
+                    out[i] = ColorTransfer.encode8(Float(halves[i]))
+                    out[i + 1] = ColorTransfer.encode8(Float(halves[i + 1]))
+                    out[i + 2] = ColorTransfer.encode8(Float(halves[i + 2]))
+                }
+            }
+        }
+        return rgba
+    }
+
+    func renderUnfoldedHalves(width: Int, height: Int) -> [Float16]? {
         guard let canvas, let renderer, let layers = canvas.panoramaLayers() else { return nil }
         var state = ViewState()
         state.mode = .unfolded
@@ -35,14 +55,7 @@ extension CanvasSession {
         var uniforms = ViewUniforms(state.parameters(aspect: 2), viewportHeight: height, textureHeight: layers.below.height,
                                     exposure: exposure, toneMapping: toneMapping)
         canvas.configure(&uniforms)
-        guard let halves = try? renderer.renderOffscreen(layers: layers, width: width, height: height, uniforms: uniforms) else { return nil }
-        var rgba = [UInt8](repeating: 255, count: width * height * 4)
-        for i in 0..<(width * height) {
-            rgba[i * 4] = ColorTransfer.encode8(Float(halves[i * 4]))
-            rgba[i * 4 + 1] = ColorTransfer.encode8(Float(halves[i * 4 + 1]))
-            rgba[i * 4 + 2] = ColorTransfer.encode8(Float(halves[i * 4 + 2]))
-        }
-        return rgba
+        return try? renderer.renderOffscreen(layers: layers, width: width, height: height, uniforms: uniforms)
     }
 
     func startTimelapseExport(view: TimelapseView, width: Int, height: Int) {

@@ -180,8 +180,6 @@ struct BrushStudioView: View {
         file = url
         session.settings = brush
         session.settingsFile = url
-        // Réglages changés : la ligne des pinceaux récents ne doit pas rendre l'ancienne version.
-        session.recentBrushes.removeAll { $0.file == url }
         session.showToast("« \(brush.name) » enregistré")
     }
 
@@ -195,8 +193,6 @@ struct BrushStudioView: View {
         file = url
         session.settings = brush
         session.settingsFile = url
-        // Réglages changés : la ligne des pinceaux récents ne doit pas rendre l'ancienne version.
-        session.recentBrushes.removeAll { $0.file == url }
         session.showToast("Copie « \(trimmed) » enregistrée")
     }
 
@@ -388,6 +384,21 @@ struct BrushStudioView: View {
                 StudioSlider("Flux", value: $draft.flow, range: 0...1)
                 Text("Part de l'opacité posée à chaque tampon : en dessous du maximum, le trait monte progressivement.")
                     .font(.caption).foregroundStyle(.white.opacity(0.5))
+            }
+            StudioCard {
+                Text("Aquarelle").font(.headline)
+                StudioSlider("Pigment", value: $draft.waterStrength, range: 0...1)
+                Text("Au-dessus de zéro, le trait devient une tache d'eau : le pigment va au bord, se dépose dans le papier et ne se répète jamais.")
+                    .font(.caption).foregroundStyle(.white.opacity(0.5))
+                if draft.isWatercolor {
+                    StudioSlider("Bord foncé", value: $draft.waterEdge, range: 0...1)
+                    StudioSlider("Contour irrégulier", value: $draft.waterWobble, range: 0...1)
+                    StudioSlider("Papier mouillé", value: $draft.waterSoftness, range: 0...1)
+                    StudioSlider("Pigment promené par l'eau", value: $draft.waterFlow, range: 0...1)
+                    StudioSlider("Auréoles", value: $draft.waterBlooms, range: 0...1)
+                    StudioSlider("Granulation", value: $draft.waterGranulation, range: 0...1)
+                    StudioSlider("Pinceau sec", value: $draft.waterDryness, range: 0...1)
+                }
             }
             StudioCard {
                 StudioSlider("Bords humides", value: $draft.wetEdges, range: 0...1)

@@ -188,10 +188,13 @@ public struct StrokeStyle: Sendable, Equatable {
     public var wetEdges: Float
     /// Grain texturé du pinceau principal, appliqué au trait entier (nil : grain de tampon, ou aucun).
     public var grain: StrokeGrain?
+    /// Aquarelle : le masque est lu comme une couche d'eau (voir `WatercolorStyle`) ; nil pour les autres pinceaux.
+    public var watercolor: WatercolorStyle?
 
     public init(color: SIMD3<Float>, mode: DabMode = .paint, capsPrimary: Bool = true, capsSecondary: Bool = true,
                 dual: DualBlendMode? = nil, varyingColor: Bool = false, multiply: Bool = false, wetEdges: Float = 0,
-                grain: StrokeGrain? = nil) {
+                grain: StrokeGrain? = nil, watercolor: WatercolorStyle? = nil) {
+        self.watercolor = watercolor
         self.wetEdges = wetEdges
         self.grain = grain
         self.color = color

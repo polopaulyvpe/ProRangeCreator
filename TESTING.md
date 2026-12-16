@@ -35,11 +35,14 @@ gh run view --log-failed
 | `ScreenShapeTests` | Forme parfaite : ligne tremblée → droite, rond → cercle, ovale → ellipse (axes et angle), carré, triangle, ligne brisée ; gribouillis et courbe restent à main levée ; réglage (ligne qui suit, calée à 15° ; ellipse agrandie, tournée, rendue ronde) ; contour fermé et régulier |
 | `PaintDynamicsTests` | Couleur par texel du masque (texel vierge exact, glacis plein recouvert selon la force du tampon) ; dynamique de couleur (neutre, couleur secondaire par la pression, assombrir, demi-tour de teinte) ; mélange humide (sans dilution rien ne se passe ; le tirage prend la couleur de la toile, toile vide sans effet, dilution et charge) ; azimut, rondeur, bavure, dégradé ; azimut interpolé par le plus court chemin |
 
-| `ProCraftBrushesTests` (PRImaging) | Les 38 jeux livrés se lisent en entier (598 pinceaux, tailles et espacements finis) ; rapport des réglages ignorés affiché par la CI (étape « Rapport des pinceaux ProCraft ») |
+| `FileFormatTests` (PRImaging) | DDS : BC1 (couleurs, trous), BC7 et BC6H unis, pixels simples, cubemap en demi-flottants, fichier coupé ou format inconnu refusés ; cubemap de jeu retourné ; Radiance : orientations et ancienne compression ; PFM |
+| `WatercolorTests` (PRCore) | Bord plus foncé que l'intérieur, motif qui ne se répète pas, un tirage par trait sur le même papier ; scènes d'exemple sans trou ni valeur impossible |
+| `PanoramaScanTests` (PRImaging) | Assemblage du scan ; balayage serré dans une pièce carrée avec l'iPad au bout des bras ; couverture pendant le balayage |
 | `PSDWriterTests` (PRImaging) | PackBits aller-retour ; PSD relu : en-tête, calques (modes, opacité, visibilité, nom Unicode), longueurs des canaux, image composée décodée |
 | `ForeignBrushTests` (PRImaging) | Pinceau et pipe GIMP, pinceau GIMP calculé, PackBits, ABR versions 1-2 (brut et compressé, tampon calculé passé) et 6 (échantillon, préréglage nommé, espacement, angle, rondeur, réglages ignorés), préréglages Krita (rond calculé, image embarquée, opacité, pression) |
 
-Bords humides : `StrokeMaskTests.testWetEdgesDarkenTheSoftEdge` (CPU) et le dernier cas de `StrokeMaskGPUTests` (GPU contre CPU).
+Aquarelle : les deux derniers cas de `StrokeMaskGPUTests` (GPU contre CPU).
+Bords humides : `StrokeMaskTests.testWetEdgesDarkenTheSoftEdge` (CPU) et `StrokeMaskGPUTests` (GPU contre CPU).
 Doigt : `SpatialToolTests.testSmudgeKeepsCoverageAndBlurs` (couverture gardée, flou de la couleur reprise).
 Animation et performances (PRCore) : `AnimationTests` (ligne de temps et plage, pistes et courbes, boucle, angle au plus court, interpolation des lumières, effets déterministes et bornés, **position du soleil** contre des valeurs connues — équinoxe à l'équateur, solstice à Paris —, nord devant, cycle jour / nuit) ; `PerformanceLogTests` (statistiques, fenêtre glissante, temps GPU tardif, rapport JSON, hystérésis de la qualité adaptative).
 

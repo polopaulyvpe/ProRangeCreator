@@ -25,7 +25,7 @@ struct GalleryScreen: View {
                 VStack(alignment: .leading, spacing: 24) {
                     if let latest = projects.first {
                         Text("Reprendre").font(.system(size: 15)).foregroundStyle(.white.opacity(0.6))
-                        card(latest)
+                        card(latest, isLarge: true)
                     } else {
                         empty
                     }
@@ -130,8 +130,8 @@ struct GalleryScreen: View {
         .padding(.top, 200)
     }
 
-    private func card(_ project: ProjectInfo) -> some View {
-        ProjectCard(project: project, isCurrent: false)
+    private func card(_ project: ProjectInfo, isLarge: Bool = false) -> some View {
+        ProjectCard(project: project, isCurrent: false, revision: session.thumbnailRevision, isLarge: isLarge)
             .onTapGesture { session.openFromGallery(project) }
             .contextMenu {
                 Button("Renommer", systemImage: "pencil") {

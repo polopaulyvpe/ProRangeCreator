@@ -35,6 +35,11 @@ public final class BrushEngine {
         var lock: SIMD4<Float>     // verrou alpha, couleur par texel (texture 3), fusion Multiplier, bords humides
         var grain: SIMD4<Float>    // grain du trait présent, 1 / taille du motif, profondeur, mode (index de `DualBlendMode`)
         var grainExtra: SIMD4<Float> // niveau de réduction, inutilisés
+        // Aquarelle (voir `WatercolorStyle`)
+        var water0: SIMD4<Float> = .zero // présente, rayon, taille d'un texel, taille du grain du papier
+        var water1: SIMD4<Float> = .zero // contour irrégulier, contour fusé, bord foncé, pigment promené
+        var water2: SIMD4<Float> = .zero // granulation, auréoles, pinceau sec, force
+        var water3: SIMD4<Float> = .zero // tirage du trait
     }
 
     /// Paramètres de `smudgeDab` (doigt).
@@ -348,6 +353,12 @@ public final class BrushEngine {
                                grain: SIMD4<Float>(style.grain == nil ? 0 : 1, Float(1 / (style.grain?.scale ?? 1)),
                                                    style.grain?.depth ?? 0, Float(style.grain?.mode.index ?? 0)),
                                grainExtra: SIMD4<Float>(style.grain?.lod(pixelAngle: Double.pi / Double(layer.height)) ?? 0, 0, 0, 0))
+        if let water = style.watercolor {
+            stroke.water0 = SIMD4<Float>(1, water.radius, Float(Double.pi / Double(layer.height)), water.paper)
+            stroke.water1 = SIMD4<Float>(water.wobble, water.softness, water.edge, water.flow)
+            stroke.water2 = SIMD4<Float>(water.granulation, water.blooms, water.dryness, water.strength)
+            stroke.water3 = SIMD4<Float>(water.seed.x, water.seed.y, water.seed.z, 0)
+        }
         let coords = tiles.map { SIMD2<Int32>(Int32($0.x), Int32($0.y)) }
         encoder.setComputePipelineState(applyPipeline)
         encoder.setTexture(layer, index: 0)
@@ -438,7 +449,118 @@ public final class BrushEngine {
         float4 lock;
         float4 grain;
         float4 grainExtra;
+        float4 water0;
+        float4 water1;
+        float4 water2;
+        float4 water3;
     };
+
+    // Bruit sans période de l'aquarelle (voir `SpaceNoise`).
+    static uint waterHash(int3 c) {
+        uint h = uint(c.x) * 374761393u + uint(c.y) * 668265263u + uint(c.z) * 1440662683u;
+        h = (h ^ (h >> 13)) * 1274126177u;
+        return h ^ (h >> 16);
+    }
+
+    static float waterGradient(int3 c, int3 o, float3 f) {
+        uint k = waterHash(c + o) & 15u;
+        float3 q = f - float3(o);
+        float u = k < 8u ? q.x : q.y;
+        float v = k < 4u ? q.y : ((k == 12u || k == 14u) ? q.x : q.z);
+        return ((k & 1u) == 0u ? u : -u) + ((k & 2u) == 0u ? v : -v);
+    }
+
+    static float waterNoise(float3 p) {
+        float3 cell = floor(p);
+        float3 f = p - cell;
+        int3 c = int3(cell);
+        float3 t = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+        float a = mix(waterGradient(c, int3(0, 0, 0), f), waterGradient(c, int3(1, 0, 0), f), t.x);
+        float b = mix(waterGradient(c, int3(0, 1, 0), f), waterGradient(c, int3(1, 1, 0), f), t.x);
+        float e = mix(waterGradient(c, int3(0, 0, 1), f), waterGradient(c, int3(1, 0, 1), f), t.x);
+        float g = mix(waterGradient(c, int3(0, 1, 1), f), waterGradient(c, int3(1, 1, 1), f), t.x);
+        return mix(mix(a, b, t.y), mix(e, g, t.y), t.z);
+    }
+
+    static float3 waterTurned(float3 p) {
+        return float3(0.8 * p.y + 0.6 * p.z, -0.8 * p.x + 0.36 * p.y - 0.48 * p.z, -0.6 * p.x - 0.48 * p.y + 0.64 * p.z);
+    }
+
+    static float waterFbm(float3 p, float scale, float offset, int octaves, float cell) {
+        float3 q = waterTurned(p);
+        float sum = 0.0, amplitude = 1.0, total = 0.0, f = scale;
+        for (int o = 0; o < octaves; o++) {
+            float keep = clamp(0.5 / max(cell * f, 1e-6) - 1.0, 0.0, 1.0);
+            if (keep > 0.0) {
+                float k = float(o);
+                sum += amplitude * keep * waterNoise(q * f + float3(offset + k * 19.1, offset * 1.7 + k * 7.3, offset * 0.6 - k * 11.9));
+            }
+            total += amplitude;
+            amplitude *= 0.5;
+            f *= 2.03;
+            q = waterTurned(q);
+        }
+        return sum / total * 1.6;
+    }
+
+    static float waterStep(float a, float b, float x) {
+        float t = clamp((x - a) / (b - a), 0.0, 1.0);
+        return t * t * (3.0 - 2.0 * t);
+    }
+
+    /// Aquarelle : opacité du pigment (x) et exposant de la couleur (y), voir `WatercolorStyle.deposit`.
+    static float2 waterDeposit(constant Stroke& stroke, float water, float load, float3 d) {
+        if (water <= 0.004) { return float2(0.0, 1.0); }
+        float radius = stroke.water0.y;
+        float wobble = stroke.water1.x, softness = stroke.water1.y, edge = stroke.water1.z, flow = stroke.water1.w;
+        float granulation = stroke.water2.x, blooms = stroke.water2.y, dryness = stroke.water2.z, strength = stroke.water2.w;
+        float3 p = d / radius + stroke.water3.xyz;
+        float cell = stroke.water0.z / radius;
+        float filled = clamp(load / max(water, 0.02), 0.0, 1.0);
+
+        float big = waterFbm(p, 0.9, 3.0, 3, cell);
+        float fine = waterFbm(p, 5.0, 41.0, 3, cell);
+        float level = water * max(0.05, 1.0 + wobble * (1.5 * big + 0.8 * fine) * (1.0 - 0.55 * water));
+        float low = 0.2 * (1.0 - 0.9 * softness);
+        float high = low + max(mix(0.035, 0.75, softness), 2.0 * cell);
+        float wet = waterStep(low, high, level);
+        if (wet <= 0.0) { return float2(0.0, 1.0); }
+
+        float inward = max(0.0, level - high);
+        float uneven = clamp(0.75 + 1.1 * waterFbm(p, 1.6, 97.0, 2, cell), 0.1, 1.8);
+        float ring = (1.15 * exp(-inward / 0.035) + 0.35 * exp(-inward / 0.2)) * uneven * (1.0 - 0.75 * softness);
+
+        float bend = waterFbm(p, 1.4, 151.0, 2, cell);
+        float3 carried = p + float3(0.5, -0.4, 0.35) * bend;
+        float drift = waterFbm(carried, 0.75, 211.0, 4, cell);
+        float density = mix(0.55, 1.05, filled) * (1.0 + flow * 1.3 * drift) * (1.0 - 0.35 * edge) + edge * 0.95 * ring;
+
+        if (blooms > 0.0) {
+            float b = waterFbm(carried, 0.5, 307.0, 2, cell) + 0.1 * waterFbm(p, 4.0, 331.0, 3, cell);
+            float front = 0.2;
+            float line = b < front ? exp((b - front) / 0.07) : 1.0 - waterStep(front, front + 0.02, b);
+            density *= 1.0 - 0.5 * blooms * waterStep(front - 0.02, front + 0.3, b);
+            density += blooms * 0.45 * line * wet * waterStep(0.35, 0.8, water);
+        }
+
+        float3 onPaper = d / stroke.water0.w;
+        float paperCell = stroke.water0.z / stroke.water0.w;
+        float height = clamp(0.5 + 0.75 * waterFbm(onPaper, 1.0, 11.0, 3, paperCell), 0.0, 1.0);
+        if (granulation > 0.0) {
+            float clumps = waterFbm(onPaper, 0.31, 13.0, 2, paperCell);
+            density *= max(0.1, 1.0 + granulation * (1.9 * (0.5 - height) + 0.5 * clumps));
+        }
+        float cover = wet;
+        if (dryness > 0.0) {
+            float coarse = waterFbm(onPaper, 0.23, 17.0, 3, paperCell);
+            float threshold = dryness * (1.02 - 0.8 * level);
+            float crest = waterStep(threshold - 0.05, threshold + 0.05, height * 0.75 + 0.125 + 0.35 * coarse);
+            cover *= mix(1.0, crest, min(1.0, dryness * 1.5));
+        }
+        density = max(0.0, density);
+        float left = pow(1.0 - clamp(strength, 0.0, 0.97), density);
+        return float2(cover * (1.0 - left), clamp(0.7 + 0.35 * density, 0.6, 1.7));
+    }
 
     static float toEncoded(float l) {
         float a = abs(l);
@@ -747,9 +869,22 @@ public final class BrushEngine {
             float s = stroke.options.y > 0.5 ? min(m.z, m.w) : m.z;
             alpha = combine(dual, alpha, s);
         }
+        float tone = 1.0;
+        if (stroke.water0.x > 0.5) {
+            alpha = 0.0;
+            if (m.y > 0.004) {
+                float theta = (float(p.y) + 0.5) / float(layer.get_height()) * PI;
+                float phi = ((float(p.x) + 0.5) / float(layer.get_width()) - 0.5) * 2.0 * PI;
+                float st = sin(theta);
+                float2 laid = waterDeposit(stroke, m.y, m.x, float3(st * sin(phi), cos(theta), -st * cos(phi)));
+                alpha = laid.x;
+                tone = laid.y;
+            }
+        }
         float4 dst = before;
         if (alpha > 0.0) {
             float3 rgb = stroke.lock.y > 0.5 ? colors.read(p).rgb : stroke.color.rgb;
+            if (stroke.water0.x > 0.5) { rgb = pow(clamp(rgb, 0.0, 1.0), float3(tone)) * max(rgb, float3(1.0)); }
             dst = (stroke.lock.z > 0.5 && stroke.color.w < 0.5)
                 ? blendMultiply(before, rgb, alpha, stroke.options.w > 0.5)
                 : blendOver(before, rgb, alpha, stroke.color.w > 0.5, stroke.options.w > 0.5);

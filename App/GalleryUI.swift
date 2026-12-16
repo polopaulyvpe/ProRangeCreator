@@ -1,7 +1,7 @@
+import ImageIO
 import PRCore
 import PRStorage
 import SwiftUI
-import UIKit
 
 extension CanvasSession {
     func listSnapshots() -> [ProjectLibrary.Snapshot] {
@@ -52,7 +52,7 @@ struct GallerySheet: View {
             ScrollView {
                 LazyVGrid(columns: columns, spacing: 16) {
                     ForEach(projects) { project in
-                        ProjectCard(project: project, isCurrent: project.url == session.projectURL)
+                        ProjectCard(project: project, isCurrent: project.url == session.projectURL, revision: session.thumbnailRevision)
                             .onTapGesture {
                                 session.openProject(project)
                                 dismiss()
@@ -123,11 +123,29 @@ struct GallerySheet: View {
 struct ProjectCard: View {
     let project: ProjectInfo
     let isCurrent: Bool
+    /// Voir `CanvasSession.thumbnailRevision`.
+    var revision = 0
+    /// Image pleine largeur : la vignette est lue en entier.
+    var isLarge = false
+    @State private var image: CGImage?
+
+    private struct Key: Equatable {
+        let project: ProjectInfo
+        let revision: Int
+    }
+
+    /// Lecture à la taille utile, hors du fil principal.
+    private nonisolated static func load(_ url: URL, size: Int) async -> sending CGImage? {
+        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: size,
+                                        kCGImageSourceShouldCacheImmediately: true]
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    }
 
     var body: some View {
         Group {
-            if let image = UIImage(contentsOfFile: project.url.appendingPathComponent(ProjectLibrary.thumbnailName).path) {
-                Image(uiImage: image).resizable().aspectRatio(2, contentMode: .fit)
+            if let image {
+                Image(decorative: image, scale: 1).resizable().interpolation(.high).aspectRatio(2, contentMode: .fit)
             } else {
                 Rectangle().fill(.quaternary).aspectRatio(2, contentMode: .fit)
                     .overlay(Image(systemName: "globe").font(.largeTitle).foregroundStyle(.secondary))
@@ -148,6 +166,9 @@ struct ProjectCard: View {
         .clipShape(RoundedRectangle(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Color.white.opacity(isCurrent ? 0.95 : 0.12), lineWidth: isCurrent ? 3 : 1))
         .contentShape(RoundedRectangle(cornerRadius: 18))
+        .task(id: Key(project: project, revision: revision)) {
+            image = await Self.load(project.url.appendingPathComponent(ProjectLibrary.thumbnailName), size: isLarge ? 2048 : 900)
+        }
     }
 }
 

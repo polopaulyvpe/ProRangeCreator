@@ -141,22 +141,22 @@
         }
       }
     },
-    "Accélère" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ease in"
-          }
-        }
-      }
-    },
     "Accords" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chords"
+          }
+        }
+      }
+    },
+    "Accélère" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ease in"
           }
         }
       }
@@ -557,16 +557,6 @@
         }
       }
     },
-    "Aperçu à taille fixe ; la zone d'essai montre la taille réelle." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fixed-size preview; the test area shows the real size."
-          }
-        }
-      }
-    },
     "Aperçu d'éclairage" : {
       "localizations" : {
         "en" : {
@@ -603,6 +593,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Preview on apply (selection, mask or layer in a group)"
+          }
+        }
+      }
+    },
+    "Aperçu à taille fixe ; la zone d'essai montre la taille réelle." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fixed-size preview; the test area shows the real size."
           }
         }
       }
@@ -767,6 +767,16 @@
         }
       }
     },
+    "Au-dessus de zéro, le trait devient une tache d'eau : le pigment va au bord, se dépose dans le papier et ne se répète jamais." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Above zero, the stroke becomes a pool of water: pigment moves to the edge, settles into the paper and never repeats."
+          }
+        }
+      }
+    },
     "Aucun" : {
       "localizations" : {
         "en" : {
@@ -907,6 +917,36 @@
         }
       }
     },
+    "Aurore" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aurora"
+          }
+        }
+      }
+    },
+    "Aurore boréale" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Northern lights"
+          }
+        }
+      }
+    },
+    "Auréoles" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blooms"
+          }
+        }
+      }
+    },
     "Auteur" : {
       "localizations" : {
         "en" : {
@@ -1017,6 +1057,16 @@
         }
       }
     },
+    "Azimut : la forme tourne avec la direction vers laquelle penche le Pencil (au doigt, la rotation habituelle). Rondeur : la forme s'écrase à pression légère ou Pencil couché (formes importées seulement). Diffusion : bord adouci et grain plus marqué." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Azimuth: the shape turns with the direction the Pencil leans (with a finger, the usual rotation). Roundness: the shape flattens under light pressure or with the Pencil laid down (imported shapes only). Diffusion: softer edge and stronger grain."
+          }
+        }
+      }
+    },
     "Aérographe" : {
       "localizations" : {
         "en" : {
@@ -1037,16 +1087,6 @@
         }
       }
     },
-    "Azimut : la forme tourne avec la direction vers laquelle penche le Pencil (au doigt, la rotation habituelle). Rondeur : la forme s'écrase à pression légère ou Pencil couché (formes importées seulement). Diffusion : bord adouci et grain plus marqué." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Azimuth: the shape turns with the direction the Pencil leans (with a finger, the usual rotation). Roundness: the shape flattens under light pressure or with the Pencil laid down (imported shapes only). Diffusion: softer edge and stronger grain."
-          }
-        }
-      }
-    },
     "BD" : {
       "localizations" : {
         "en" : {
@@ -1063,6 +1103,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Color balance"
+          }
+        }
+      }
+    },
+    "Balaye la pièce : les points s'effacent" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sweep the room: the dots disappear"
+          }
+        }
+      }
+    },
+    "Balaye lentement toute la pièce avec la caméra, comme pour la filmer : tout autour, puis vers le haut, puis vers le bas. Les points blancs s'effacent là où c'est pris." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Slowly sweep the whole room with the camera, as if filming it: all around, then up, then down. The white dots disappear where it has been captured."
           }
         }
       }
@@ -1217,6 +1277,16 @@
         }
       }
     },
+    "Bord foncé" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dark edge"
+          }
+        }
+      }
+    },
     "Bords humides" : {
       "localizations" : {
         "en" : {
@@ -1287,12 +1357,32 @@
         }
       }
     },
+    "Brosse plate" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flat brush"
+          }
+        }
+      }
+    },
     "Bruit" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Noise"
+          }
+        }
+      }
+    },
+    "Brume" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mist"
           }
         }
       }
@@ -1477,6 +1567,26 @@
         }
       }
     },
+    "Ce fichier n'est pas une image lisible, ou il est abîmé" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This file is not a readable image, or it is damaged"
+          }
+        }
+      }
+    },
+    "Ce format DDS n'est pas lu : %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This DDS format is not supported: %@"
+          }
+        }
+      }
+    },
     "Ce format plafonne à 65 504 : choisis EXR 32 bits, TIFF 32 bits ou Radiance pour garder le soleil entier." : {
       "localizations" : {
         "en" : {
@@ -1597,16 +1707,6 @@
         }
       }
     },
-    "choisis" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "chosen"
-          }
-        }
-      }
-    },
     "Choisis d'abord le calque qui contient le HDRI" : {
       "localizations" : {
         "en" : {
@@ -1657,16 +1757,6 @@
         }
       }
     },
-    "Ciel bleu de midi" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Clear noon sky"
-          }
-        }
-      }
-    },
     "Ciel de jour" : {
       "localizations" : {
         "en" : {
@@ -1683,6 +1773,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Evening sky"
+          }
+        }
+      }
+    },
+    "Ciel en feu et traînée du soleil sur les vagues. 3 calques." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blazing sky and a sun trail on the waves. 3 layers."
           }
         }
       }
@@ -1707,22 +1807,32 @@
         }
       }
     },
-    "Ciel physique clair, soleil haut. Pour l'extérieur et l'architecture." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Clear physical sky, high sun. For exteriors and architecture."
-          }
-        }
-      }
-    },
     "Ciel physique qui suit la course du soleil sur 10 s. Export en séquence EXR." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Physical sky that follows the sun's path over 10 s. Exports as an EXR sequence."
+          }
+        }
+      }
+    },
+    "Ciel étoilé" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Starry sky"
+          }
+        }
+      }
+    },
+    "Cirrus" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cirrus"
           }
         }
       }
@@ -1897,6 +2007,16 @@
         }
       }
     },
+    "Collines" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hills"
+          }
+        }
+      }
+    },
     "Combinaison" : {
       "localizations" : {
         "en" : {
@@ -1923,16 +2043,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "System"
-          }
-        }
-      }
-    },
-    "Commence par viser ce que tu veux au centre du panorama, avec une lumière moyenne : ni une fenêtre, ni un coin sombre." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Start by aiming at what you want at the center of the panorama, in average light: not a window, not a dark corner."
           }
         }
       }
@@ -2017,6 +2127,16 @@
         }
       }
     },
+    "Contour irrégulier" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uneven outline"
+          }
+        }
+      }
+    },
     "Contour progressif" : {
       "localizations" : {
         "en" : {
@@ -2063,16 +2183,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Copy"
-          }
-        }
-      }
-    },
-    "copie" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "copy"
           }
         }
       }
@@ -2127,6 +2237,16 @@
         }
       }
     },
+    "Coucher de soleil en mer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sunset at sea"
+          }
+        }
+      }
+    },
     "Couches" : {
       "localizations" : {
         "en" : {
@@ -2137,22 +2257,22 @@
         }
       }
     },
-    "Couches épaisses" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Thick layers"
-          }
-        }
-      }
-    },
     "Couches fraîches" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Fresh layers"
+          }
+        }
+      }
+    },
+    "Couches épaisses" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thick layers"
           }
         }
       }
@@ -2307,6 +2427,26 @@
         }
       }
     },
+    "Crayon HB" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HB pencil"
+          }
+        }
+      }
+    },
+    "Crayon gras 6B" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soft 6B pencil"
+          }
+        }
+      }
+    },
     "Crayons" : {
       "localizations" : {
         "en" : {
@@ -2407,6 +2547,16 @@
         }
       }
     },
+    "Cumulus" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cumulus"
+          }
+        }
+      }
+    },
     "Cyan ↔ Rouge" : {
       "localizations" : {
         "en" : {
@@ -2433,46 +2583,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Day / night cycle (real sun position)"
-          }
-        }
-      }
-    },
-    "Début et fin du trait" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Start and end of the stroke"
-          }
-        }
-      }
-    },
-    "Décale l'iPad vers la droite" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Move the iPad to the right"
-          }
-        }
-      }
-    },
-    "Décale l'iPad vers la gauche" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Move the iPad to the left"
-          }
-        }
-      }
-    },
-    "Défaire le groupe" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Undo the group"
           }
         }
       }
@@ -2513,16 +2623,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Linear burn"
-          }
-        }
-      }
-    },
-    "Dépôt" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Paint"
           }
         }
       }
@@ -2597,22 +2697,22 @@
         }
       }
     },
-    "Différence" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Difference"
-          }
-        }
-      }
-    },
     "Diffusion" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Diffusion"
+          }
+        }
+      }
+    },
+    "Différence" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Difference"
           }
         }
       }
@@ -2727,6 +2827,26 @@
         }
       }
     },
+    "Dunes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dunes"
+          }
+        }
+      }
+    },
+    "Dunes sous une géante gazeuse, étoiles en plein jour. 3 calques." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dunes under a gas giant, stars in daylight. 3 layers."
+          }
+        }
+      }
+    },
     "Dupliquer" : {
       "localizations" : {
         "en" : {
@@ -2797,6 +2917,16 @@
         }
       }
     },
+    "Début et fin du trait" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start and end of the stroke"
+          }
+        }
+      }
+    },
     "Décalage aléatoire" : {
       "localizations" : {
         "en" : {
@@ -2813,6 +2943,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Yaw offset"
+          }
+        }
+      }
+    },
+    "Décale l'iPad vers la droite" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move the iPad to the right"
+          }
+        }
+      }
+    },
+    "Décale l'iPad vers la gauche" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move the iPad to the left"
+          }
+        }
+      }
+    },
+    "Défaire le groupe" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Undo the group"
           }
         }
       }
@@ -2947,6 +3107,16 @@
         }
       }
     },
+    "Dépôt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paint"
+          }
+        }
+      }
+    },
     "Désélectionner" : {
       "localizations" : {
         "en" : {
@@ -2973,56 +3143,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Unlock layer"
-          }
-        }
-      }
-    },
-    "Échanger avec la couleur secondaire" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swap with the secondary color"
-          }
-        }
-      }
-    },
-    "Empreinte" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Footprint"
-          }
-        }
-      }
-    },
-    "Entraîné" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dragged"
-          }
-        }
-      }
-    },
-    "Entraînement" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Drag"
-          }
-        }
-      }
-    },
-    "Exporter ce calque" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Export this layer"
           }
         }
       }
@@ -3113,6 +3233,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Taper"
+          }
+        }
+      }
+    },
+    "Empreinte" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Footprint"
           }
         }
       }
@@ -3257,6 +3387,26 @@
         }
       }
     },
+    "Entraînement" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drag"
+          }
+        }
+      }
+    },
+    "Entraîné" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dragged"
+          }
+        }
+      }
+    },
     "Espacement" : {
       "localizations" : {
         "en" : {
@@ -3343,6 +3493,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Export"
+          }
+        }
+      }
+    },
+    "Exporter ce calque" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export this layer"
           }
         }
       }
@@ -3467,6 +3627,26 @@
         }
       }
     },
+    "Feuillage" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Foliage"
+          }
+        }
+      }
+    },
+    "Feutre fin" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fineliner"
+          }
+        }
+      }
+    },
     "Feutres" : {
       "localizations" : {
         "en" : {
@@ -3543,16 +3723,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Filters"
-          }
-        }
-      }
-    },
-    "Fin de journée dorée" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Golden late afternoon"
           }
         }
       }
@@ -3797,26 +3967,6 @@
         }
       }
     },
-    "Garde l'iPad au même endroit et tourne autour de lui, comme s'il était posé sur un pied. Vise chaque rond blanc sans bouger : la photo se prend toute seule." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Keep the iPad in the same spot and walk around it, as if it were on a tripod. Aim at each white dot and hold still: the photo is taken by itself."
-          }
-        }
-      }
-    },
-    "Gardées" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kept"
-          }
-        }
-      }
-    },
     "Garder cette version" : {
       "localizations" : {
         "en" : {
@@ -3847,6 +3997,16 @@
         }
       }
     },
+    "Gardées" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kept"
+          }
+        }
+      }
+    },
     "Gauche" : {
       "localizations" : {
         "en" : {
@@ -3863,6 +4023,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Gestures"
+          }
+        }
+      }
+    },
+    "Glacis" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Glaze"
           }
         }
       }
@@ -3997,6 +4167,26 @@
         }
       }
     },
+    "Gomme fondue" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Melting eraser"
+          }
+        }
+      }
+    },
+    "Gomme nette" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crisp eraser"
+          }
+        }
+      }
+    },
     "Gommes" : {
       "localizations" : {
         "en" : {
@@ -4017,12 +4207,32 @@
         }
       }
     },
+    "Gouache" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gouache"
+          }
+        }
+      }
+    },
     "Grain" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Grain"
+          }
+        }
+      }
+    },
+    "Granulation" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Granulation"
           }
         }
       }
@@ -4197,6 +4407,16 @@
         }
       }
     },
+    "Herbe" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grass"
+          }
+        }
+      }
+    },
     "Heures solaires locales. Le soleil se lève et se couche à sa vraie position, plus chaud et plus faible près de l'horizon." : {
       "localizations" : {
         "en" : {
@@ -4327,6 +4547,16 @@
         }
       }
     },
+    "Image trop grande : %d × %d (maximum 16384 × 8192)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Image too large: %d × %d (maximum 16384 × 8192)"
+          }
+        }
+      }
+    },
     "Images enregistrées" : {
       "localizations" : {
         "en" : {
@@ -4343,6 +4573,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Best-effort import. Procreate: shape, grain, size, opacity, spacing, pressure, rotation. Photoshop (.abr), GIMP (.gbr, .gih, .vbr), Krita (.kpp, .bundle): shape, spacing, angle, roundness, hardness. Everything else is listed as ignored."
+          }
+        }
+      }
+    },
+    "Import impossible : %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import failed: %@"
           }
         }
       }
@@ -4587,6 +4827,16 @@
         }
       }
     },
+    "Inverser gauche et droite" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Swap left and right"
+          }
+        }
+      }
+    },
     "Inverser l'image importée (forme noire sur blanc)" : {
       "localizations" : {
         "en" : {
@@ -4777,6 +5027,26 @@
         }
       }
     },
+    "Lac" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lake"
+          }
+        }
+      }
+    },
+    "Lac de montagne à l'aube" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mountain lake at dawn"
+          }
+        }
+      }
+    },
     "Lacet" : {
       "localizations" : {
         "en" : {
@@ -4813,6 +5083,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Lasso"
+          }
+        }
+      }
+    },
+    "Latence réduite du Pencil (iPadOS 18 et plus)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reduced Pencil latency (iPadOS 18 and later)"
+          }
+        }
+      }
+    },
+    "Lavis" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wash"
           }
         }
       }
@@ -5127,12 +5417,12 @@
         }
       }
     },
-    "lourd" : {
+    "Lueur" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "heavy"
+            "value" : "Glow"
           }
         }
       }
@@ -5427,26 +5717,6 @@
         }
       }
     },
-    "Miroir ↔" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mirror ↔"
-          }
-        }
-      }
-    },
-    "Miroir ↕" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mirror ↕"
-          }
-        }
-      }
-    },
     "Miroir gauche/droite" : {
       "localizations" : {
         "en" : {
@@ -5473,6 +5743,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Horizontal mirror"
+          }
+        }
+      }
+    },
+    "Miroir ↔" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mirror ↔"
+          }
+        }
+      }
+    },
+    "Miroir ↕" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mirror ↕"
           }
         }
       }
@@ -5587,6 +5877,26 @@
         }
       }
     },
+    "Montagnes lointaines" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Distant mountains"
+          }
+        }
+      }
+    },
+    "Montagnes proches" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Near mountains"
+          }
+        }
+      }
+    },
     "Monte un peu l'iPad" : {
       "localizations" : {
         "en" : {
@@ -5603,6 +5913,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Move up"
+          }
+        }
+      }
+    },
+    "Mouillé sur mouillé" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wet on wet"
           }
         }
       }
@@ -5737,12 +6057,22 @@
         }
       }
     },
-    "Ne bouge plus" : {
+    "Nature" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hold still"
+            "value" : "Nature"
+          }
+        }
+      }
+    },
+    "Neige" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Snow"
           }
         }
       }
@@ -5947,12 +6277,32 @@
         }
       }
     },
+    "Néons" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neon tubes"
+          }
+        }
+      }
+    },
     "Obscurcir" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Darken"
+          }
+        }
+      }
+    },
+    "Océan" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ocean"
           }
         }
       }
@@ -6097,6 +6447,16 @@
         }
       }
     },
+    "Papier mouillé" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wet paper"
+          }
+        }
+      }
+    },
     "Part de l'opacité posée à chaque tampon : en dessous du maximum, le trait monte progressivement." : {
       "localizations" : {
         "en" : {
@@ -6173,6 +6533,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Switch between size and opacity"
+          }
+        }
+      }
+    },
+    "Pastel sec" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dry pastel"
           }
         }
       }
@@ -6327,6 +6697,36 @@
         }
       }
     },
+    "Pigment" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pigment"
+          }
+        }
+      }
+    },
+    "Pigment granuleux" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Granulating pigment"
+          }
+        }
+      }
+    },
+    "Pigment promené par l'eau" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pigment carried by water"
+          }
+        }
+      }
+    },
     "Pile" : {
       "localizations" : {
         "en" : {
@@ -6387,6 +6787,26 @@
         }
       }
     },
+    "Pinceau sec" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dry brush"
+          }
+        }
+      }
+    },
+    "Pinceau à encre" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ink brush"
+          }
+        }
+      }
+    },
     "Pinceaux" : {
       "localizations" : {
         "en" : {
@@ -6423,6 +6843,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pinch"
+          }
+        }
+      }
+    },
+    "Pins" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pine trees"
+          }
+        }
+      }
+    },
+    "Pièce" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Room"
+          }
+        }
+      }
+    },
+    "Pièce au néon" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neon room"
           }
         }
       }
@@ -6473,6 +6923,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Plane"
+          }
+        }
+      }
+    },
+    "Planète" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Planet"
+          }
+        }
+      }
+    },
+    "Planète aux anneaux" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ringed planet"
+          }
+        }
+      }
+    },
+    "Plume" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nib pen"
           }
         }
       }
@@ -6697,12 +7177,12 @@
         }
       }
     },
-    "ProCraft (anciens)" : {
+    "ProRange Creator ne collecte aucune donnée personnelle, n'utilise ni publicité ni pistage, et n'envoie rien sur Internet. Tes projets, pinceaux et réglages restent sur ton iPad, dans le dossier de l'app (visible dans l'app Fichiers). Les photos et fichiers que tu importes ne sont lus que lorsque tu les choisis. La caméra ne sert que pendant un scan, lancé par toi : ses images sont assemblées sur l'iPad, puis oubliées ; seul le panorama reste dans ton projet. Une image n'est enregistrée dans Photos que si tu le demandes depuis le menu de partage." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ProCraft (legacy)"
+            "value" : "ProRange Creator collects no personal data, has no ads or tracking, and sends nothing over the internet. Your projects, brushes and settings stay on your iPad, in the app's folder (visible in the Files app). The photos and files you import are only read when you choose them. The camera is only used during a scan that you start: its images are assembled on the iPad, then discarded; only the panorama stays in your project. An image is only saved to Photos if you ask for it from the share sheet."
           }
         }
       }
@@ -6733,6 +7213,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Minimum depth"
+          }
+        }
+      }
+    },
+    "Projections" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Splatter"
           }
         }
       }
@@ -6787,6 +7277,16 @@
         }
       }
     },
+    "Protéger la transparence" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Protect transparency"
+          }
+        }
+      }
+    },
     "Précision" : {
       "localizations" : {
         "en" : {
@@ -6823,26 +7323,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Preferences…"
-          }
-        }
-      }
-    },
-    "ProRange Creator ne collecte aucune donnée personnelle, n'utilise ni publicité ni pistage, et n'envoie rien sur Internet. Tes projets, pinceaux et réglages restent sur ton iPad, dans le dossier de l'app (visible dans l'app Fichiers). Les photos et fichiers que tu importes ne sont lus que lorsque tu les choisis. La caméra ne sert que pendant un scan, lancé par toi : ses images sont assemblées sur l'iPad, puis oubliées ; seul le panorama reste dans ton projet. Une image n'est enregistrée dans Photos que si tu le demandes depuis le menu de partage." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ProRange Creator collects no personal data, has no ads or tracking, and sends nothing over the internet. Your projects, brushes and settings stay on your iPad, in the app's folder (visible in the Files app). The photos and files you import are only read when you choose them. The camera is only used during a scan that you start: its images are assembled on the iPad, then discarded; only the panorama stays in your project. An image is only saved to Photos if you ask for it from the share sheet."
-          }
-        }
-      }
-    },
-    "Protéger la transparence" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Protect transparency"
           }
         }
       }
@@ -7017,16 +7497,6 @@
         }
       }
     },
-    "recommandé" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "recommended"
-          }
-        }
-      }
-    },
     "Recouvrement" : {
       "localizations" : {
         "en" : {
@@ -7103,26 +7573,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Look through the camera at this frame"
-          }
-        }
-      }
-    },
-    "Régler" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Adjust"
-          }
-        }
-      }
-    },
-    "Régler ce pinceau" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Adjust this brush"
           }
         }
       }
@@ -7283,16 +7733,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Imported: "
-          }
-        }
-      }
-    },
-    "Réserve de peinture" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Paint reserve"
           }
         }
       }
@@ -7477,6 +7917,16 @@
         }
       }
     },
+    "Rien dessous à grouper" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing below to group"
+          }
+        }
+      }
+    },
     "Rien à annuler" : {
       "localizations" : {
         "en" : {
@@ -7517,22 +7967,22 @@
         }
       }
     },
-    "Rien dessous à grouper" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nothing below to group"
-          }
-        }
-      }
-    },
     "Rond dur" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hard round"
+          }
+        }
+      }
+    },
+    "Rond fin" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fine round"
           }
         }
       }
@@ -7667,6 +8117,26 @@
         }
       }
     },
+    "Régler" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adjust"
+          }
+        }
+      }
+    },
+    "Régler ce pinceau" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adjust this brush"
+          }
+        }
+      }
+    },
     "Régler une lumière recalcule tout son calque : ce qui est peint dessus est effacé. Rastérise-la avant de peindre." : {
       "localizations" : {
         "en" : {
@@ -7703,6 +8173,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Reset brush"
+          }
+        }
+      }
+    },
+    "Réserve de peinture" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paint reserve"
           }
         }
       }
@@ -7753,6 +8233,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Untitled"
+          }
+        }
+      }
+    },
+    "Sapins" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fir trees"
           }
         }
       }
@@ -7817,26 +8307,6 @@
         }
       }
     },
-    "Sélectionner le contenu" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Select the content"
-          }
-        }
-      }
-    },
-    "Sélections gardées" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kept selections"
-          }
-        }
-      }
-    },
     "Seuil" : {
       "localizations" : {
         "en" : {
@@ -7873,6 +8343,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Only this layer turns, with its mask. It has a mask or belongs to a group: the result appears when you apply."
+          }
+        }
+      }
+    },
+    "Six faces dans un seul fichier." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Six faces in a single file."
           }
         }
       }
@@ -7957,12 +8437,12 @@
         }
       }
     },
-    "Soleil bas et chaud, air un peu trouble. Ombres longues." : {
+    "Soleil bas en HDR, sommets enneigés et reflets sur l'eau. 5 calques." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Low warm sun, slightly hazy air. Long shadows."
+            "value" : "Low HDR sun, snowy peaks and reflections on the water. 5 layers."
           }
         }
       }
@@ -8103,6 +8583,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pens"
+          }
+        }
+      }
+    },
+    "Suis la flèche" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Follow the arrow"
           }
         }
       }
@@ -8337,12 +8827,32 @@
         }
       }
     },
+    "Sélectionner le contenu" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select the content"
+          }
+        }
+      }
+    },
     "Sélections" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Selections"
+          }
+        }
+      }
+    },
+    "Sélections gardées" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kept selections"
           }
         }
       }
@@ -8717,6 +9227,16 @@
         }
       }
     },
+    "Tourne autour de l'iPad plutôt que de le promener : moins il se déplace, mieux les murs se raccordent. Commence par ce que tu veux au centre, avec une lumière moyenne." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn around the iPad rather than walking with it: the less it moves, the better the walls line up. Start with what you want in the centre, in average light."
+          }
+        }
+      }
+    },
     "Tourner" : {
       "localizations" : {
         "en" : {
@@ -8847,6 +9367,16 @@
         }
       }
     },
+    "Trace ici pour essayer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Draw here to try it"
+          }
+        }
+      }
+    },
     "Tracé" : {
       "localizations" : {
         "en" : {
@@ -8863,16 +9393,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Stroke path"
-          }
-        }
-      }
-    },
-    "Trace ici pour essayer" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Draw here to try it"
           }
         }
       }
@@ -8973,6 +9493,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "You can stop whenever you want: what is not scanned stays empty, for you to paint."
+          }
+        }
+      }
+    },
+    "Tubes très lumineux et sol brillant, pour éclairer un objet. 2 calques." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Very bright tubes and a glossy floor, to light an object. 2 layers."
           }
         }
       }
@@ -9317,6 +9847,26 @@
         }
       }
     },
+    "Vider" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear"
+          }
+        }
+      }
+    },
+    "Vider le calque" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empty the layer"
+          }
+        }
+      }
+    },
     "Vidéo" : {
       "localizations" : {
         "en" : {
@@ -9367,36 +9917,6 @@
         }
       }
     },
-    "Vider" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Clear"
-          }
-        }
-      }
-    },
-    "Vider le calque" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Empty the layer"
-          }
-        }
-      }
-    },
-    "Vise le rond blanc" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aim at the white dot"
-          }
-        }
-      }
-    },
     "Viser le centre de la vue" : {
       "localizations" : {
         "en" : {
@@ -9423,6 +9943,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Speed"
+          }
+        }
+      }
+    },
+    "Vitesse et hasard" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speed and randomness"
           }
         }
       }
@@ -9457,12 +9987,12 @@
         }
       }
     },
-    "Vitesse et hasard" : {
+    "Voie lactée, rideaux de lumière, sapins et neige. 4 calques." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Speed and randomness"
+            "value" : "Milky Way, curtains of light, fir trees and snow. 4 layers."
           }
         }
       }
@@ -9607,6 +10137,26 @@
         }
       }
     },
+    "choisis" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "chosen"
+          }
+        }
+      }
+    },
+    "copie" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "copy"
+          }
+        }
+      }
+    },
     "effacer le calque" : {
       "localizations" : {
         "en" : {
@@ -9623,6 +10173,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "blend space"
+          }
+        }
+      }
+    },
+    "lourd" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "heavy"
           }
         }
       }
@@ -9673,6 +10233,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "eyedropper"
+          }
+        }
+      }
+    },
+    "recommandé" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "recommended"
           }
         }
       }
@@ -9757,6 +10327,16 @@
         }
       }
     },
+    "À activer pour un cubemap venant d'un jeu ou d'un moteur 3D ; à couper pour un cubemap exporté par l'app." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn on for a cubemap from a game or 3D engine; turn off for a cubemap exported by this app."
+          }
+        }
+      }
+    },
     "À gauche, le trait réagit dès un appui léger ; à droite, il faut appuyer plus fort pour atteindre la taille et l'opacité maximales." : {
       "localizations" : {
         "en" : {
@@ -9793,6 +10373,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Deviation"
+          }
+        }
+      }
+    },
+    "Échanger avec la couleur secondaire" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Swap with the secondary color"
           }
         }
       }
@@ -9913,6 +10503,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Stretch"
+          }
+        }
+      }
+    },
+    "Étoiles" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stars"
           }
         }
       }

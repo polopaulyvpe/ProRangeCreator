@@ -55,16 +55,34 @@ struct FlatBrushPainter {
         mask = [SIMD4<Float>](repeating: .zero, count: width * height)
     }
 
-    private var style: StrokeStyle { settings.strokeStyle(color: .one, mode: .paint) }
+    /// Tirage du trait en cours (taches d'aquarelle).
+    private var seed: UInt64 = 7
+
+    private var style: StrokeStyle {
+        var style = settings.strokeStyle(color: .one, mode: .paint, seed: seed)
+        // Aperçu plus petit que la toile : le grain du papier reste visible (au moins deux pixels et demi).
+        if let water = style.watercolor { style.watercolor?.paper = max(water.paper, Float(2.5 / pixelsPerRadian)) }
+        return style
+    }
+
+    /// Opacité du trait en cours au pixel `i`.
+    private func strokeAlpha(_ style: StrokeStyle, _ i: Int) -> Float {
+        if let water = style.watercolor {
+            let d = SIMD3<Float>(Float(Double(i % width) / pixelsPerRadian), Float(Double(i / width) / pixelsPerRadian), 0.31)
+            return water.deposit(water: mask[i].y, load: mask[i].x, at: d, pixel: Float(1 / pixelsPerRadian)).alpha
+        }
+        return StrokeMask.alpha(mask[i], style: style, grain: planarGrain(style, i))
+    }
 
     /// Début d'un trait : le précédent est posé, tirages du trait (grain, angle de départ) et compteurs remis à zéro.
     mutating func begin(seed: UInt64) {
         let style = style
         for i in mask.indices where mask[i] != .zero {
-            let a = StrokeMask.alpha(mask[i], style: style, grain: planarGrain(style, i))
+            let a = strokeAlpha(style, i)
             committed[i] = a + committed[i] * (1 - a)
             mask[i] = .zero
         }
+        self.seed = seed
         primary = Stream(random: StrokeRandom(seed: seed))
         secondary = Stream(random: StrokeRandom(seed: seed &+ 0x5EC0))
         grainOffset = [primary.random.next(), primary.random.next()]
@@ -253,7 +271,7 @@ struct FlatBrushPainter {
         let style = style
         for i in 0..<(width * height) {
             // Traits terminés, plus le trait en cours posé par-dessus.
-            let stroke = StrokeMask.alpha(mask[i], style: style, grain: planarGrain(style, i))
+            let stroke = strokeAlpha(style, i)
             let a = UInt8(min(1, stroke + committed[i] * (1 - stroke)) * 255 + 0.5)
             bytes[i * 4] = a
             bytes[i * 4 + 1] = a

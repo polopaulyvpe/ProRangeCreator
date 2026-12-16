@@ -31,9 +31,9 @@ extension VerticalAlignment {
     static var dock: VerticalAlignment { VerticalAlignment(DockHeight.self) }
 }
 
-/// Ce qui est déplié à côté d'un bouton : la liste du « + » ou les pinceaux récents.
+/// Ce qui est déplié à côté d'un bouton : la liste du « + ».
 enum DockPanel {
-    case tools, brushes
+    case tools
 }
 
 /// Outils du bouton « + », qu'on peut aussi poser dans la barre comme raccourcis.
@@ -108,17 +108,7 @@ enum DockTool: String, CaseIterable, Identifiable {
     }
 }
 
-/// Pinceau choisi récemment (ligne de pinceaux récents).
-struct RecentBrush: Identifiable {
-    let id: String
-    let name: String
-    let settings: BrushSettings
-    let file: URL?
-}
-
 extension CanvasSession {
-    static let maxRecentBrushes = 4
-
     /// Action d'un bouton posé sur la toile : ignorée pendant un trait (paume ou doigt qui touche la barre).
     func dock(_ action: () -> Void) {
         guard canvas?.isStroking != true else { return }
@@ -130,27 +120,14 @@ extension CanvasSession {
         if dockPanel != nil { dockPanel = nil }
     }
 
-    func rememberRecentBrush(_ brush: RecentBrush) {
-        recentBrushes.removeAll { $0.id == brush.id }
-        recentBrushes.insert(brush, at: 0)
-        if recentBrushes.count > Self.maxRecentBrushes { recentBrushes.removeLast() }
-    }
-
-    /// Un premier toucher choisit l'outil, un second montre ses pinceaux.
+    /// Le pinceau et la gomme ouvrent leur bibliothèque dès le premier toucher ; le doigt, au second.
     func tapPaintTool(_ target: PaintTool) {
-        if transform != nil {
-            // Choisir un outil termine la transformation.
-            applyTransform()
-            tool = target
-            dockPanel = nil
-        } else if tool != target {
-            tool = target
-            dockPanel = nil
-        } else if recentBrushes.isEmpty {
-            showBrushes = true
-        } else {
-            dockPanel = dockPanel == .brushes ? nil : .brushes
-        }
+        // Choisir un outil termine la transformation.
+        if transform != nil { applyTransform() }
+        dockPanel = nil
+        let opens = target != .smudge || tool == target
+        tool = target
+        if opens { showBrushes = true }
     }
 
     func isActive(_ item: DockTool) -> Bool {
@@ -419,8 +396,6 @@ struct ToolDock: View {
     @ViewBuilder private var sidePanel: some View {
         switch session.dockPanel {
         case .tools: toolList
-        case .brushes:
-            if session.tool == .smudge { RecentBrushRow(session: session) }
         case nil: EmptyView()
         }
     }
@@ -478,47 +453,6 @@ struct ToolDock: View {
 
 }
 
-// MARK: - Pinceaux récents
-
-/// Les derniers pinceaux choisis, puis la bibliothèque. S'ouvre à côté de l'outil touché une seconde fois.
-struct RecentBrushRow: View {
-    @Bindable var session: CanvasSession
-
-    var body: some View {
-        HStack(spacing: 3) {
-            ForEach(session.recentBrushes) { brush in
-                Button {
-                    session.dock {
-                        session.dockPanel = nil
-                        session.choose(brush.settings, id: brush.id, file: brush.file)
-                        session.showToast(brush.name)
-                    }
-                } label: {
-                    VStack(spacing: 4) {
-                        BrushStrokePreview(id: brush.id, settings: brush.settings).frame(height: 22)
-                        Text(brush.name).font(.system(size: 12)).lineLimit(1)
-                    }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 6)
-                    .frame(width: 104, height: DockStyle.button)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-            Button {
-                session.dock {
-                    session.dockPanel = nil
-                    session.showBrushes = true
-                }
-            } label: {
-                DockItemLabel(title: tr("Tous"), symbol: "books.vertical")
-            }
-            .buttonStyle(.plain)
-        }
-        .dockBackground()
-    }
-}
-
 // MARK: - Bloc du pinceau
 
 /// Réglage montré par la jauge.
@@ -552,8 +486,8 @@ struct BrushRail: View {
     private static let travel = 300.0
 
     var body: some View {
-        // La bulle se place à côté de la jauge, les pinceaux récents à côté des deux ronds.
-        HStack(alignment: touched ? .top : .bottom, spacing: 10) {
+        // La bulle se place à côté de la jauge.
+        HStack(alignment: .top, spacing: 10) {
             if leftHanded {
                 side
                 column
@@ -686,8 +620,6 @@ struct BrushRail: View {
     @ViewBuilder private var side: some View {
         if touched {
             bubble.padding(.top, 20)
-        } else if session.dockPanel == .brushes, session.tool == .brush || session.tool == .eraser {
-            RecentBrushRow(session: session).padding(.bottom, 40)
         }
     }
 

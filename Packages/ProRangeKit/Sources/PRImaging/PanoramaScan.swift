@@ -67,6 +67,8 @@ public struct ScanPhoto: Sendable {
     public var exposure: Double
     /// Position de l'appareil, en mètres, dans le repère du panorama.
     public var position: Vec3
+    /// Étirement léger trouvé par l'assemblage (voir `ScanMesh`).
+    public var mesh: ScanMesh?
 
     public init(image: ImportedImage, focal: SIMD2<Double>, center: SIMD2<Double>, pose: ScanPose, exposure: Double,
                 position: Vec3 = .zero) {
@@ -223,7 +225,51 @@ private struct UncheckedBuffer: @unchecked Sendable {
     let base: UnsafeMutablePointer<SIMD4<Float>>
 }
 
-/// Directions à viser pour couvrir tout le tour : cinq couronnes et les deux pôles.
+/// Ce que le balayage a déjà vu : la sphère est semée de points, effacés quand une photo les voit nettement.
+public struct ScanCoverage: Sendable {
+    /// Points répartis régulièrement (spirale de Fibonacci), environ 7° entre voisins.
+    public static let points: [Vec3] = {
+        let count = 900
+        let golden = Double.pi * (3 - 5.0.squareRoot())
+        return (0..<count).map { i in
+            let y = 1 - 2 * (Double(i) + 0.5) / Double(count)
+            let r = (1 - y * y).squareRoot()
+            let a = golden * Double(i)
+            return Vec3(r * sin(a), y, -r * cos(a))
+        }
+    }()
+
+    public private(set) var seen = [Bool](repeating: false, count: ScanCoverage.points.count)
+    public private(set) var count = 0
+
+    public init() {}
+
+    public var fraction: Double { Double(count) / Double(Self.points.count) }
+
+    /// `halfWidth` et `halfHeight` : tangentes des demi-angles de la photo. Le bord de la photo ne compte pas : l'assemblage a
+    /// besoin que les photos se recouvrent.
+    public mutating func add(_ pose: ScanPose, halfWidth: Double, halfHeight: Double) {
+        for (i, d) in Self.points.enumerated() where !seen[i] {
+            let depth = -simd_dot(d, pose.back)
+            guard depth > 0.1, abs(simd_dot(d, pose.right)) < depth * halfWidth * 0.8,
+                  abs(simd_dot(d, pose.up)) < depth * halfHeight * 0.8 else { continue }
+            seen[i] = true
+            count += 1
+        }
+    }
+
+    /// Point encore vide le plus proche de la direction visée.
+    public func nearestGap(to forward: Vec3) -> Vec3? {
+        var best: (dot: Double, point: Vec3)?
+        for (i, d) in Self.points.enumerated() where !seen[i] {
+            let dot = simd_dot(d, forward)
+            if dot > (best?.dot ?? -2) { best = (dot, d) }
+        }
+        return best?.point
+    }
+}
+
+/// Directions régulières couvrant tout le tour : cinq couronnes et les deux pôles (essais de l'assemblage).
 public enum ScanTargets {
     public static let all: [Vec3] = {
         let rings: [(latitude: Double, count: Int)] = [(0, 10), (35, 9), (-35, 9), (65, 5), (-65, 5)]

@@ -59,53 +59,32 @@ struct BrushEntry: Identifiable {
     var file: URL? = nil
 }
 
-/// Bibliothèque de pinceaux : les jeux en haut, sur deux rangées, et les traits en grille dessous.
+/// Bibliothèque de pinceaux : les jeux en haut, sur une rangée, et les traits en grille dessous.
+/// Elle s'ouvre dès qu'on touche le pinceau ou la gomme, sur le jeu du pinceau en cours ; choisir la referme.
 struct BrushPanel: View {
     @Bindable var session: CanvasSession
-    @State private var category = "Base"
+    @State private var category = BuiltInBrushes.categories[0]
     @State private var saved: [LibraryBrush] = []
-    /// Jeux de ProCraft déjà lus (chargés hors du fil principal).
-    @State private var procraft: [String: [BrushPreset]] = [:]
 
-    /// Base, puis les jeux de ProCraft (aquarelles d'abord), nos pinceaux du ciel, et « Mes pinceaux ».
+    /// Les jeux de l'app (précédés des gommes quand l'outil est la gomme), puis « Mes pinceaux ».
     private var categories: [String] {
-        var names: [String] = ["Base"]
-        names.append(contentsOf: ProCraftLibrary.sets.map { $0.name })
-        names.append(contentsOf: BuiltInBrushes.categories)
-        names.append("Mes pinceaux")
-        return names
+        (session.tool == .eraser ? [Self.erasers] : []) + BuiltInBrushes.categories + [Self.mine]
     }
 
-    /// Encre : bord net, pointes effilées au début et à la fin, léger lissage, pression douce.
-    static var ink: BrushSettings {
-        var s = BrushSettings(radiusDegrees: 0.8, hardness: 1, spacing: 0.05, minimumSize: 0.05)
-        s.name = "Encre"
-        s.taperStartLength = 2
-        s.taperEndLength = 3
-        s.taperSize = 0.85
-        s.streamLine = 0.2
-        s.pressureCurve = PressureCurve(points: [[0, 0], [0.4, 0.55], [1, 1]])
-        return s
-    }
+    private static let erasers = "Gommes"
+    private static let mine = "Mes pinceaux"
 
     private var entries: [BrushEntry] {
         switch category {
-        case "Base":
-            [BrushEntry(id: "base/rond", name: "Rond dur", settings: BrushSettings(radiusDegrees: 2, hardness: 0.9, spacing: 0.12)),
-             BrushEntry(id: "base/doux", name: "Aérographe doux", settings: BrushSettings(radiusDegrees: 6, opacity: 0.4, hardness: 0, spacing: 0.1,
-                                                                                          pressureAffectsSize: false, pressureAffectsOpacity: true)),
-             BrushEntry(id: "base/encre", name: "Encre", settings: Self.ink),
-             BrushEntry(id: "base/gomme", name: "Gomme douce", settings: BrushSettings.defaultEraser)]
-        case "Mes pinceaux":
+        case Self.erasers:
+            [BrushEntry(id: "gomme/nette", name: "Gomme nette", settings: BrushSettings(radiusDegrees: 2, hardness: 1, spacing: 0.08)),
+             BrushEntry(id: "gomme/douce", name: "Gomme douce", settings: BrushSettings.defaultEraser),
+             BrushEntry(id: "gomme/fondue", name: "Gomme fondue", settings: BrushSettings(radiusDegrees: 7, opacity: 0.4, hardness: 0, spacing: 0.08,
+                                                                                          pressureAffectsSize: false, pressureAffectsOpacity: true))]
+        case Self.mine:
             saved.map { BrushEntry(id: "mes/\($0.url.lastPathComponent)", name: $0.preset.name, settings: $0.preset.settings, file: $0.url) }
         default:
-            if let set = ProCraftLibrary.sets.first(where: { $0.name == category }) {
-                (procraft[set.id] ?? ProCraftLibrary.loaded(set) ?? []).enumerated().map { i, preset in
-                    BrushEntry(id: "\(set.id)/\(i)", name: preset.name, settings: preset.settings)
-                }
-            } else {
-                BuiltInBrushes.all.filter { $0.category == category }.map { BrushEntry(id: $0.id, name: $0.name, settings: $0.settings) }
-            }
+            BuiltInBrushes.all.filter { $0.category == category }.map { BrushEntry(id: $0.id, name: $0.name, settings: $0.settings) }
         }
     }
 
@@ -125,9 +104,7 @@ struct BrushPanel: View {
             }
             categoryStrip
             ScrollView {
-                if ProCraftLibrary.sets.contains(where: { $0.name == category }), entries.isEmpty {
-                    ProgressView("Chargement des pinceaux…").frame(maxWidth: .infinity).padding(40)
-                } else if entries.isEmpty {
+                if entries.isEmpty {
                     Text("Aucun pinceau enregistré. « Importer, enregistrer » en ajoute un, ou garde le pinceau actuel.")
                         .font(.callout).foregroundStyle(.white.opacity(0.6)).padding()
                 }
@@ -142,11 +119,20 @@ struct BrushPanel: View {
         .background(DockStyle.background)
         .environment(\.colorScheme, .dark)
         .presentationCompactAdaptation(.popover)
-        .onAppear { saved = session.listBrushes() }
-        .task(id: category) {
-            guard let set = ProCraftLibrary.sets.first(where: { $0.name == category }), procraft[set.id] == nil else { return }
-            procraft[set.id] = await ProCraftLibrary.load(set)
+        .onAppear {
+            saved = session.listBrushes()
+            category = currentCategory
         }
+    }
+
+    private var currentID: String? { session.tool == .eraser ? session.eraserID : session.brushID }
+
+    /// Jeu du pinceau en cours ; à défaut, le premier de la liste.
+    private var currentCategory: String {
+        let prefix = currentID?.split(separator: "/").first.map(String.init)
+        if prefix == "mes" { return Self.mine }
+        if let prefix, BuiltInBrushes.categories.contains(prefix) { return prefix }
+        return categories[0]
     }
 
     private func headerButton(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
@@ -162,40 +148,22 @@ struct BrushPanel: View {
         .buttonStyle(.plain)
     }
 
-    /// Les jeux sur deux rangées qui défilent ; le bouton de droite les liste tous, pour sauter directement à l'un d'eux.
     private var categoryStrip: some View {
         ScrollViewReader { proxy in
-            HStack(spacing: 10) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHGrid(rows: [GridItem(.fixed(38), spacing: 8), GridItem(.fixed(38))], spacing: 8) {
-                        ForEach(categories, id: \.self) { name in chip(name).id(name) }
-                    }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(categories, id: \.self) { name in chip(name).id(name) }
                 }
-                Menu {
-                    ForEach(categories, id: \.self) { name in
-                        Button(tr(name), systemImage: symbol(name)) {
-                            category = name
-                            withAnimation { proxy.scrollTo(name, anchor: .center) }
-                        }
-                    }
-                } label: {
-                    Image(systemName: "list.bullet")
-                        .font(.system(size: 18))
-                        .foregroundStyle(.white)
-                        .frame(width: 46, height: 84)
-                        .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.09)))
-                }
-                .accessibilityLabel(Text(tr("Tous les jeux")))
             }
-            .frame(height: 84)
-            .onAppear { proxy.scrollTo(category, anchor: .center) }
+            .frame(height: 42)
+            .onChange(of: category) { _, name in withAnimation { proxy.scrollTo(name, anchor: .center) } }
         }
     }
 
     private func chip(_ name: String) -> some View {
         let chosen = category == name
         return Button { category = name } label: {
-            HStack(spacing: 7) {
+            HStack(spacing: 6) {
                 Image(systemName: symbol(name)).font(.system(size: 14))
                 Text(tr(name)).font(.system(size: 14, weight: .medium)).lineLimit(1).fixedSize()
             }
@@ -212,10 +180,13 @@ struct BrushPanel: View {
     /// Un pinceau : son trait, puis son nom.
     private func tile(_ entry: BrushEntry) -> some View {
         let current = isCurrent(entry)
-        return Button { pick(entry) } label: {
+        return Button {
+            pick(entry)
+            session.showBrushes = false
+        } label: {
             VStack(spacing: 8) {
                 BrushStrokePreview(id: entry.id, settings: entry.settings)
-                Text(entry.name).font(.system(size: 14)).lineLimit(1)
+                Text(entry.file == nil ? tr(entry.name) : entry.name).font(.system(size: 14)).lineLimit(1)
             }
             .foregroundStyle(.white.opacity(0.9))
             .padding(12)
@@ -236,26 +207,20 @@ struct BrushPanel: View {
 
     private func pick(_ entry: BrushEntry) {
         session.choose(entry.settings, id: entry.id, file: entry.file)
-        session.rememberRecentBrush(RecentBrush(id: entry.id, name: entry.name, settings: entry.settings, file: entry.file))
-        session.showToast(entry.name)
+        session.showToast(entry.file == nil ? tr(entry.name) : entry.name)
     }
 
-    private func isCurrent(_ entry: BrushEntry) -> Bool {
-        let s = session.settings
-        return s.shape == entry.settings.shape && s.grain == entry.settings.grain
-            && s.radiusDegrees == entry.settings.radiusDegrees && s.hardness == entry.settings.hardness
-    }
+    private func isCurrent(_ entry: BrushEntry) -> Bool { entry.id == currentID }
 
     private func symbol(_ category: String) -> String {
         switch category {
-        case "Base": "paintbrush.pointed"
-        case "Nuages": "cloud"
-        case "Ciel nocturne": "moon.stars"
-        case "Atmosphère": "sun.haze"
-        case "Végétation": "leaf"
-        case "Tampons": "seal"
-        case let name where name.hasPrefix("Aquarelle"): "drop"
-        case let name where ProCraftLibrary.sets.contains(where: { $0.name == name }): "paintbrush"
+        case "Aquarelle": "drop"
+        case "Dessin": "pencil"
+        case "Encre": "pencil.tip"
+        case "Peinture": "paintbrush"
+        case "Ciel": "cloud"
+        case "Nature": "leaf"
+        case Self.erasers: "eraser"
         default: "folder"
         }
     }

@@ -4,6 +4,8 @@ import simd
 
 // Assemblage du scan, dans l'ordre des logiciels de panorama (OpenCV, OpenPano) : projection sur une sphère, lumière égalisée
 // entre les photos, recalage de toutes les photos ensemble, coupes placées là où deux photos disent la même chose, fondu étroit.
+// Les photos viennent d'un balayage continu : nombreuses et proches, chacune ne sert que par son milieu. Ce que leurs positions
+// différentes décalent encore est rattrapé en étirant légèrement chaque photo (ScanMesh.swift) : les murs se raccordent.
 // La sphère est placée à la distance de la pièce et chaque photo y est projetée depuis la position de l'iPad (suivi ARKit) :
 // un iPad qui bouge de 20 cm dédouble moins ce qui est proche.
 // L'analyse se fait sur un petit panorama, le rendu relit les photos une à une.
@@ -122,33 +124,49 @@ extension ScanPhoto {
 public enum PanoramaAssembler {
     /// Assemble `count` photos ; `load` est appelé deux fois par photo (analyse, puis rendu).
     /// - Parameters:
+    ///   - loadSmall: même photo en petit (au moins 2 fois la finesse de l'analyse), plus rapide à lire ; `load` sinon.
     ///   - referenceExposure: exposition qui vaut 1 dans le panorama.
     ///   - progress: avancement de 0 à 1 ; rendre faux arrête tout.
     /// - Returns: radiances, opaque là où une photo a vu, transparent ailleurs ; nil si arrêté ou sans photo.
     public static func assemble(count: Int, width: Int, referenceExposure: Double, analysisWidth: Int = 1024,
-                                load: (Int) -> ScanPhoto?, progress: (Double) -> Bool = { _ in true }) -> ImportedImage? {
+                                load: (Int) -> ScanPhoto?, loadSmall: ((Int) -> ScanPhoto?)? = nil,
+                                progress: (Double) -> Bool = { _ in true }) -> ImportedImage? {
         let size = Swift.min(width, analysisWidth)
         var small: [ScanPhoto] = []
         var indices: [Int] = []
         for i in 0..<count {
-            guard progress(0.35 * Double(i) / Double(count)) else { return nil }
+            guard progress(0.2 * Double(i) / Double(count)) else { return nil }
             autoreleasepool {
-                guard let photo = load(i) else { return }
+                guard let photo = loadSmall.map({ $0(i) }) ?? load(i) else { return }
                 small.append(reduced(photo, forWidth: size))
                 indices.append(i)
             }
         }
         guard !small.isEmpty else { return nil }
-        let analysis = ScanAnalysis(photos: small, width: size, referenceExposure: referenceExposure)
-        guard analysis.run(progress: { progress(0.35 + 0.25 * $0) }) else { return nil }
+        // Le recalage se fait sur un panorama plus petit que les coupes : plus rapide, et il voit de plus grands écarts.
+        let coarse = Swift.min(size, 512)
+        let geometry = ScanAnalysis(photos: small.map { reduced($0, forWidth: coarse) }, width: coarse, referenceExposure: referenceExposure)
+        guard geometry.solveGeometry(progress: { progress(0.2 + 0.3 * $0) }) else { return nil }
+        let analysis: ScanAnalysis
+        if coarse == size {
+            analysis = geometry
+        } else {
+            for i in small.indices {
+                small[i].pose = geometry.photos[i].pose
+                small[i].mesh = geometry.photos[i].mesh
+            }
+            analysis = ScanAnalysis(photos: small, width: size, referenceExposure: referenceExposure, inverseDistance: geometry.inverseDistance)
+        }
+        guard analysis.finish(refine: coarse != size, progress: { progress(0.5 + 0.15 * $0) }) else { return nil }
 
         var sums = [SIMD4<Float>](repeating: .zero, count: width * (width / 2))
         for (n, i) in indices.enumerated() {
-            guard progress(0.6 + 0.4 * Double(n) / Double(indices.count)) else { return nil }
+            guard progress(0.65 + 0.35 * Double(n) / Double(indices.count)) else { return nil }
             guard let part = analysis.part(n) else { continue }
             autoreleasepool {
                 guard var photo = load(i) else { return }
                 photo.pose = analysis.photos[n].pose
+                photo.mesh = analysis.photos[n].mesh
                 render(reduced(photo, forWidth: width), part: part, analysis: analysis, into: &sums, width: width)
             }
         }
@@ -243,6 +261,7 @@ struct ScanCamera: Sendable {
     let offset: Vec3
     let focal: SIMD2<Double>, center: SIMD2<Double>
     let width: Double, height: Double
+    let mesh: ScanMesh?
 
     init(_ photo: ScanPhoto, origin: Vec3) {
         right = photo.pose.right
@@ -253,6 +272,7 @@ struct ScanCamera: Sendable {
         center = photo.center
         width = Double(photo.image.width)
         height = Double(photo.image.height)
+        mesh = photo.mesh
     }
 
     /// Point de la photo où tombe le point situé dans la direction `d`, à la distance 1/`q` du centre du panorama.
@@ -262,8 +282,13 @@ struct ScanCamera: Sendable {
         let v: Vec3 = d - offset * q
         let depth = -simd_dot(v, back)
         guard depth > 0.05 else { return nil }
-        let x = center.x + focal.x * simd_dot(v, right) / depth
-        let y = center.y - focal.y * simd_dot(v, up) / depth
+        var x = center.x + focal.x * simd_dot(v, right) / depth
+        var y = center.y - focal.y * simd_dot(v, up) / depth
+        if let mesh {
+            let shift = mesh.offset(x / width, y / height) * width
+            x += shift.x
+            y += shift.y
+        }
         let mx = margin * width, my = margin * height
         guard x > 0.5 - mx, y > 0.5 - my, x < width - 0.5 + mx, y < height - 0.5 + my else { return nil }
         return [Swift.min(width - 0.5, Swift.max(0.5, x)), Swift.min(height - 0.5, Swift.max(0.5, y))]
@@ -318,7 +343,7 @@ enum ScanGrid {
 
     /// Deux moyennes glissantes carrées de rayon `radius`.
     static func blur(_ map: [SIMD4<Float>], _ width: Int, _ radius: Int) -> [SIMD4<Float>] {
-        let height = width / 2
+        let height = map.count / width
         let scale = 1 / Float((2 * radius + 1) * (2 * radius + 1))
         var source = map
         var across = map

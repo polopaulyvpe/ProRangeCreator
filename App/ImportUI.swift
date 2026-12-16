@@ -27,6 +27,8 @@ struct PendingImport: Identifiable, Sendable {
     let name: String
     /// Une image, ou six faces dans l'ordre +X −X +Y −Y +Z −Z.
     let images: [ImportedImage]
+    /// Cubemap fait pour un repère de jeu (main gauche) : le cas habituel des DDS.
+    var mirrored = false
     var cubemapLayout: CubemapSourceLayout? {
         images.count == 1 ? CubemapSourceLayout.detect(width: images[0].width, height: images[0].height) : nil
     }
@@ -40,10 +42,9 @@ struct PendingImport: Identifiable, Sendable {
     }
 }
 
-/// Types acceptés par le sélecteur de fichiers.
-let importableTypes: [UTType] = [.image, .png, .jpeg, .heic, .tiff, UTType("com.adobe.photoshop-image"),
-                                 UTType("com.ilm.openexr-image"), UTType("public.radiance"),
-                                 UTType(filenameExtension: "exr"), UTType(filenameExtension: "hdr")].compactMap { $0 }
+/// Types acceptés par le sélecteur de fichiers. iPadOS ne connaît pas toutes les extensions d'images (.dds, .hdri, .pfm…) et
+/// grise ce qu'il ne connaît pas : tous les fichiers sont proposés, et le contenu décide.
+let importableTypes: [UTType] = [.image, .data]
 
 /// Les fichiers sélectionnés peuvent venir d'un autre conteneur : l'accès est ouvert le temps de la lecture.
 private struct SecurityScopedURL: @unchecked Sendable {
@@ -102,14 +103,16 @@ extension CanvasSession {
                 for file in files {
                     let access = file.url.startAccessingSecurityScopedResource()
                     defer { if access { file.url.stopAccessingSecurityScopedResource() } }
-                    images.append(try ImageDecoder.decode(file.url))
+                    let decoded = try ImageDecoder.decodeAll(file.url)
+                    // Un cubemap complet dans un seul fichier ; sinon une image par fichier.
+                    if files.count == 1 { images = decoded } else { images.append(decoded[0]) }
                 }
                 if bracket {
                     let merged = try HDRMerge.merge(images)
                     note = String(format: tr("Fusion HDR de %d photos : %.1f EV d'écart"), images.count, merged.spanEV)
                     result = .success(PendingImport(name: "\(name) HDR", images: [merged.image]))
                 } else {
-                    result = .success(PendingImport(name: name, images: images))
+                    result = .success(PendingImport(name: name, images: images, mirrored: files.count == 1 && images.count == 6))
                 }
             } catch HDRMerge.Failure.sizeMismatch {
                 result = .failure(ImportFailure("Fusion HDR : les photos doivent avoir la même taille (même cadrage, sur pied)"))
@@ -152,12 +155,29 @@ extension CanvasSession {
         case .success(let pending):
             pendingImport = pending
         case .failure(let error):
-            fileMessage = "Import impossible : \(error)"
+            fileMessage = Self.importMessage(error)
+        }
+    }
+
+    /// Message lisible pour chaque échec de lecture.
+    private static func importMessage(_ error: Error) -> String {
+        switch error {
+        case ImageDecoder.Failure.tooLarge(let width, let height):
+            return String(format: tr("Image trop grande : %d × %d (maximum 16384 × 8192)"), width, height)
+        case DDSReader.Failure.unsupported(let format):
+            return String(format: tr("Ce format DDS n'est pas lu : %@"), format)
+        case ImageDecoder.Failure.unreadable, DDSReader.Failure.truncated, RadianceReader.Failure.corrupt:
+            return tr("Ce fichier n'est pas une image lisible, ou il est abîmé")
+        case let failure as ImportFailure:
+            return tr(failure.description)
+        default:
+            return String(format: tr("Import impossible : %@"), error.localizedDescription)
         }
     }
 
     /// Pose l'import sur un nouveau calque au-dessus du calque actif (une seule entrée d'historique).
-    func applyImport(_ pending: PendingImport, mode: ImportMode, fit: PanoramaFit, yawDegrees: Double, angularWidthDegrees: Double) {
+    func applyImport(_ pending: PendingImport, mode: ImportMode, fit: PanoramaFit, yawDegrees: Double, angularWidthDegrees: Double,
+                     mirrored: Bool = false) {
         strokeCancelled()
         guard stack.canAddLayer else {
             fileMessage = "Nombre maximal de calques atteint"
@@ -176,9 +196,10 @@ extension CanvasSession {
                              angularWidth: angularWidthDegrees * .pi / 180)
         case .cubemap:
             if pending.isSixFaces {
-                PanoramaImport.cubemap(pending.images, into: layer)
+                PanoramaImport.cubemap(pending.images, into: layer, mirrored: mirrored)
             } else if let layout = pending.cubemapLayout {
-                PanoramaImport.cubemap(PanoramaImport.faces(from: pending.images[0], layout: layout), into: layer)
+                PanoramaImport.cubemap(PanoramaImport.faces(from: pending.images[0], layout: layout), into: layer,
+                                       mirrored: mirrored)
             }
         }
         let deltas = layer.endOperation()
@@ -223,6 +244,7 @@ struct ImportSheet: View {
     @State private var fit: PanoramaFit = .crop
     @State private var yaw = 0.0
     @State private var angularWidth = 60.0
+    @State private var mirrored = false
 
     private var first: ImportedImage { pending.images[0] }
     private var isPanoramic: Bool { first.width == first.height * 2 }
@@ -267,7 +289,9 @@ struct ImportSheet: View {
                     }
                 case .cubemap:
                     Section("Cubemap") {
-                        if pending.isSixFaces {
+                        if pending.mirrored {
+                            Text("Six faces dans un seul fichier.")
+                        } else if pending.isSixFaces {
                             Text("Six fichiers, ordre déduit des noms (px/nx…, posx/negx…, right/left…).")
                         } else if let layout = pending.cubemapLayout {
                             Text("Disposition détectée : \(layout.label).")
@@ -275,12 +299,15 @@ struct ImportSheet: View {
                             Text("Proportions non reconnues : il faut une croix (4:3 ou 3:4), une bande (6:1 ou 1:6) ou six fichiers.")
                                 .foregroundStyle(.red)
                         }
-                        Text("Convention OpenGL (+Y en haut), comme l'export cubemap.").font(.caption).foregroundStyle(.secondary)
+                        Toggle("Inverser gauche et droite", isOn: $mirrored)
+                        Text("À activer pour un cubemap venant d'un jeu ou d'un moteur 3D ; à couper pour un cubemap exporté par l'app.")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 Section {
                     Button("Importer sur un nouveau calque", systemImage: "square.and.arrow.down") {
-                        session.applyImport(pending, mode: mode, fit: fit, yawDegrees: yaw, angularWidthDegrees: angularWidth)
+                        session.applyImport(pending, mode: mode, fit: fit, yawDegrees: yaw, angularWidthDegrees: angularWidth,
+                                            mirrored: mirrored)
                         dismiss()
                     }
                     .disabled(mode == .cubemap && !canCubemap)
@@ -288,7 +315,10 @@ struct ImportSheet: View {
             }
             .navigationTitle("Importer")
             .toolbar { Button("Annuler") { session.pendingImport = nil } }
-            .onAppear { mode = pending.suggestedMode }
+            .onAppear {
+                mode = pending.suggestedMode
+                mirrored = pending.mirrored
+            }
         }
     }
 }

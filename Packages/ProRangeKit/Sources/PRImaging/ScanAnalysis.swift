@@ -2,7 +2,7 @@ import Foundation
 import PRCore
 import simd
 
-/// Analyse du scan sur un petit panorama : lumière de chaque photo, relief, recalage, coupes.
+/// Analyse du scan sur un petit panorama : lumière de chaque photo, distance de la pièce, recalage, étirement, coupes.
 final class ScanAnalysis {
     /// Correction de lumière d'une photo, en EV par canal : exposition, teinte et assombrissement des bords de l'objectif.
     struct Light: Sendable {
@@ -53,7 +53,9 @@ final class ScanAnalysis {
     private(set) var inverseDepth: [Float]
     private(set) var labels: [Int16]
     private(set) var lights: [Light]
-    private var layers: [Layer] = []
+    private(set) var layers: [Layer] = []
+    /// Éloignement de chaque photo au centre du panorama, en mètres.
+    private let remoteness: [Double]
     /// Échelle d'exposition annoncée de chaque photo.
     private let nominal: [Float]
     private let hasParallax: Bool
@@ -65,7 +67,8 @@ final class ScanAnalysis {
     private static let grayWeights = SIMD3<Float>(0.3, 0.5, 0.2)
     private static let maxTurn = 2.5 * Double.pi / 180
 
-    init(photos: [ScanPhoto], width: Int, referenceExposure: Double) {
+    /// - Parameter inverseDistance: inverse de la distance de la pièce, si une autre analyse l'a déjà trouvée.
+    init(photos: [ScanPhoto], width: Int, referenceExposure: Double, inverseDistance: Float? = nil) {
         self.photos = photos
         self.width = width
         height = width / 2
@@ -74,15 +77,23 @@ final class ScanAnalysis {
         origin = middle
         hasParallax = photos.contains { simd_distance($0.position, middle) > 0.01 }
         // 2,5 m tant que la distance de la pièce n'est pas choisie.
-        inverseDepth = [Float](repeating: hasParallax ? 0.4 : 0, count: width * (width / 2))
+        remoteness = photos.map { simd_distance($0.position, middle) }
+        inverseDepth = [Float](repeating: inverseDistance ?? (hasParallax ? 0.4 : 0), count: width * (width / 2))
         labels = [Int16](repeating: -1, count: width * (width / 2))
         lights = [Light](repeating: Light(), count: photos.count)
         nominal = photos.map { Float(referenceExposure / $0.exposure) }
         turned = [Vec3](repeating: .zero, count: photos.count)
     }
 
-    /// Faux si `progress` a demandé l'arrêt.
-    func run(progress: (Double) -> Bool) -> Bool {
+    var inverseDistance: Float { inverseDepth[0] }
+
+    func setMesh(_ mesh: ScanMesh, of i: Int) {
+        photos[i].mesh = mesh
+        layers[i] = Self.unfold(photos[i], origin: origin, inverse: inverseDepth, size: width, scale: nominal[i])
+    }
+
+    /// Distance de la pièce, orientation et étirement de chaque photo. Faux si `progress` a demandé l'arrêt.
+    func solveGeometry(progress: (Double) -> Bool) -> Bool {
         unfold()
         solveLights()
         guard progress(0.2) else { return false }
@@ -94,7 +105,27 @@ final class ScanAnalysis {
             alignAll()
             unfold()
             solveLights()
-            guard progress(0.4 + 0.2 * Double(round)) else { return false }
+            guard progress(0.4 + 0.15 * Double(round)) else { return false }
+        }
+        // Du plus flou au plus précis : d'abord les grands écarts, avec une grille très raide.
+        let passes: [(radius: Int, stiffness: Double)] = [(Swift.max(1, width / 128), 1.5), (Swift.max(1, width / 256), 0.8), (1, 0.4)]
+        for (n, pass) in passes.enumerated() {
+            bendAll(radius: pass.radius, stiffness: pass.stiffness)
+            solveLights()
+            guard progress(0.7 + 0.1 * Double(n + 1)) else { return false }
+        }
+        return true
+    }
+
+    /// Lumière définitive, coupes et teinte commune, une fois les photos placées. `refine` : dernier étirement à cette finesse.
+    func finish(refine: Bool, progress: (Double) -> Bool) -> Bool {
+        if refine {
+            unfold()
+            solveLights()
+            guard progress(0.2) else { return false }
+            bendAll(radius: 1, stiffness: 0.4)
+            solveLights()
+            guard progress(0.5) else { return false }
         }
         applyLights()
         findSeams()
@@ -179,7 +210,8 @@ final class ScanAnalysis {
                     if cell >= 0, layers[i].color[cell].w == 1, layers[i].color[cell].y > -5 { seen.append((i, cell)) }
                 }
                 for m in seen.indices {
-                    for n in (m + 1)..<Swift.max(m + 1, seen.count) {
+                    // Quelques voisines suffisent à tout relier : un balayage superpose jusqu'à vingt photos.
+                    for n in (m + 1)..<Swift.max(m + 1, Swift.min(seen.count, m + 5)) {
                         let a = seen[m], b = seen[n]
                         let d = layers[b.layer].color[b.cell] - layers[a.layer].color[a.cell]
                         pairs.append(Pair(a: a.layer, b: b.layer, ra: layers[a.layer].radius2[a.cell],
@@ -305,7 +337,15 @@ final class ScanAnalysis {
 
     // MARK: Recalage
 
-    private func gray(_ layer: Int, _ cell: Int) -> Float {
+    /// Luminance (log2) d'un point d'une photo, lumière corrigée.
+    func gray(_ c: SIMD4<Float>, of i: Int, radiusSquared: Float) -> Float {
+        let scale = nominal[i]
+        let v = SIMD3<Float>(log2(Swift.max(0, c.x) * scale + Self.floorValue), log2(Swift.max(0, c.y) * scale + Self.floorValue),
+                             log2(Swift.max(0, c.z) * scale + Self.floorValue))
+        return simd_dot(v + lights[i].correction(radiusSquared), Self.grayWeights)
+    }
+
+    func gray(_ layer: Int, _ cell: Int) -> Float {
         let c = layers[layer].color[cell]
         let light = lights[layer].correction(layers[layer].radius2[cell])
         return simd_dot(SIMD3<Float>(c.x, c.y, c.z) + light, Self.grayWeights)
@@ -416,11 +456,12 @@ final class ScanAnalysis {
 
     // MARK: Coupes
 
-    /// Coût de prendre le point dans cette photo : on préfère le centre, on évite le bord et les zones brûlées.
+    /// Coût de prendre le point dans cette photo : on préfère le centre et les photos prises près du centre du panorama, on
+    /// évite le bord et les zones brûlées.
     private func ownCost(_ i: Int, _ cell: Int) -> Double {
         let edge = Double(layers[i].edge[cell])
         var cost = layers[i].color[cell].w == 1 ? 0.0 : 0.5
-        cost += 0.06 * (1 - 2 * edge)
+        cost += 0.06 * (1 - 2 * edge) + 0.2 * Swift.min(1, remoteness[i])
         if edge < 0.03 { cost += 0.6 * (1 - edge / 0.03) }
         return cost * 0.25
     }
@@ -461,20 +502,22 @@ final class ScanAnalysis {
                 }
             }
         }
+        // Un balayage donne des photos très serrées : chacune ne dispute que les points où elle est presque la meilleure.
+        let reach = photos.count > 80 ? 0.007 : Double.infinity
         for _ in 0..<2 {
-            for i in photos.indices { expand(i) }
+            for i in photos.indices { expand(i, lowest: lowest, reach: reach) }
         }
     }
 
     /// Agrandit au mieux la part de la photo `a`.
-    private func expand(_ a: Int) {
+    private func expand(_ a: Int, lowest: [Double], reach: Double) {
         let layer = layers[a]
         var ids = [Int32](repeating: -1, count: labels.count)
         var nodes: [Int] = []
         for row in 0..<layer.height {
             for column in 0..<layer.width where layer.color[row * layer.width + column].w > 0 {
                 let target = (row + layer.y0) * width + (column + layer.x0) % width
-                if labels[target] >= 0, labels[target] != Int16(a) {
+                if labels[target] >= 0, labels[target] != Int16(a), ownCost(a, row * layer.width + column) < lowest[target] + reach {
                     ids[target] = Int32(nodes.count)
                     nodes.append(target)
                 }

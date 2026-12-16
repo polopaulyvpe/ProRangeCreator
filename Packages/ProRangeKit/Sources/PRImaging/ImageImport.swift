@@ -45,8 +45,9 @@ public struct ImportedImage: Sendable {
     }
 }
 
-/// Décodage : ImageIO pour tout ce qu'il connaît (PNG, JPG, HEIC, TIFF, PSD aplati, EXR toutes compressions, souvent HDR),
-/// avec gestion de couleur vers le sRGB linéaire étendu ; lecteurs maison EXR et Radiance en repli.
+/// Décodage. Le format est reconnu à son contenu, pas à son extension : lecteurs maison pour DDS, Radiance, PFM et EXR ;
+/// ImageIO pour tout ce qu'il connaît (PNG, JPG, HEIC, AVIF, WebP, TIFF, TGA, BMP, GIF, PSD aplati, JPEG 2000, photos RAW,
+/// EXR toutes compressions), avec gestion de couleur vers le sRGB linéaire étendu.
 public enum ImageDecoder {
     public enum Failure: Error, Equatable {
         case unreadable
@@ -56,23 +57,34 @@ public enum ImageDecoder {
     /// Plafond de pixels décodés (16K × 8K).
     public static let maxPixels = 16384 * 8192
 
-    public static func decode(_ url: URL) throws -> ImportedImage {
-        let ext = url.pathExtension.lowercased()
-        if ext == "hdr" || ext == "pic", let image = try? RadianceReader.read(url) {
-            return ImportedImage(width: image.width, height: image.height, pixels: image.pixels.map { SIMD4<Float>($0.x, $0.y, $0.z, 1) })
-        }
-        if ext == "exr" {
+    public static func decode(_ url: URL) throws -> ImportedImage { try decodeAll(url)[0] }
+
+    /// Une image, ou six faces (+X −X +Y −Y +Z −Z) pour un cubemap DDS.
+    public static func decodeAll(_ url: URL) throws -> [ImportedImage] {
+        let data = try Data(contentsOf: url, options: .mappedIfSafe)
+        if data.prefix(4).elementsEqual([0x76, 0x2F, 0x31, 0x01]) {
             // Notre lecteur (aucune compression, ZIP, ZIPS) garde l'alpha prémultiplié d'OpenEXR ; ImageIO pour le reste.
             if let image = try? EXRReader.read(url) {
-                return ImportedImage(width: image.width, height: image.height, pixels: image.pixels)
+                return [ImportedImage(width: image.width, height: image.height, pixels: image.pixels)]
             }
-            if let image = try decodeEXRWithImageIO(url) { return image }
+            if let image = try decodeEXRWithImageIO(url) { return [image] }
             throw Failure.unreadable
         }
-        if let source = CGImageSourceCreateWithURL(url as CFURL, nil), let image = try decode(source) {
-            return image
+        if let images = try decodeOwn(data) { return images }
+        // Par l'adresse : ImageIO se sert aussi de l'extension (TGA n'a pas de signature).
+        if let source = CGImageSourceCreateWithURL(url as CFURL, nil), let image = try decode(source) { return [image] }
+        return [try decode(data: data)]
+    }
+
+    /// Formats qu'ImageIO ne lit pas, ou mal ; nil si ce n'en est pas un.
+    private static func decodeOwn(_ data: Data) throws -> [ImportedImage]? {
+        if DDSReader.isDDS(data) { return try DDSReader.read(data) }
+        if RadianceReader.isRadiance(data) {
+            let image = try RadianceReader.read(data)
+            return [ImportedImage(width: image.width, height: image.height, pixels: image.pixels.map { SIMD4<Float>($0.x, $0.y, $0.z, 1) })]
         }
-        throw Failure.unreadable
+        if PFMReader.isPFM(data), let image = PFMReader.read(data) { return [image] }
+        return nil
     }
 
     /// ImageIO lit l'EXR comme un alpha droit et le prémultiplie une seconde fois : on divise une fois par alpha.
@@ -90,6 +102,7 @@ public enum ImageDecoder {
 
     /// Données en mémoire (presse-papiers, Photos).
     public static func decode(data: Data) throws -> ImportedImage {
+        if let images = try decodeOwn(data) { return images[0] }
         guard let source = CGImageSourceCreateWithData(data as CFData, nil), let image = try decode(source) else {
             throw Failure.unreadable
         }
@@ -235,8 +248,10 @@ public enum PanoramaImport {
     }
 
     /// Mode C : six faces carrées (ordre +X −X +Y −Y +Z −Z, convention OpenGL, comme l'export) vers l'équirectangulaire.
+    /// `mirrored` : faces faites pour un repère de jeu (main gauche, +Z devant), comme dans la plupart des DDS ; sans cela,
+    /// l'image arriverait inversée gauche-droite.
     @discardableResult
-    public static func cubemap(_ faces: [ImportedImage], into layer: TiledLayer) -> Set<TileCoord> {
+    public static func cubemap(_ faces: [ImportedImage], into layer: TiledLayer, mirrored: Bool = false) -> Set<TileCoord> {
         precondition(faces.count == 6, "six faces attendues")
         let size = faces[0].width
         // Suréchantillonnage quand les faces sont plus fines que le calque.
@@ -250,7 +265,9 @@ public enum PanoramaImport {
                 for i in 0..<n {
                     let u = (Double(x) + (Double(i) + 0.5) / Double(n)) / layerWidth
                     let v = (Double(y) + (Double(j) + 0.5) / Double(n)) / layerHeight
-                    let (face, a, b) = CubemapFace.locate(Equirect.direction(u: u, v: v))
+                    var direction = Equirect.direction(u: u, v: v)
+                    if mirrored { direction.z = -direction.z }
+                    let (face, a, b) = CubemapFace.locate(direction)
                     let image = faces[face.rawValue]
                     sum += image.sample((a + 1) / 2 * Double(image.width), (b + 1) / 2 * Double(image.height), wrap: false)
                 }

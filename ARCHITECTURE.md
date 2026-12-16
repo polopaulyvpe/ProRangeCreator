@@ -457,13 +457,22 @@ Méthode validée au point de contrôle :
   par image), la loupe lit 33 × 33 points de l'écran ; pincement, glissé et rotation sont ignorés tant que la loupe est ouverte.
 - **Scan de l'environnement** : `App/ScanUI.swift` (`ScanController` suit `ARSession` 30 fois par seconde sur le fil principal,
   `ScanStore` garde les photos en JPEG et les assemble hors de ce fil, `insertScan` les pose sur la toile) ;
-  `PRImaging/PanoramaScan.swift` (`ScanPose`, `ScanPhoto`, `PanoramaAccumulator` : aperçu, `ScanTargets`) ;
-  `PRImaging/PanoramaAssembler.swift` (fusion des expositions d'un repère, rendu photo par photo en pleine taille) ;
+  `PRImaging/PanoramaScan.swift` (`ScanPose`, `ScanPhoto`, `PanoramaAccumulator` : aperçu, `ScanCoverage` : ce que le balayage a vu) ;
+  `PRImaging/PanoramaAssembler.swift` (fusion des expositions d'une même photo, rendu photo par photo en pleine taille) ;
   `PRImaging/ScanAnalysis.swift` (sur un panorama de 1024 : lumière par moindres carrés, distance commune de la pièce
   choisie parmi six,
   recalage de chaque photo sur la moyenne des autres, coupes par `MinCut`, teinte de fond commune). Chaque photo est lue deux
   fois (analyse, rendu) pour ne jamais les avoir toutes en mémoire. Le repère d'ARKit
   (Y en haut, la caméra regarde −Z) est celui de l'app ; le cap de départ devient le centre du panorama.
+  Le recalage se fait sur un panorama de 512, puis `PRImaging/ScanMesh.swift` étire chaque photo avec une grille raide de
+  9 × 7 nœuds (Lucas-Kanade contre la moyenne des autres photos) pour que les murs se raccordent.
+- **Aquarelle** : `PRCore/Watercolor.swift` (`SpaceNoise`, bruit 3D sans période ; `WatercolorStyle.deposit`) lit le masque du
+  trait comme une couche d'eau ; même calcul dans `waterDeposit` (BrushEngine.swift). Réglages `water…` de `BrushSettings`,
+  pinceaux dans `PRCore/WatercolorBrushes.swift`. Le tirage change à chaque trait, le papier est fixé à la sphère.
+- **Latence du Pencil** : `App/LowLatencyInk.swift` (`UIUpdateLink`, iPadOS 18) dessine la vue pendant le trait ; `strokePredicted`
+  montre aussi la fin du trait que le lissage retient encore.
+- **Formats lus par l'app** : `PRImaging/DDS.swift` et `BlockDecoder.swift` (BC1 à BC7), `Radiance.swift`, PFM ; reconnus au contenu.
+- **Exemples** : `PRCore/ExampleScene.swift` (une formule par calque), `PRStorage/ExampleRasterizer.swift` (calques et aperçus).
 - **Animation** : pistes `pitch` et `roll` d'`ItemAnimation` (clé de cache `rotate`, `FrameEvaluator.rotatedCopy` en parallèle) ;
   `Timeline.exposure` et `Timeline.camera` (`CameraKey` : azimut, hauteur, champ vertical en degrés) ;
   `CameraProjection.render` (référence CPU de la vue plate) ; `AnimationExporter.exportCameraVideo` et `writeVideo` commun.

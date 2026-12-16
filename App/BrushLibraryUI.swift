@@ -192,7 +192,7 @@ struct BrushLibrarySheet: View {
                     Toggle("Retournement aléatoire", isOn: $session.settings.randomFlip)
                 }
                 ForEach(BuiltInBrushes.categories, id: \.self) { category in
-                    Section(category) {
+                    Section(tr(category)) {
                         ForEach(BuiltInBrushes.all.filter { $0.category == category }) { builtIn in
                             Button {
                                 session.choose(builtIn.settings, id: builtIn.id, file: nil)
@@ -201,7 +201,7 @@ struct BrushLibrarySheet: View {
                                 HStack {
                                     if let shape = builtIn.settings.shape { TexturePreview(texture: shape).frame(width: 36, height: 36) }
                                     VStack(alignment: .leading) {
-                                        Text(builtIn.name)
+                                        Text(tr(builtIn.name))
                                         Text(summary(builtIn.settings)).font(.caption).foregroundStyle(.secondary)
                                     }
                                 }

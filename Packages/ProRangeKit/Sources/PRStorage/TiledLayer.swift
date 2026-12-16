@@ -510,9 +510,20 @@ public final class TiledLayer {
                         let stored = StrokeBuffer.narrow(m)
                         strokeMask[index] = stored
                         let before = Self.read(source.baseAddress!, index, format)
-                        let g = style.grain.map { $0.value(at: geometry.direction(x: x, y: y), lod: grainLOD) }
-                        let p = StrokeMask.composite(before, alpha: StrokeMask.alpha(StrokeBuffer.widen(stored), style: style, grain: g),
-                                                     style: style, space: space, alphaLock: alphaLock, color: texel)
+                        let alpha: Float
+                        if let water = style.watercolor {
+                            let direction = geometry.direction(x: x, y: y)
+                            let m = StrokeBuffer.widen(stored)
+                            let laid = water.deposit(water: m.y, load: m.x,
+                                                     at: SIMD3<Float>(Float(direction.x), Float(direction.y), Float(direction.z)),
+                                                     pixel: Float(geometry.pixelAngle))
+                            alpha = laid.alpha
+                            texel = WatercolorStyle.tinted(texel ?? style.color, tone: laid.tone)
+                        } else {
+                            let g = style.grain.map { $0.value(at: geometry.direction(x: x, y: y), lod: grainLOD) }
+                            alpha = StrokeMask.alpha(StrokeBuffer.widen(stored), style: style, grain: g)
+                        }
+                        let p = StrokeMask.composite(before, alpha: alpha, style: style, space: space, alphaLock: alphaLock, color: texel)
                         Self.write(base, index, p, format)
                     }
                 }

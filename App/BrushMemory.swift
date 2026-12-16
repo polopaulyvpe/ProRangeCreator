@@ -107,8 +107,8 @@ struct PreviewImage: @unchecked Sendable {
 
 extension StrokePreview {
     private static var diskFolder: URL {
-        // « v1 » : à changer quand le moteur dessine autrement (les anciens aperçus sont alors refaits).
-        let url = URL.cachesDirectory.appendingPathComponent("Aperçus des pinceaux/v1", isDirectory: true)
+        // « v2 » : à changer quand le moteur dessine autrement (les anciens aperçus sont alors refaits).
+        let url = URL.cachesDirectory.appendingPathComponent("Aperçus des pinceaux/v2", isDirectory: true)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
     }

@@ -65,6 +65,9 @@ public struct Preferences: Codable, Equatable, Sendable {
     /// Largeur des nouveaux projets (2:1). 8K par défaut : en 4K étalé sur 360°, un trait fin paraît flou de près.
     public var canvasWidth = 8192
 
+    /// Trait au Pencil dessiné au milieu du rafraîchissement et présenté aussitôt (iPadOS 18 et plus).
+    public var lowLatencyPencil = true
+
     public static let historyLimits = [100, 250, 500, 1000, 2000]
     public static let canvasWidths = [2048, 4096, 8192]
 
@@ -77,6 +80,7 @@ public struct Preferences: Codable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
         case theme, leftHanded, pressureGamma, twoFingerDoubleTap, threeFingerDoubleTap, fourFingerTap
         case rapidUndoHold, eyedropperHold, fingerPainting, blendSpace, toneMapping, historyLimit
+        case lowLatencyPencil
         // Nouvelle clé : l'ancien défaut (8K) enregistré est ignoré, les nouveaux projets passent en 4K.
         case canvasWidth = "canvasWidthV2"
     }
@@ -96,6 +100,7 @@ public struct Preferences: Codable, Equatable, Sendable {
         blendSpace = (try? c.decodeIfPresent(BlendSpace.self, forKey: .blendSpace)) ?? d.blendSpace
         toneMapping = (try? c.decodeIfPresent(ToneMapping.self, forKey: .toneMapping)) ?? d.toneMapping
         historyLimit = (try? c.decodeIfPresent(Int.self, forKey: .historyLimit)) ?? d.historyLimit
+        lowLatencyPencil = (try? c.decodeIfPresent(Bool.self, forKey: .lowLatencyPencil)) ?? d.lowLatencyPencil
         canvasWidth = (try? c.decodeIfPresent(Int.self, forKey: .canvasWidth)) ?? d.canvasWidth
     }
 

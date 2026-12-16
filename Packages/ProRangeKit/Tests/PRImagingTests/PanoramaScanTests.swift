@@ -228,6 +228,63 @@ final class PanoramaScanTests: XCTestCase {
         }
     }
 
+    /// Balayage serré, l'iPad au bout des bras, dans une pièce carrée : les distances changent d'un mur à l'autre.
+    func testSweepInASquareRoomLinesUp() throws {
+        func room(_ origin: Vec3, _ d: Vec3) -> Float {
+            var t = Double.infinity
+            for axis in 0..<3 where abs(d[axis]) > 1e-9 {
+                let wall: Double = axis == 1 ? 1.4 : 2
+                t = Swift.min(t, ((d[axis] > 0 ? wall : -wall) - origin[axis]) / d[axis])
+            }
+            let p: Vec3 = origin + d * t
+            let a = sin(4.1 * p.x + 1) * cos(3.7 * p.y) + sin(4.6 * p.z + 1.3 * p.x)
+            return Float(0.3 + 0.1 * a)
+        }
+        var shots: [ScanPhoto] = []
+        for (latitude, count) in [(0.0, 18), (26.0, 16), (-26.0, 16), (52.0, 11), (-52.0, 11), (78.0, 4), (-78.0, 4)] {
+            for i in 0..<count {
+                let d = Equirect.direction(latitude: latitude * .pi / 180, longitude: Double(i) / Double(count) * 2 * .pi)
+                let place: Vec3 = d * 0.2
+                let pose = ScanPose(looking: d)
+                var pixels: [SIMD4<Float>] = []
+                for y in 0..<75 {
+                    for x in 0..<100 {
+                        let side: Vec3 = pose.right * ((Double(x) + 0.5 - 50) / 80) + pose.up * ((37.5 - Double(y) - 0.5) / 80)
+                        let v = room(place, simd_normalize(side - pose.back))
+                        pixels.append(SIMD4<Float>(v, v, v, 1))
+                    }
+                }
+                shots.append(ScanPhoto(image: ImportedImage(width: 100, height: 75, pixels: pixels), focal: [80, 80], center: [50, 37.5],
+                                       pose: pose, exposure: 1, position: place))
+            }
+        }
+        let result = try assemble(shots, width: 256)
+        XCTAssertFalse(result.pixels.contains { $0.w == 0 }, "aucun trou")
+        var sum = 0.0, count = 0.0
+        for y in stride(from: 8, to: 120, by: 2) {
+            for x in stride(from: 0, to: 256, by: 2) {
+                let truth = room(.zero, Equirect.direction(x: x, y: y, width: 256, height: 128))
+                sum += Double(abs(result.pixels[y * 256 + x].x - truth) / truth)
+                count += 1
+            }
+        }
+        XCTAssertLessThan(sum / count, 0.07)
+    }
+
+    func testCoverageFillsAsTheCameraSweeps() throws {
+        var coverage = ScanCoverage()
+        XCTAssertEqual(coverage.fraction, 0)
+        let front: Vec3 = [0, 0, -1]
+        coverage.add(ScanPose(looking: front), halfWidth: 0.7, halfHeight: 0.5)
+        XCTAssertGreaterThan(coverage.count, 10)
+        XCTAssertLessThan(coverage.fraction, 0.2)
+        let gap = try XCTUnwrap(coverage.nearestGap(to: front))
+        XCTAssertGreaterThan(Sphere.angle(gap, front), 0.2, "le milieu est déjà vu")
+        for d in ScanCoverage.points { coverage.add(ScanPose(looking: d), halfWidth: 0.7, halfHeight: 0.5) }
+        XCTAssertEqual(coverage.fraction, 1)
+        XCTAssertNil(coverage.nearestGap(to: front))
+    }
+
     func testStoppingReturnsNothing() {
         let shot = photo(ScanPose(looking: [0, 0, -1]))
         XCTAssertNil(PanoramaAssembler.assemble(count: 1, width: 256, referenceExposure: 1, analysisWidth: 256, load: { _ in shot },
