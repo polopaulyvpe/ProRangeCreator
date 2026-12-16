@@ -76,7 +76,10 @@ final class FileFormatTests: XCTestCase {
 
     func testBC6HSolidColor() throws {
         // Mode à deux extrémités de dix bits sans écart codé : valeurs dépliées selon la spécification.
-        func expected(_ v: Int) -> Float { Float(Float16(bitPattern: UInt16((((v << 16) + 0x8000) >> 10) * 31 >> 6))) }
+        func expected(_ v: Int) -> Float {
+            let unpacked = ((v << 16) + 0x8000) >> 10
+            return Float(Float16(bitPattern: UInt16((unpacked * 31) >> 6)))
+        }
         let data = block([(3, 5), (480, 10), (600, 10), (300, 10), (480, 10), (600, 10), (300, 10)])
         let image = try DDSReader.read(header(width: 4, height: 4, dxgi: 95) + data)[0]
         for p in image.pixels {
