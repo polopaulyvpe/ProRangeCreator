@@ -48,7 +48,7 @@ jobs:
           brew install xcodegen
           xcodegen generate
           xcodebuild build -project ProRangeCreator.xcodeproj -scheme ProRangeCreator -configuration Debug \
-            -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO | tail -40
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO > xcodebuild.log || { grep -A4 'error:' xcodebuild.log; exit 1; }
       - name: Tracer avec chaque pinceau
         run: bash scripts/smoke-test.sh
       - uses: actions/upload-artifact@v4

@@ -1,4 +1,5 @@
 #if DEBUG
+import PRCore
 import SwiftUI
 
 /// Essai lancé par la CI dans un simulateur d'iPad (argument `-smokeTest`) : ouvre une toile et trace un trait avec chaque
@@ -38,7 +39,7 @@ enum SmokeTest {
 
     private static func say(_ text: String) {
         print("SMOKE \(text)")
-        fflush(stdout)
+        fflush(nil)
     }
 
     private static func canvas() -> CanvasMTKView? {
@@ -48,7 +49,7 @@ enum SmokeTest {
             return nil
         }
         let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
-        return windows.lazy.compactMap { search($0) }.first
+        return windows.compactMap { search($0) }.first
     }
 }
 #endif
