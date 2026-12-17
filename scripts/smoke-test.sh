@@ -18,22 +18,25 @@ xcrun simctl boot "$device"
 xcrun simctl bootstatus "$device" -b > /dev/null
 xcrun simctl install "$device" "$app" || exit 1
 
-# essai <nom> <arguments> : 0 si l'app est allée au bout.
+# essai <nom> <arguments> : 0 si l'app est allée au bout et s'est fermée d'elle-même.
 essai() {
   local log="smoke/$1.txt"; shift
   : > "$log"
   xcrun simctl launch --console-pty --terminate-running-process "$device" "$bundle" "$@" > "$log" 2>&1 &
   local runner=$!
-  for _ in $(seq 1 240); do
-    if grep -q "SMOKE REUSSI" "$log"; then break; fi
+  for n in $(seq 1 240); do
+    if grep -q "SMOKE FIN" "$log"; then break; fi
+    # Une image toutes les 3 s : la sortie de l'app peut n'arriver ici qu'à la fin.
+    if [ $((n % 3)) = 0 ]; then
+      xcrun simctl io "$device" screenshot --type=jpeg "${log%.txt}-$(printf %03d "$n").jpg" > /dev/null 2>&1
+    fi
     if ! kill -0 "$runner" 2> /dev/null; then break; fi
     sleep 1
   done
-  xcrun simctl io "$device" screenshot "${log%.txt}.png" > /dev/null 2>&1
   xcrun simctl terminate "$device" "$bundle" > /dev/null 2>&1
   wait "$runner" 2> /dev/null
   tail -n 60 "$log"
-  grep -q "SMOKE REUSSI" "$log"
+  grep -q "SMOKE FIN" "$log"
 }
 
 echo "== Version actuelle"

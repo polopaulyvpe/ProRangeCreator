@@ -32,8 +32,9 @@ enum SmokeTest {
         await view.smokeStroke()
         try? await Task.sleep(for: .seconds(1))
         say("REUSSI")
-        // La CI prend une image de l'écran avant de fermer l'app.
+        // La CI prend une image de l'écran ; l'app doit encore tourner ensuite, puis partir d'elle-même.
         try? await Task.sleep(for: .seconds(20))
+        say("FIN")
         exit(0)
     }
 
