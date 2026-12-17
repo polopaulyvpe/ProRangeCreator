@@ -25,6 +25,11 @@ struct AppRootView: View {
         }
         .fullScreenCover(isPresented: $session.showScan) { ScanScreen(session: session) }
         .preferredColorScheme(session.colorScheme)
-        .task { session.applyLaunchPreferences() }
+        .task {
+            session.applyLaunchPreferences()
+            #if DEBUG
+            if SmokeTest.isRequested { await SmokeTest.run(session) }
+            #endif
+        }
     }
 }

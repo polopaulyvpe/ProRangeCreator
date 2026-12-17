@@ -44,6 +44,7 @@ struct PreferencesSheet: View {
                     }
                     Toggle("Mode gaucher (curseurs à droite)", isOn: $session.preferences.leftHanded)
                     Toggle("Latence réduite du Pencil (iPadOS 18 et plus)", isOn: $session.preferences.lowLatencyPencil)
+                        .onChange(of: session.preferences.lowLatencyPencil) { _, isOn in if isOn { LowLatencyInk.forgetFailure() } }
                     Toggle("Mesures de performances (cadence, saccades, rapport)", isOn: $session.showPerformance)
                     Button("Revoir la visite de bienvenue (à la galerie)") { UserDefaults.standard.set(false, forKey: "welcomeShown") }
                 }

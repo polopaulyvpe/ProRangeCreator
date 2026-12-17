@@ -37,7 +37,8 @@ gh run view --log-failed
 
 | `FileFormatTests` (PRImaging) | DDS : BC1 (couleurs, trous), BC7 et BC6H unis, pixels simples, cubemap en demi-flottants, fichier coupé ou format inconnu refusés ; cubemap de jeu retourné ; Radiance : orientations et ancienne compression ; PFM |
 | `WatercolorTests` (PRCore) | Bord plus foncé que l'intérieur, motif qui ne se répète pas, un tirage par trait sur le même papier ; scènes d'exemple sans trou ni valeur impossible |
-| `PanoramaScanTests` (PRImaging) | Assemblage du scan ; balayage serré dans une pièce carrée avec l'iPad au bout des bras ; couverture pendant le balayage |
+| `PanoramaScanTests` (PRImaging) | Assemblage du scan ; balayage serré dans une pièce carrée avec un meuble à 80 cm, profondeur estimée et points en partie faux : plus juste qu'avec une distance commune ; profondeur mise à l'échelle malgré des points faux ; photo couchée remise debout ; couverture pendant le balayage |
+| `SmokeTest` (App, simulateur d'iPad en CI) | L'app s'ouvre, crée une toile et trace un trait avec chaque pinceau puis la gomme, affichage à faible latence compris |
 | `PSDWriterTests` (PRImaging) | PackBits aller-retour ; PSD relu : en-tête, calques (modes, opacité, visibilité, nom Unicode), longueurs des canaux, image composée décodée |
 | `ForeignBrushTests` (PRImaging) | Pinceau et pipe GIMP, pinceau GIMP calculé, PackBits, ABR versions 1-2 (brut et compressé, tampon calculé passé) et 6 (échantillon, préréglage nommé, espacement, angle, rondeur, réglages ignorés), préréglages Krita (rond calculé, image embarquée, opacité, pression) |
 
@@ -123,6 +124,9 @@ visible en portrait, « Valider », poignées blanches lisibles sur fond clair e
 paysage et en portrait ; photo automatique ; flèche vers le prochain rond ; haut et bas du panorama ; raccords entre photos, dans une
 grande pièce et dans une petite ; fenêtre et lampe allumée (exposition baissée, elles ne sont plus blanches) ; arrêt avant la fin ; Annuler pendant l'assemblage ;
 depuis la galerie et depuis une toile ouverte ; durée de l'assemblage et mémoire en 8K.
+
+**Scan avec profondeur** (2026-12-17), à vérifier sur l'iPad : même bureau que le scan du 2026-12-17, écrans, clavier et personnes entiers, murs droits ; contours des objets proches ;
+iPad en paysage et en portrait ; échauffement et fluidité pendant le balayage ; durée de l'assemblage.
 
 **Scan et pipette** (2026-12-14, distance commune le 2026-12-15), à vérifier sur l'iPad : même pièce qu'au premier essai, murs et sol droits (plus d'ondulations), pas de tache blanche sur les zones sombres, lumière et raccords ; indications « Décale
 l'iPad… » dans le bon sens en paysage et en portrait ; photos refusées trop loin ; photo sombre seulement devant une lampe ou une

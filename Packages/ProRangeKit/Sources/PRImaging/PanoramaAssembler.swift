@@ -2,12 +2,12 @@ import Foundation
 import PRCore
 import simd
 
-// Assemblage du scan, dans l'ordre des logiciels de panorama (OpenCV, OpenPano) : projection sur une sphère, lumière égalisée
-// entre les photos, recalage de toutes les photos ensemble, coupes placées là où deux photos disent la même chose, fondu étroit.
-// Les photos viennent d'un balayage continu : nombreuses et proches, chacune ne sert que par son milieu. Ce que leurs positions
-// différentes décalent encore est rattrapé en étirant légèrement chaque photo (ScanMesh.swift) : les murs se raccordent.
-// La sphère est placée à la distance de la pièce et chaque photo y est projetée depuis la position de l'iPad (suivi ARKit) :
-// un iPad qui bouge de 20 cm dédouble moins ce qui est proche.
+// Assemblage du scan. Un iPad tenu à bout de bras se déplace en tournant : ce qui est proche glisse devant ce qui est loin, et
+// aucune rotation ne peut raccorder deux photos. Chaque photo connaît donc sa profondeur (ScanDepth.swift) ; ses points sont
+// portés à leur place dans la pièce, puis revus depuis un centre commun, comme si tout avait été pris sans bouger.
+// Ensuite, dans l'ordre des logiciels de panorama : lumière égalisée entre les photos, recalage de toutes les photos ensemble,
+// coupes placées là où deux photos disent la même chose (elles contournent les objets), fondu étroit.
+// Sans profondeur, la pièce est vue comme une sphère à une distance commune. Rien n'est étiré : les murs restent droits.
 // L'analyse se fait sur un petit panorama, le rendu relit les photos une à une.
 
 /// Écriture partagée entre tâches : chacune écrit ses propres cases.
@@ -153,7 +153,6 @@ public enum PanoramaAssembler {
         } else {
             for i in small.indices {
                 small[i].pose = geometry.photos[i].pose
-                small[i].mesh = geometry.photos[i].mesh
             }
             analysis = ScanAnalysis(photos: small, width: size, referenceExposure: referenceExposure, inverseDistance: geometry.inverseDistance)
         }
@@ -166,7 +165,6 @@ public enum PanoramaAssembler {
             autoreleasepool {
                 guard var photo = load(i) else { return }
                 photo.pose = analysis.photos[n].pose
-                photo.mesh = analysis.photos[n].mesh
                 render(reduced(photo, forWidth: width), part: part, analysis: analysis, into: &sums, width: width)
             }
         }
@@ -187,7 +185,7 @@ public enum PanoramaAssembler {
         let height = width / 2
         let camera = ScanCamera(photo, origin: analysis.origin)
         let image = photo.image
-        let inverse = analysis.inverseDepth
+        let inverse = part.inverse
         let light = part.light
         let columns = (0..<width).map { x -> SIMD2<Double> in
             let a = ((Double(x) + 0.5) / Double(width) - 0.5) * 2 * .pi
@@ -206,8 +204,8 @@ public enum PanoramaAssembler {
                             let weight = ScanGrid.sample(part.feather, size, u, v)
                             guard weight > 1e-4 else { continue }
                             let d: Vec3 = [cosPhi * columns[x].x, sinPhi, -cosPhi * columns[x].y]
-                            let q = Double(ScanGrid.sample(inverse, size, u, v))
-                            guard let p = camera.project(d, q, margin: 0.04) else { continue }
+                            guard let q = ScanGrid.known(inverse, size, u, v),
+                                  let p = camera.project(d, Double(q), margin: 0.04) else { continue }
                             let c = image.sample(p.x, p.y, wrap: false)
                             let slow = ScanGrid.sample(part.correction, size, u, v)
                             let ev = light.correction(camera.radiusSquared(p)) + SIMD3<Float>(slow.x, slow.y, slow.z)
@@ -261,7 +259,6 @@ struct ScanCamera: Sendable {
     let offset: Vec3
     let focal: SIMD2<Double>, center: SIMD2<Double>
     let width: Double, height: Double
-    let mesh: ScanMesh?
 
     init(_ photo: ScanPhoto, origin: Vec3) {
         right = photo.pose.right
@@ -272,7 +269,6 @@ struct ScanCamera: Sendable {
         center = photo.center
         width = Double(photo.image.width)
         height = Double(photo.image.height)
-        mesh = photo.mesh
     }
 
     /// Point de la photo où tombe le point situé dans la direction `d`, à la distance 1/`q` du centre du panorama.
@@ -282,13 +278,8 @@ struct ScanCamera: Sendable {
         let v: Vec3 = d - offset * q
         let depth = -simd_dot(v, back)
         guard depth > 0.05 else { return nil }
-        var x = center.x + focal.x * simd_dot(v, right) / depth
-        var y = center.y - focal.y * simd_dot(v, up) / depth
-        if let mesh {
-            let shift = mesh.offset(x / width, y / height) * width
-            x += shift.x
-            y += shift.y
-        }
+        let x = center.x + focal.x * simd_dot(v, right) / depth
+        let y = center.y - focal.y * simd_dot(v, up) / depth
         let mx = margin * width, my = margin * height
         guard x > 0.5 - mx, y > 0.5 - my, x < width - 0.5 + mx, y < height - 0.5 + my else { return nil }
         return [Swift.min(width - 0.5, Swift.max(0.5, x)), Swift.min(height - 0.5, Swift.max(0.5, y))]
@@ -339,6 +330,17 @@ enum ScanGrid {
         let top = map[a] * (1 - fx) + map[b] * fx
         let bottom = map[c] * (1 - fx) + map[d] * fx
         return top * (1 - fy) + bottom * fy
+    }
+
+    /// Bilinéaire entre les cases connues (valeurs négatives ignorées) ; nil si aucune ne l'est.
+    @inline(__always)
+    static func known(_ map: [Float], _ width: Int, _ u: Double, _ v: Double) -> Float? {
+        let (a, b, c, d, fx, fy) = cells(width, u, v)
+        let values = SIMD4<Float>(map[a], map[b], map[c], map[d])
+        var weights = SIMD4<Float>((1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy)
+        weights.replace(with: 0, where: values .< 0)
+        let total = weights.sum()
+        return total > 1e-4 ? (values * weights).sum() / total : nil
     }
 
     /// Deux moyennes glissantes carrées de rayon `radius`.

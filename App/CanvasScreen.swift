@@ -1259,6 +1259,27 @@ final class CanvasMTKView: MTKView {
         coordinator?.session.strokeCancelled()
     }
 
+    #if DEBUG
+    /// Trait de l'essai automatique (SmokeTest.swift), par le chemin du Pencil : affichage à faible latence, mesures, anticipation, lever.
+    func smokeStroke() async {
+        guard let session = coordinator?.session else { return }
+        if session.preferences.lowLatencyPencil { lowLatency.begin() }
+        let y = Double.random(in: -0.6...0.6)
+        let start = CACurrentMediaTime()
+        session.strokeBegan(ndc: [-0.5, y], aspect: aspect, pressure: 0.2, tilt: 0.2, azimuth: [-0.45, y], time: start)
+        for i in 1...12 {
+            try? await Task.sleep(for: .milliseconds(16))
+            let t = Double(i) / 12
+            let p = SIMD2<Double>(t - 0.5, y + 0.1 * sin(6 * t))
+            let time = start + Double(i) * 0.016
+            session.strokeMoved(ndc: p, aspect: aspect, pressure: 0.2 + 0.7 * t, tilt: 0.3, azimuth: p + [0.05, 0], time: time)
+            session.strokePredicted([(ndc: p + [0.03, 0], pressure: 0.5, tilt: 0.3, azimuth: p + [0.08, 0], time: time + 0.016)], aspect: aspect)
+        }
+        lowLatency.end()
+        session.strokeEnded()
+    }
+    #endif
+
     /// Navigation au doigt : un doigt (ou deux) fait tourner la vue quand seul le Pencil dessine.
     weak var panGesture: UIPanGestureRecognizer?
 

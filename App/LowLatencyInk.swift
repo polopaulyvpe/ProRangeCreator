@@ -18,12 +18,28 @@ final class LowLatencyInk {
     private var lastTick: CFTimeInterval = 0
     private var watchdog: Timer?
 
+    /// Témoin posé pendant le tout premier trait et retiré à la fin : s'il est encore là au lancement, l'app s'est arrêtée
+    /// net à ce moment, et la fonction reste coupée. Peindre passe avant gagner quelques millisecondes.
+    private static let witness = URL.applicationSupportDirectory.appending(path: "trait-faible-latence")
+    private static var isBlocked = FileManager.default.fileExists(atPath: witness.path)
+    private static var isProven = false
+
     init(view: CanvasMTKView) {
         self.view = view
     }
 
+    /// Nouvel essai, quand la préférence est remise en marche à la main.
+    static func forgetFailure() {
+        try? FileManager.default.removeItem(at: witness)
+        isBlocked = false
+    }
+
     func begin() {
-        guard #available(iOS 18.0, *), let view, !active else { return }
+        guard #available(iOS 18.0, *), let view, !active, !Self.isBlocked else { return }
+        if !Self.isProven {
+            try? FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
+            try? Data().write(to: Self.witness)
+        }
         active = true
         lastTick = CACurrentMediaTime()
         let updates: UIUpdateLink
@@ -31,10 +47,15 @@ final class LowLatencyInk {
             updates = known
         } else {
             updates = UIUpdateLink(view: view)
+            #if DEBUG
+            // Preuve pour la CI (SmokeTest.swift) : l'ordre qui arrêtait l'app au premier trait.
+            if CommandLine.arguments.contains("-oldLinkOrder") { updates.requiresContinuousUpdates = true }
+            #endif
+            // L'action d'abord : UIKit arrête l'app si un lien sans action demande des mises à jour continues.
+            updates.addAction(to: .afterLowLatencyEventDispatch) { [weak self] _, _ in self?.tick() }
             updates.wantsLowLatencyEventDispatch = true
             updates.wantsImmediatePresentation = true
             updates.requiresContinuousUpdates = true
-            updates.addAction(to: .afterLowLatencyEventDispatch) { [weak self] _, _ in self?.tick() }
             link = updates
         }
         updates.isEnabled = true
@@ -51,6 +72,10 @@ final class LowLatencyInk {
         watchdog = nil
         if #available(iOS 18.0, *), let updates = link as? UIUpdateLink { updates.isEnabled = false }
         view?.isPaused = false
+        if !Self.isProven {
+            Self.isProven = true
+            try? FileManager.default.removeItem(at: Self.witness)
+        }
     }
 
     private func tick() {

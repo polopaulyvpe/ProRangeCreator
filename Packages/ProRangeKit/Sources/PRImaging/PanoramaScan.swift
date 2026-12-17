@@ -67,17 +67,18 @@ public struct ScanPhoto: Sendable {
     public var exposure: Double
     /// Position de l'appareil, en mètres, dans le repère du panorama.
     public var position: Vec3
-    /// Étirement léger trouvé par l'assemblage (voir `ScanMesh`).
-    public var mesh: ScanMesh?
+    /// Où se trouve chaque point de la photo, si on le sait.
+    public var depth: ScanDepth?
 
     public init(image: ImportedImage, focal: SIMD2<Double>, center: SIMD2<Double>, pose: ScanPose, exposure: Double,
-                position: Vec3 = .zero) {
+                position: Vec3 = .zero, depth: ScanDepth? = nil) {
         self.image = image
         self.focal = focal
         self.center = center
         self.pose = pose
         self.exposure = exposure
         self.position = position
+        self.depth = depth
     }
 
     /// Réduite d'un facteur entier, par moyenne de blocs.

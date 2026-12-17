@@ -228,17 +228,30 @@ final class PanoramaScanTests: XCTestCase {
         }
     }
 
-    /// Balayage serré, l'iPad au bout des bras, dans une pièce carrée : les distances changent d'un mur à l'autre.
-    func testSweepInASquareRoomLinesUp() throws {
-        func room(_ origin: Vec3, _ d: Vec3) -> Float {
+    /// Balayage serré, l'iPad au bout des bras, dans une pièce carrée avec un meuble tout proche. Chaque photo a une profondeur
+    /// estimée comme sur l'iPad : échelle et décalage inconnus, dérive lente, et des points mesurés dont certains sont faux.
+    private func sweep(withDepth: Bool) -> (shots: [ScanPhoto], truth: (Vec3) -> Float) {
+        func hit(_ origin: Vec3, _ d: Vec3) -> (distance: Double, isBox: Bool) {
             var t = Double.infinity
             for axis in 0..<3 where abs(d[axis]) > 1e-9 {
                 let wall: Double = axis == 1 ? 1.4 : 2
                 t = Swift.min(t, ((d[axis] > 0 ? wall : -wall) - origin[axis]) / d[axis])
             }
+            let low: Vec3 = [-0.35, -0.5, -1.0], high: Vec3 = [0.35, 0.3, -0.8]
+            var enter = -Double.infinity, leave = Double.infinity
+            for axis in 0..<3 {
+                let step = abs(d[axis]) < 1e-9 ? 1e-9 : d[axis]
+                let a = (low[axis] - origin[axis]) / step, b = (high[axis] - origin[axis]) / step
+                enter = Swift.max(enter, Swift.min(a, b))
+                leave = Swift.min(leave, Swift.max(a, b))
+            }
+            return enter > 0 && enter < leave && enter < t ? (enter, true) : (t, false)
+        }
+        func room(_ origin: Vec3, _ d: Vec3) -> Float {
+            let (t, isBox) = hit(origin, d)
             let p: Vec3 = origin + d * t
             let a = sin(4.1 * p.x + 1) * cos(3.7 * p.y) + sin(4.6 * p.z + 1.3 * p.x)
-            return Float(0.3 + 0.1 * a)
+            return Float((isBox ? 0.6 : 0.3) + 0.1 * a)
         }
         var shots: [ScanPhoto] = []
         for (latitude, count) in [(0.0, 18), (26.0, 16), (-26.0, 16), (52.0, 11), (-52.0, 11), (78.0, 4), (-78.0, 4)] {
@@ -254,21 +267,98 @@ final class PanoramaScanTests: XCTestCase {
                         pixels.append(SIMD4<Float>(v, v, v, 1))
                     }
                 }
-                shots.append(ScanPhoto(image: ImportedImage(width: 100, height: 75, pixels: pixels), focal: [80, 80], center: [50, 37.5],
-                                       pose: pose, exposure: 1, position: place))
+                var shot = ScanPhoto(image: ImportedImage(width: 100, height: 75, pixels: pixels), focal: [80, 80], center: [50, 37.5],
+                                     pose: pose, exposure: 1, position: place)
+                if withDepth {
+                    func inverse(_ u: Double, _ v: Double) -> Double {
+                        let a = (u * 100 - 50) / 80, b = (37.5 - v * 75) / 80
+                        let side: Vec3 = pose.right * a + pose.up * b
+                        let ray: Vec3 = side - pose.back
+                        return simd_length(ray) / hit(place, simd_normalize(ray)).distance
+                    }
+                    var relative: [Float] = []
+                    for y in 0..<75 {
+                        for x in 0..<100 {
+                            let u = (Double(x) + 0.5) / 100, v = (Double(y) + 0.5) / 75
+                            let wave: Double = sin(5 * u + Double(i)) * cos(4 * v)
+                            let drift: Double = 1 + 0.08 * wave
+                            relative.append(Float(inverse(u, v) * drift * 3 + 1.5))
+                        }
+                    }
+                    let points = (0..<90).map { n -> SIMD3<Double> in
+                        let u = (Double(n) * 0.618_034).truncatingRemainder(dividingBy: 1), v = (Double(n) + 0.5) / 90
+                        let noise: Double = 1 + 0.03 * sin(Double(n) * 7)
+                        let factor: Double = n % 9 == 0 ? 1.8 : noise
+                        return SIMD3<Double>(u, v, inverse(u, v) * factor)
+                    }
+                    shot.depth = ScanDepth(relative: relative, width: 100, height: 75, points: points)
+                }
+                shots.append(shot)
             }
         }
-        let result = try assemble(shots, width: 256)
-        XCTAssertFalse(result.pixels.contains { $0.w == 0 }, "aucun trou")
+        return (shots, { room(.zero, $0) })
+    }
+
+    /// Écart relatif moyen entre le panorama et ce qu'on verrait du centre.
+    private func difference(_ result: ImportedImage, _ truth: (Vec3) -> Float) -> Double {
         var sum = 0.0, count = 0.0
         for y in stride(from: 8, to: 120, by: 2) {
             for x in stride(from: 0, to: 256, by: 2) {
-                let truth = room(.zero, Equirect.direction(x: x, y: y, width: 256, height: 128))
-                sum += Double(abs(result.pixels[y * 256 + x].x - truth) / truth)
+                let want = truth(Equirect.direction(x: x, y: y, width: 256, height: 128))
+                sum += Double(abs(result.pixels[y * 256 + x].x - want) / want)
                 count += 1
             }
         }
-        XCTAssertLessThan(sum / count, 0.07)
+        return sum / count
+    }
+
+    func testDepthKeepsWallsAndNearObjectsInPlace() throws {
+        let (shots, truth) = sweep(withDepth: true)
+        let result = try assemble(shots, width: 256)
+        XCTAssertFalse(result.pixels.contains { $0.w == 0 }, "aucun trou")
+        let deep = difference(result, truth)
+        let flat = difference(try assemble(sweep(withDepth: false).shots, width: 256), truth)
+        print("SCAN écart avec profondeur \(deep), sans \(flat)")
+        XCTAssertLessThan(deep, 0.06)
+        XCTAssertLessThan(deep, flat * 0.8, "la profondeur sert")
+    }
+
+    func testDepthIsScaledByMeasuredPoints() {
+        // Plan incliné et objet proche ; estimation à une autre échelle, un point sur six est faux.
+        func inverse(_ u: Double, _ v: Double) -> Double { u > 0.6 && v > 0.5 ? 1.6 : 0.3 + 0.4 * v }
+        var relative: [Float] = []
+        for y in 0..<60 {
+            for x in 0..<80 { relative.append(Float(inverse((Double(x) + 0.5) / 80, (Double(y) + 0.5) / 60) * 12 + 4)) }
+        }
+        let points = (0..<60).map { n -> SIMD3<Double> in
+            let u = (Double(n) * 0.618_034).truncatingRemainder(dividingBy: 1), v = (Double(n) + 0.5) / 60
+            let q: Double = n % 6 == 0 ? 2.5 : inverse(u, v)
+            return SIMD3<Double>(u, v, q)
+        }
+        let depth = ScanDepth(relative: relative, width: 80, height: 60, points: points)
+        XCTAssertTrue(depth.isMeasured)
+        XCTAssertEqual(Double(depth.values[10 * 80 + 20]), inverse(20.5 / 80, 10.5 / 60), accuracy: 0.05)
+        XCTAssertEqual(Double(depth.values[50 * 80 + 70]), 1.6, accuracy: 0.12)
+        // Trop peu de points : l'échelle est supposée, sans valeur impossible.
+        let guess = ScanDepth(relative: relative, width: 80, height: 60, points: Array(points.prefix(5)))
+        XCTAssertFalse(guess.isMeasured)
+        XCTAssertTrue(guess.values.allSatisfy { $0 >= 0.02 && $0 <= 6 })
+    }
+
+    func testPicturesAreTurnedUpright() {
+        let level = ScanPose(looking: [0, 0, -1])
+        // Photo couchée : le haut de la pièce est à droite de l'image.
+        let side = ScanPose(right: level.up, up: -level.right, back: level.back)
+        XCTAssertEqual(ScanUpright(level), ScanUpright.none)
+        XCTAssertEqual(ScanUpright(side), ScanUpright.right)
+        for turn in [ScanUpright.none, .half, .left, .right] {
+            let p = turn.upright(0.2, 0.7)
+            let back = turn.photo(p.x, p.y)
+            XCTAssertEqual(back.x, 0.2, accuracy: 1e-12)
+            XCTAssertEqual(back.y, 0.7, accuracy: 1e-12)
+        }
+        // Le haut de l'image debout est bien le côté droit de la photo.
+        XCTAssertEqual(ScanUpright.right.photo(0.5, 0).x, 1, accuracy: 1e-12)
     }
 
     func testCoverageFillsAsTheCameraSweeps() throws {

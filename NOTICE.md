@@ -41,3 +41,10 @@ nous l'utilisons sous la licence MIT, dont le texte est celui donné plus haut, 
 ```
 Copyright (c) 2022 Sergii Kudlai
 ```
+
+## Depth Anything V2 Small
+
+Le scan estime la profondeur de chaque photo avec Depth Anything V2 Small (Lihe Yang, Bingyi Kang, Zilong Huang, Zhen Zhao,
+Xiaogang Xu, Jiashi Feng, Hengshuang Zhao), dans la conversion Core ML publiée par Apple :
+<https://huggingface.co/apple/coreml-depth-anything-v2-small>. Licence Apache 2.0 : <https://www.apache.org/licenses/LICENSE-2.0>.
+Le modèle est livré dans l'app sans modification autre que sa compilation par Core ML ; il n'est pas dans ce dépôt.

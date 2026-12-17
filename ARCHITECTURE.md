@@ -459,18 +459,22 @@ Méthode validée au point de contrôle :
   `ScanStore` garde les photos en JPEG et les assemble hors de ce fil, `insertScan` les pose sur la toile) ;
   `PRImaging/PanoramaScan.swift` (`ScanPose`, `ScanPhoto`, `PanoramaAccumulator` : aperçu, `ScanCoverage` : ce que le balayage a vu) ;
   `PRImaging/PanoramaAssembler.swift` (fusion des expositions d'une même photo, rendu photo par photo en pleine taille) ;
-  `PRImaging/ScanAnalysis.swift` (sur un panorama de 1024 : lumière par moindres carrés, distance commune de la pièce
-  choisie parmi six,
+  `PRImaging/ScanDepth.swift` (profondeur d'une photo : estimation mise à l'échelle par les points d'ARKit, bords francs) ;
+  `PRImaging/ScanAnalysis.swift` (sur un panorama de 1024 : relief de chaque photo revu du centre commun, lumière par moindres carrés,
   recalage de chaque photo sur la moyenne des autres, coupes par `MinCut`, teinte de fond commune). Chaque photo est lue deux
   fois (analyse, rendu) pour ne jamais les avoir toutes en mémoire. Le repère d'ARKit
   (Y en haut, la caméra regarde −Z) est celui de l'app ; le cap de départ devient le centre du panorama.
-  Le recalage se fait sur un panorama de 512, puis `PRImaging/ScanMesh.swift` étire chaque photo avec une grille raide de
-  9 × 7 nœuds (Lucas-Kanade contre la moyenne des autres photos) pour que les murs se raccordent.
+  Le recalage se fait sur un panorama de 512. `App/DepthEstimator.swift` fait tourner Depth Anything V2 Small (Core ML, moteur
+  neuronal) sur chaque photo pendant le balayage ; le modèle n'est pas dans le dépôt : `scripts/depth-model.sh` le télécharge
+  (version et sommes SHA-256 figées) et le compile dans `Models/`. Sans lui, la pièce est une sphère à distance commune choisie parmi six.
+  Une case que la photo ne voyait pas vraiment (cachée depuis l'iPad) est marquée `doubt` : les coupes l'évitent.
 - **Aquarelle** : `PRCore/Watercolor.swift` (`SpaceNoise`, bruit 3D sans période ; `WatercolorStyle.deposit`) lit le masque du
   trait comme une couche d'eau ; même calcul dans `waterDeposit` (BrushEngine.swift). Réglages `water…` de `BrushSettings`,
   pinceaux dans `PRCore/WatercolorBrushes.swift`. Le tirage change à chaque trait, le papier est fixé à la sphère.
 - **Latence du Pencil** : `App/LowLatencyInk.swift` (`UIUpdateLink`, iPadOS 18) dessine la vue pendant le trait ; `strokePredicted`
-  montre aussi la fin du trait que le lissage retient encore.
+  montre aussi la fin du trait que le lissage retient encore. L'action du lien est ajoutée avant `requiresContinuousUpdates`, sinon UIKit
+  arrête l'app. Un fichier témoin, posé pendant le premier trait, coupe la fonction au lancement suivant si l'app s'y est arrêtée.
+- **Essai automatique** : `App/SmokeTest.swift` (Debug, argument `-smokeTest`) trace avec chaque pinceau dans un simulateur d'iPad (CI, `scripts/smoke-test.sh`).
 - **Formats lus par l'app** : `PRImaging/DDS.swift` et `BlockDecoder.swift` (BC1 à BC7), `Radiance.swift`, PFM ; reconnus au contenu.
 - **Exemples** : `PRCore/ExampleScene.swift` (une formule par calque), `PRStorage/ExampleRasterizer.swift` (calques et aperçus).
 - **Animation** : pistes `pitch` et `roll` d'`ItemAnimation` (clé de cache `rotate`, `FrameEvaluator.rotatedCopy` en parallèle) ;

@@ -64,7 +64,7 @@ Dans la fiche de la version : choisir le build, remplir « Notes pour l'équipe 
 
 > App de peinture de panoramas 360° pour iPad, au Pencil ou au doigt. Aucun compte, aucune connexion. Pour tester :
 > créer une toile depuis la galerie, peindre, toucher « Déplier » en haut pour voir tout le panorama, « Importer et exporter » pour
-> exporter. La caméra ne sert qu'à « Scanner autour de soi » (galerie), qui assemble un panorama sur l'appareil. Les pinceaux importables (.brush, .abr, .kpp…) ne sont lus que si l'utilisateur les choisit.
+> exporter. La caméra ne sert qu'à « Scanner autour de soi » (galerie), qui assemble un panorama sur l'appareil. Un modèle Core ML embarqué y estime la profondeur des photos, hors connexion ; il ne crée aucune image. Les pinceaux importables (.brush, .abr, .kpp…) ne sont lus que si l'utilisateur les choisit.
 
 Puis « Ajouter pour vérification ».
 

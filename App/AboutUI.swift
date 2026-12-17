@@ -29,7 +29,7 @@ struct AboutSheet: View {
                     .font(.callout)
                 }
                 Section("Licences") {
-                    Text(Self.notice)
+                    Text(Self.notice + "\n\n" + Self.apache)
                         .font(.caption)
                         .textSelection(.enabled)
                 }
@@ -38,6 +38,10 @@ struct AboutSheet: View {
             .toolbar { Button("Fermer") { dismiss() } }
         }
     }
+
+    /// Texte de la licence Apache 2.0, qui doit accompagner le modèle de profondeur.
+    private static let apache = Bundle.main.url(forResource: "Apache-2.0", withExtension: "txt")
+        .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
 
     /// Notices des projets dont l'app reprend du code (voir NOTICE.md dans le dépôt).
     static let notice = """
@@ -48,6 +52,10 @@ struct AboutSheet: View {
     bcdec — https://github.com/iOrange/bcdec
     La lecture des images DDS compressées (BC1 à BC7) est portée de bcdec. Copyright (c) 2022 Sergii Kudlai. \
     Même licence que ProCraft, ci-dessous.
+
+    Depth Anything V2 Small — https://huggingface.co/apple/coreml-depth-anything-v2-small
+    Pendant un scan, ce modèle estime sur l'iPad la profondeur des photos. Par Lihe Yang, Bingyi Kang, Zilong Huang, \
+    Zhen Zhao, Xiaogang Xu, Jiashi Feng et Hengshuang Zhao, converti pour Core ML par Apple. Licence Apache 2.0, à la fin.
 
     MIT License
 

@@ -23,7 +23,13 @@ targets:
   ProRangeCreator:
     type: application
     platform: iOS
-    sources: [App]
+    sources:
+      - App
+      # Modèle de profondeur du scan, préparé par scripts/depth-model.sh (absent du dépôt : 25 Mo).
+      - path: Models/DepthAnythingV2SmallF16P8.mlmodelc
+        type: folder
+        buildPhase: resources
+        optional: true
     dependencies:
       - package: ProRangeKit
         product: PRCore

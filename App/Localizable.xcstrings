@@ -9227,12 +9227,12 @@
         }
       }
     },
-    "Tourne autour de l'iPad plutôt que de le promener : moins il se déplace, mieux les murs se raccordent. Commence par ce que tu veux au centre, avec une lumière moyenne." : {
+    "Tourne autour de l'iPad plutôt que de le promener : moins il se déplace, mieux les murs se raccordent. Commence par ce que tu veux au centre, avec une lumière moyenne. Les personnes présentes ne doivent pas bouger." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Turn around the iPad rather than walking with it: the less it moves, the better the walls line up. Start with what you want in the centre, in average light."
+            "value" : "Turn around the iPad rather than walking with it: the less it moves, the better the walls line up. Start with what you want in the centre, in average light. People in the room should stay still."
           }
         }
       }

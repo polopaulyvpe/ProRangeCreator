@@ -11,7 +11,8 @@ import SwiftUI
 
 // Scan de l'environnement : on balaye la pièce avec la caméra, comme pour la filmer ; le suivi 3D d'ARKit dit où elle regarde et
 // où elle se trouve, une image est gardée tous les 15° environ, puis toutes sont assemblées en panorama
-// (`PanoramaAssembler`) et posées sur un calque, prêt à être peint. ARKit suffit (pas de LiDAR).
+// (`PanoramaAssembler`) et posées sur un calque, prêt à être peint. Pas de LiDAR : la profondeur de chaque photo est estimée
+// (`DepthEstimator`), puis mise à l'échelle par les points qu'ARKit suit dans la pièce.
 
 // MARK: - Photos gardées
 
@@ -26,6 +27,8 @@ struct ScanCapture: @unchecked Sendable {
     let position: Vec3
     /// Prise juste après la précédente, avec une autre exposition.
     let sameAim: Bool
+    /// Points suivis par ARKit et visibles sur la photo : place (0…1) et inverse de la profondeur (1/m).
+    let points: [SIMD3<Double>]
 }
 
 /// Aperçu du panorama en cours.
@@ -38,6 +41,7 @@ actor ScanStore {
     private struct Shot {
         let data: Data
         let capture: ScanInfo
+        var depth: ScanDepth?
     }
 
     private struct ScanInfo {
@@ -52,6 +56,7 @@ actor ScanStore {
 
     private let context = CIContext()
     private var shots: [Shot] = []
+    private lazy var estimator = DepthEstimator()
     private let preview = PanoramaAccumulator(width: 512)
 
     /// Garde la photo et rend l'aperçu à jour ; nil si la photo n'a pas pu être lue.
@@ -63,13 +68,16 @@ actor ScanStore {
         else { return nil }
         let info = ScanInfo(focal: capture.focal, center: capture.center, width: Double(CVPixelBufferGetWidth(capture.buffer)), pose: capture.pose,
                             exposure: capture.exposure, position: capture.position, sameAim: capture.sameAim)
-        let shot = Shot(data: data, capture: info)
+        var shot = Shot(data: data, capture: info)
         // L'aperçu ne montre que les photos principales.
         if capture.sameAim, !shots.isEmpty {
             shots.append(shot)
             return nil
         }
         guard let photo = Self.decodeSmall(shot) else { return nil }
+        if let guess = estimator?.estimate(photo) {
+            shot.depth = ScanDepth(relative: guess.values, width: guess.width, height: guess.height, points: capture.points)
+        }
         shots.append(shot)
         // L'aperçu se règle sur la première photo.
         let reference = shots[0].capture.exposure
@@ -104,7 +112,7 @@ actor ScanStore {
         guard let image = try? ImageDecoder.decode(data: shot.data) else { return nil }
         let info = shot.capture
         return ScanPhoto(image: image, focal: info.focal, center: info.center, pose: info.pose, exposure: info.exposure,
-                         position: info.position)
+                         position: info.position, depth: shot.depth)
     }
 
     /// La photo en petit (640 points de large) : lue bien plus vite, assez fine pour l'analyse et l'aperçu.
@@ -116,7 +124,7 @@ actor ScanStore {
         let info = shot.capture
         let scale = Double(image.width) / info.width
         return ScanPhoto(image: image, focal: info.focal * scale, center: info.center * scale, pose: info.pose,
-                         exposure: info.exposure, position: info.position)
+                         exposure: info.exposure, position: info.position, depth: shot.depth)
     }
 
     private static func previewImage(_ panorama: ImportedImage) -> CGImage? {
@@ -177,6 +185,8 @@ final class ScanController {
     @ObservationIgnored private var speed = 0.0
     /// Exposition (durée × sensibilité) gardée pour tout le scan : sans elle, la lumière change d'une photo à l'autre.
     @ObservationIgnored private var locked: Double?
+    /// Points de la pièce déjà repérés par ARKit, dans son repère.
+    @ObservationIgnored private var landmarks: [UInt64: SIMD3<Float>] = [:]
     /// Expositions encore à prendre pour la dernière photo.
     @ObservationIgnored private var brackets: [Bracket] = []
 
@@ -239,6 +249,7 @@ final class ScanController {
         origin = nil
         coverage = ScanCoverage()
         aims = []
+        landmarks = [:]
         lockCamera()
         stage = .scanning
     }
@@ -282,6 +293,7 @@ final class ScanController {
             arrow = nil
             return
         }
+        remember(frame)
         let pose = Self.pose(camera.transform)
         let place = camera.transform.columns.3
         let position = Vec3(Double(place.x), Double(place.y), Double(place.z))
@@ -404,7 +416,8 @@ final class ScanController {
         let capture = ScanCapture(buffer: frame.capturedImage,
                                   focal: [Double(k.columns.0.x), Double(k.columns.1.y)],
                                   center: [Double(k.columns.2.x), Double(k.columns.2.y)],
-                                  pose: pose, exposure: Swift.max(1e-7, Self.exposure(of: frame)), position: position, sameAim: sameAim)
+                                  pose: pose, exposure: Swift.max(1e-7, Self.exposure(of: frame)), position: position, sameAim: sameAim,
+                                  points: sameAim ? [] : visibleLandmarks(frame))
         let store = self.store
         pending += 1
         Task { [weak self] in
@@ -413,6 +426,35 @@ final class ScanController {
             self.pending -= 1
             if let made { self.preview = made.image }
         }
+    }
+
+    // MARK: Points de la pièce
+
+    private static let maxLandmarks = 40_000
+
+    private func remember(_ frame: ARFrame) {
+        guard let cloud = frame.rawFeaturePoints, landmarks.count < Self.maxLandmarks else { return }
+        for (id, point) in zip(cloud.identifiers, cloud.points) { landmarks[id] = point }
+    }
+
+    /// Points visibles sur l'image : d'abord ceux qu'ARKit y suit en ce moment, complétés par ceux déjà repérés. Un point caché
+    /// par un objet se trahit par sa profondeur : le calage l'ignore.
+    private func visibleLandmarks(_ frame: ARFrame) -> [SIMD3<Double>] {
+        let toCamera = frame.camera.transform.inverse
+        let k = frame.camera.intrinsics, size = frame.camera.imageResolution
+        func place(_ p: SIMD3<Float>) -> SIMD3<Double>? {
+            let c = toCamera * SIMD4<Float>(p.x, p.y, p.z, 1)
+            let depth = -c.z
+            guard depth > 0.12, depth < 30 else { return nil }
+            let u = Double(k.columns.0.x * c.x / depth + k.columns.2.x) / Double(size.width)
+            let v = Double(k.columns.2.y - k.columns.1.y * c.y / depth) / Double(size.height)
+            guard u > 0.01, u < 0.99, v > 0.01, v < 0.99 else { return nil }
+            return [u, v, 1 / Double(depth)]
+        }
+        var result = (frame.rawFeaturePoints?.points ?? []).compactMap(place)
+        let wanted = 300
+        if result.count < wanted { result += landmarks.values.lazy.compactMap(place).prefix(wanted - result.count) }
+        return result
     }
 
     // MARK: Caméra
@@ -605,7 +647,7 @@ struct ScanScreen: View {
             Text("Scanner autour de soi").font(.system(size: 22, weight: .semibold))
             Text("Balaye lentement toute la pièce avec la caméra, comme pour la filmer : tout autour, puis vers le haut, puis vers le bas. Les points blancs s'effacent là où c'est pris.")
                 .fixedSize(horizontal: false, vertical: true)
-            Text("Tourne autour de l'iPad plutôt que de le promener : moins il se déplace, mieux les murs se raccordent. Commence par ce que tu veux au centre, avec une lumière moyenne.")
+            Text("Tourne autour de l'iPad plutôt que de le promener : moins il se déplace, mieux les murs se raccordent. Commence par ce que tu veux au centre, avec une lumière moyenne. Les personnes présentes ne doivent pas bouger.")
                 .fixedSize(horizontal: false, vertical: true)
             Text("Tu peux t'arrêter quand tu veux : ce qui n'est pas scanné reste vide, à toi de le peindre.")
                 .foregroundStyle(.white.opacity(0.75))
