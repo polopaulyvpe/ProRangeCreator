@@ -181,11 +181,12 @@ final class PaintMediaTests: XCTestCase {
             dabs.append(dab)
         }
         let runs = DripPlanner.drips(for: dabs, amount: 1, radius: 0.05, pixelAngle: .pi / 2048, seed: 9)
-        XCTAssertGreaterThan(runs.count, 3)
-        XCTAssertLessThanOrEqual(runs.count, 24)
+        XCTAssertGreaterThan(runs.count, 0)
+        XCTAssertLessThanOrEqual(runs.count, 4, "coulures rares")
         for run in runs {
             let first = try XCTUnwrap(run.first), last = try XCTUnwrap(run.last)
-            XCTAssertLessThan(last.center.y, first.center.y - 0.02, "la coulure descend")
+            XCTAssertLessThan(last.center.y, first.center.y - 0.005, "la coulure descend")
+            XCTAssertTrue(run.allSatisfy { $0.radius < 0.05 * 0.2 }, "coulures fines")
             XCTAssertEqual(last.medium?.spread, 0)
             XCTAssertTrue(run.allSatisfy { $0.radius > 0 && $0.flow <= 1 })
         }

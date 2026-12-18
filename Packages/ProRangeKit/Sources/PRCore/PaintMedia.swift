@@ -511,11 +511,12 @@ extension StrokeMask {
 
 /// Coulures : sous les endroits gorgés de peinture, un filet descend vers le bas de la sphère (le nadir), s'amincit et
 /// finit par une goutte. Chaque coulure est une suite de tampons, posés au fil d'une courte animation après le lever.
+/// Volontairement très discrètes (demande de Paul) : rares, courtes, fines et pâles, même au réglage maximal.
 public enum DripPlanner {
     /// `dabs` : tampons du trait dans l'ordre ; `amount` : réglage Coulures dans [0, 1] ; `radius` : rayon du pinceau à
     /// pleine pression (radians) ; `pixelAngle` : taille d'un texel ; `seed` : tirage du trait. Au plus `limit` coulures.
     public static func drips(for dabs: [SphericalDab], amount: Double, radius: Double, pixelAngle: Double, seed: UInt64,
-                             limit: Int = 24) -> [[SphericalDab]] {
+                             limit: Int = 4) -> [[SphericalDab]] {
         guard amount > 0, radius > 0, dabs.count > 1 else { return [] }
         var random = StrokeRandom(seed: seed)
         var out: [[SphericalDab]] = []
@@ -527,7 +528,7 @@ public enum DripPlanner {
             // Pression : la taille et l'opacité du tampon par rapport au pinceau.
             let p = min(1, dab.radius / radius) * Double(min(1, dab.color.w))
             pool += amount * p * p * step / radius * (0.6 + 0.8 * random.next())
-            guard pool >= 2.2 else { continue }
+            guard pool >= 9 else { continue }
             pool = 0
             out.append(run(below: dab, radius: radius, pixelAngle: pixelAngle, random: &random))
             if out.count >= limit { break }
@@ -538,10 +539,10 @@ public enum DripPlanner {
     /// Une coulure sous `dab` : filet plus large au départ, qui ondule un peu et s'amincit, puis une goutte.
     static func run(below dab: SphericalDab, radius: Double, pixelAngle: Double, random: inout StrokeRandom) -> [SphericalDab] {
         let r = dab.radius
-        let length = radius * (1.5 + 5 * pow(random.next(), 2))
+        let length = radius * (0.4 + 1.2 * pow(random.next(), 2))
         let x0 = (random.next() - 0.5) * r * 1.2
         let y0 = -r * 0.35
-        let w0 = max(1.3 * pixelAngle, r * (0.12 + 0.16 * random.next()))
+        let w0 = max(pixelAngle, r * (0.05 + 0.06 * random.next()))
         let wobbleSeed = Float(random.next() * 977)
         let frame = TangentFrame(center: dab.center)
         var template = dab
@@ -559,19 +560,19 @@ public enum DripPlanner {
         while s < length {
             let t = s / length
             var w = w0 * (1 - 0.35 * t)
-            if t < 0.15 { w *= 2.2 + (1 - 2.2) * (t / 0.15) }
+            if t < 0.15 { w *= 1.5 + (1 - 1.5) * (t / 0.15) }
             x = x0 + w0 * 0.8 * Double(SpaceNoise.noise(SIMD3<Float>(wobbleSeed, Float(s / (40 * pixelAngle)), 1.7)))
             var drop = template
             drop.center = frame.unproject([x, y0 - s])
             drop.radius = w
-            drop.flow = min(1, dab.flow * Float(3.2 + t))
+            drop.flow = min(1, dab.flow * Float(1.5 + 0.5 * t))
             drops.append(drop)
             s += max(0.7 * pixelAngle, w * 0.25)
         }
         var bead = template
         bead.center = frame.unproject([x, y0 - s - w0 * 0.3])
-        bead.radius = w0 * 1.25
-        bead.flow = min(1, dab.flow * 5.2)
+        bead.radius = w0 * 1.1
+        bead.flow = min(1, dab.flow * 2)
         drops.append(bead)
         return drops
     }
