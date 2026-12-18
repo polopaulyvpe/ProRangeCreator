@@ -230,10 +230,14 @@ public final class PanoramaRenderer {
     /// Rendu hors écran en RGBA16F, relu sur le CPU (tests, export d'aperçu).
     public func renderOffscreen(layers: PanoramaLayers, width: Int, height: Int,
                                 uniforms: ViewUniforms, filtering: Filtering = .linear) throws -> [Float16] {
+        // Cible privée recopiée dans un tampon partagé : une texture partagée comme cible de rendu n'est pas acceptée partout
+        // (simulateur).
         let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: width, height: height, mipmapped: false)
         desc.usage = [.renderTarget, .shaderRead]
-        desc.storageMode = .shared
+        desc.storageMode = .private
+        let bytesPerRow = width * 8
         guard let target = device.makeTexture(descriptor: desc),
+              let readback = device.makeBuffer(length: bytesPerRow * height, options: .storageModeShared),
               let queue = device.makeCommandQueue(),
               let commands = queue.makeCommandBuffer() else { throw Failure.noDevice }
         let pass = MTLRenderPassDescriptor()
@@ -243,12 +247,17 @@ public final class PanoramaRenderer {
         guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { throw Failure.commandFailed }
         try encode(into: encoder, pixelFormat: .rgba16Float, layers: layers, uniforms: uniforms, filtering: filtering)
         encoder.endEncoding()
+        guard let blit = commands.makeBlitCommandEncoder() else { throw Failure.commandFailed }
+        blit.copy(from: target, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
+                  sourceSize: MTLSize(width: width, height: height, depth: 1), to: readback, destinationOffset: 0,
+                  destinationBytesPerRow: bytesPerRow, destinationBytesPerImage: bytesPerRow * height)
+        blit.endEncoding()
         commands.commit()
         commands.waitUntilCompleted()
         guard commands.status == .completed else { throw Failure.commandFailed }
         var out = [Float16](repeating: 0, count: width * height * 4)
         out.withUnsafeMutableBytes { raw in
-            target.getBytes(raw.baseAddress!, bytesPerRow: width * 8, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+            raw.copyMemory(from: UnsafeRawBufferPointer(start: readback.contents(), count: bytesPerRow * height))
         }
         return out
     }

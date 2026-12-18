@@ -54,6 +54,9 @@ public enum ProjectPackage {
     public static func journalURL(in package: URL) -> URL { package.appendingPathComponent("journal.bin") }
 
     /// Enregistre les calques. Écrit dans un dossier temporaire puis remplace l'ancien paquet (le journal est conservé).
+    /// Fichiers du paquet que l'enregistrement ne produit pas mais doit garder.
+    static let preservedFiles = [ProjectLibrary.thumbnailName]
+
     public static func save(layers: [TiledLayer], to url: URL, createdAt: Date = Date(), items: [ItemRecord]? = nil,
                             background: SIMD3<Float>? = nil, backgroundVisible: Bool? = nil,
                             bookmarks: [ViewBookmark]? = nil, perspective: PerspectiveSettings? = nil,
@@ -111,6 +114,12 @@ public enum ProjectPackage {
 
         if fm.fileExists(atPath: journalURL(in: url).path) {
             try fm.copyItem(at: journalURL(in: url), to: journalURL(in: staging))
+        }
+        // Vignette de la galerie, écrite par l'app à côté : gardée (sinon chaque enregistrement l'effaçait, et la galerie
+        // restait sans image si la nouvelle n'était pas encore écrite ou n'avait pas pu l'être).
+        for name in preservedFiles {
+            let old = url.appendingPathComponent(name)
+            if fm.fileExists(atPath: old.path) { try? fm.copyItem(at: old, to: staging.appendingPathComponent(name)) }
         }
         if fm.fileExists(atPath: url.path) {
             _ = try fm.replaceItemAt(url, withItemAt: staging)

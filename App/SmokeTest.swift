@@ -45,6 +45,7 @@ enum SmokeTest {
         await view.smokeStroke(y: 0, from: 0.65, to: 0.9)
         try? await Task.sleep(for: .seconds(1))
         // Vignettes de la galerie : enregistrées, puis relues comme le fait la galerie.
+        say("rendu de la vignette : \(session.renderUnfoldedHalves(width: 64, height: 32) == nil ? "impossible" : "possible")")
         session.returnToGallery()
         try? await Task.sleep(for: .seconds(3))
         let projects = session.listProjects()

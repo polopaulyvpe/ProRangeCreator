@@ -61,4 +61,16 @@ final class ProjectLibraryTests: XCTestCase {
         try library.deleteSnapshot(snapshot)
         XCTAssertTrue(library.snapshots(of: project).isEmpty)
     }
+
+    /// La vignette de la galerie (écrite par l'app après l'enregistrement) survit aux enregistrements suivants.
+    func testSaveKeepsTheGalleryThumbnail() throws {
+        let project = library.uniqueURL(for: "Aube")
+        try ProjectPackage.save(stack: stack(color: [1, 0, 0, 1]), to: project, createdAt: Date())
+        let thumbnail = project.appendingPathComponent(ProjectLibrary.thumbnailName)
+        try Data([1, 2, 3, 4]).write(to: thumbnail)
+        try ProjectPackage.save(stack: stack(color: [0, 1, 0, 1]), to: project, createdAt: Date())
+        XCTAssertEqual(try Data(contentsOf: thumbnail), Data([1, 2, 3, 4]))
+        try ProjectPackage.save(stack: stack(color: [0, 0, 1, 1]), to: project, createdAt: Date())
+        XCTAssertEqual(try Data(contentsOf: thumbnail), Data([1, 2, 3, 4]), "deuxième remplacement")
+    }
 }

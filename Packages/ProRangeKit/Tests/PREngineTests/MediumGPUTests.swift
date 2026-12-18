@@ -46,9 +46,16 @@ final class MediumGPUTests: XCTestCase {
         oil.medium = MediumStyle(kind: .paint, body: 1.1, opacity: 0.9, pickup: 0.8, relief: 0.6, gloss: 0.5, canvas: 0.02,
                                  canvasDepth: 0.8)
         oil.clock = now
-        let bristleDabs = dabs { i in
-            DabMedium(kind: .paint, bristles: BristleTip(rotation: Double(i) * 0.2, count: 18, flat: i % 2 == 0,
-                                                         load: 1 - Float(i) * 0.035, travel: Float(i) * 0.45, seed: 41))
+        // Brosse : tampons serrés dans le sens du trait (l'app en pose un tous les 4 % du diamètre ; ici 15 % du rayon,
+        // sinon une brosse plate, mince dans le sens du trait, laisse des trous), peinture qui s'épuise, retour sur le début.
+        let bristleDabs: [SphericalDab] = (0..<52).map { i in
+            let c = palette[i % palette.count]
+            var dab = SphericalDab(center: Equirect.direction(latitude: 0.02 * sin(Double(i)), longitude: -0.6 + Double(i % 40) * 0.03),
+                                   radius: 0.1, hardness: 0.6, color: SIMD4<Float>(c.x, c.y, c.z, Float(0.6 + 0.007 * Double(i))))
+            dab.flow = 0.5
+            dab.medium = DabMedium(kind: .paint, bristles: BristleTip(rotation: 0.15 * sin(Double(i)), count: 18, flat: i % 2 == 0,
+                                                                      load: 1 - Float(i) * 0.013, travel: Float(i) * 0.2, seed: 41))
+            return dab
         }
         let roundDabs = dabs { _ in DabMedium(kind: .paint) }
 
