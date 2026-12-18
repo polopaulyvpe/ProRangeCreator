@@ -477,7 +477,9 @@ Méthode validée au point de contrôle :
   un tampon porte `SphericalDab.medium` (`DabMedium` : genre, étalement, force, auréoles, poils `BristleTip`, horloge), un trait
   `StrokeStyle.medium` (`MediumStyle` : épaisseur, mélange au frais, relief, toile ; dureté de mine et grain du papier),
   `clock` et `dryTime`. Références CPU : `MediumStamp.apply` (kernel `stampMedium`) et `StrokeMask.mediumPixel` (branches
-  médium d'`applyStroke`) ; `TiledLayer.stamp` aiguille vers `stampMedium`. Canaux du masque : aquarelle x = pigment, y = eau,
+  médium d'`applyStroke`) ; `TiledLayer.stamp` aiguille vers `stampMedium`. Détail jamais plus fin que les pixels (2026-12-19) :
+  tissage montré en entier à partir de 12 texels par fil, remplacé en dessous de 4 par un grain fin irrégulier
+  (`PaintSurface.tooth`, au moins 2,5 texels), touffes de poils d'au moins 2,2 texels. Canaux du masque : aquarelle x = pigment, y = eau,
   z = auréole, w = somme des flux, couleur rgb mélangée par masse (`PigmentMix`, Kubelka-Munk porté de spectral.js), a = masse ;
   peinture x = épaisseur, y = contact, z = crête des poils, w = éclairage du relief ; graphite : masque ordinaire.
   `PigmentMix.metalSource` est inséré dans la source Metal (`// @PIGMENT_MIX@`).

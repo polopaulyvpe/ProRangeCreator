@@ -356,7 +356,12 @@ public struct MediumStyle: Sendable, Equatable {
         guard m.x > 0.002 else { return (c, 0) }
         // Fils de la toile jamais plus fins que quatre texels : plus fins, ils crénelaient le trait.
         let pitch = max(canvas, 4 * pixel)
-        let height = canvasHeight ?? PaintSurface.canvas(d, pitch: pitch)
+        // Tissage montré en entier seulement s'il couvre au moins douze texels : plus serré, ses croisements dessinaient
+        // de petits carrés réguliers (effet pixelisé). Il cède alors la place à un grain fin et irrégulier.
+        let weaveGain: Float = pixel > 0 ? min(1, max(0, (pitch / pixel - 4) / 8)) : 1
+        let grain = PaintSurface.tooth(d, scale: max(0.5 * pitch, 2.5 * pixel))
+        let woven = weaveGain > 0 ? (canvasHeight ?? PaintSurface.canvas(d, pitch: pitch)) : grain
+        let height = grain + (woven - grain) * weaveGain
         // Pression irrégulière du pinceau : la toile ne ressort pas partout pareil.
         let patchScale = 3 * pitch
         let patch = SpaceNoise.fbm(d / patchScale, scale: 1, offset: 71, octaves: 3, cell: pixel / patchScale)

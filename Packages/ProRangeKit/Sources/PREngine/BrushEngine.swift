@@ -819,8 +819,12 @@ public final class BrushEngine {
     static float4 paintDeposit(constant Stroke& stroke, float4 before, float4 m, float3 c, float3 d, float wet) {
         if (m.x <= 0.002) { return float4(c, 0.0); }
         float thick = m.x * stroke.medium0.z;
-        float pitch = max(stroke.medium1.w, 4.0 * stroke.medium2.w);
-        float height = canvasHeight(d, pitch);
+        float pixel = stroke.medium2.w;
+        float pitch = max(stroke.medium1.w, 4.0 * pixel);
+        float weaveGain = pixel > 0.0 ? clamp((pitch / pixel - 4.0) / 8.0, 0.0, 1.0) : 1.0;
+        float grain = paperTooth(d, max(0.5 * pitch, 2.5 * pixel));
+        float woven = weaveGain > 0.0 ? canvasHeight(d, pitch) : grain;
+        float height = grain + (woven - grain) * weaveGain;
         float patchScale = 3.0 * pitch;
         float patch = waterFbm(d / patchScale, 1.0, 71.0, 3, stroke.medium2.w / patchScale);
         float level = 1.0 - 1.2 * thick + 0.3 * patch;

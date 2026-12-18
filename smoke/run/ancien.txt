@@ -1,0 +1,4 @@
+SMOKE début
+SMOKE toile prête, GPU : true
+SMOKE pinceau Aquarelle / Lavis
+com.paulpenal.prorangecreator: 11105
