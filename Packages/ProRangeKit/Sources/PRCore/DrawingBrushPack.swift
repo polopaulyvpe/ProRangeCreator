@@ -30,7 +30,8 @@ extension BuiltInBrushes {
             s.name = name
             s.paintMedium = .graphite
             s.graphiteGrade = grade
-            s.graphiteToothDegrees = 0.08 + 0.05 * grade
+            // Grain du papier nettement plus fin que le trait : sinon le trait devient une ligne de points.
+            s.graphiteToothDegrees = 0.06 + 0.04 * grade
             s.pressureAffectsOpacity = true
             s.pressureOpacityAmount = 0.75
             s.pressureSizeAmount = 0.3

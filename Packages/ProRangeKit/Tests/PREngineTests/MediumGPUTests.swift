@@ -104,7 +104,7 @@ final class MediumGPUTests: XCTestCase {
                     for k in 0..<4 where abs(Float(gpu[(y * width + x) * 4 + k]) - ref[k]) > 0.03 { outliers += 1 }
                 }
             }
-            XCTAssertGreaterThan(changed, 1000, "\(name) : le trait peint")
+            XCTAssertGreaterThan(changed, 500, "\(name) : le trait peint")
             // Demi-flottants du masque et seuils des dépôts : quelques écarts tolérés.
             XCTAssertLessThan(outliers, width * height / 150, "\(name) : \(outliers) écarts")
         }

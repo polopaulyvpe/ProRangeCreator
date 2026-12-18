@@ -238,7 +238,9 @@ public enum PaintSurface {
         let i = u.rounded(.down), j = v.rounded(.down)
         let dx = u - i - 0.5, dy = v - j - 0.5
         func profile(_ d: Float) -> Float {
-            let t = 1 - (2.9 * d) * (2.9 * d)
+            // Fils larges : ils se touchent presque, comme sur une vraie toile (plus étroits, la peinture cassée
+            // dessinait une grille de points).
+            let t = 1 - (2.15 * d) * (2.15 * d)
             return t > 0 ? t.squareRoot() : 0
         }
         func arch(_ d: Float) -> Float { pow(max(1e-6, cos(Float.pi * d)), 0.35) }
@@ -353,8 +355,10 @@ public struct MediumStyle: Sendable, Equatable {
         let patchScale = 3 * canvas
         let patch = SpaceNoise.fbm(d / patchScale, scale: 1, offset: 71, octaves: 3, cell: pixel / patchScale)
         let level = 1 - 1.2 * thick + 0.3 * patch
-        let surface = 0.5 + (height - 0.5) * canvasDepth
-        let cover = Self.step(level - 0.28, level + 0.28, surface) * m.y
+        // La peinture accroche la toile et les crêtes des poils : un pinceau qui se vide laisse des traînées dans le sens
+        // du geste, cassées par le tissage.
+        let surface = 0.5 + (height - 0.5) * canvasDepth * 0.75 + 0.5 * (m.z - 0.75)
+        let cover = Self.step(level - 0.3, level + 0.3, surface) * m.y
         let alpha = min(1, max(0, cover * min(1, thick * 3))) * opacity
         var color = c
         let a0 = before.w

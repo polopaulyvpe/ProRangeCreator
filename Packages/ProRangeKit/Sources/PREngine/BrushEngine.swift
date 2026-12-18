@@ -655,7 +655,7 @@ public final class BrushEngine {
         float height = clamp(0.5 + 0.75 * waterFbm(onPaper, 1.0, 11.0, 3, paperCell), 0.0, 1.0);
         if (granulation > 0.0) {
             float clumps = waterFbm(onPaper, 0.31, 13.0, 2, paperCell);
-            density *= max(0.05, 1.0 + granulation * (2.2 * (0.5 - height) + 0.6 * clumps));
+            density *= max(0.25, 1.0 + granulation * (1.7 * (0.5 - height) + 0.3 * clumps));
         }
         float cover = wet;
         if (dryness > 0.0) {
@@ -761,7 +761,7 @@ public final class BrushEngine {
     }
 
     static float weaveProfile(float d) {
-        float t = 1.0 - (2.9 * d) * (2.9 * d);
+        float t = 1.0 - (2.15 * d) * (2.15 * d);
         return t > 0.0 ? sqrt(t) : 0.0;
     }
 
@@ -823,8 +823,8 @@ public final class BrushEngine {
         float patchScale = 3.0 * pitch;
         float patch = waterFbm(d / patchScale, 1.0, 71.0, 3, stroke.medium2.w / patchScale);
         float level = 1.0 - 1.2 * thick + 0.3 * patch;
-        float surface = 0.5 + (height - 0.5) * stroke.medium2.x;
-        float cover = waterStep(level - 0.28, level + 0.28, surface) * m.y;
+        float surface = 0.5 + (height - 0.5) * stroke.medium2.x * 0.75 + 0.5 * (m.z - 0.75);
+        float cover = waterStep(level - 0.3, level + 0.3, surface) * m.y;
         float alpha = clamp(cover * min(1.0, thick * 3.0), 0.0, 1.0) * stroke.medium0.w;
         float3 color = c;
         float pickup = stroke.medium1.x;

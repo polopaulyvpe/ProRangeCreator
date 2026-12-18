@@ -27,18 +27,30 @@ enum SmokeTest {
         // Chaque pinceau sur sa ligne, en couleurs alternées ; les médiums repassent avec la couleur suivante (couches,
         // mélange dans le frais) : les images de l'écran prises par la CI montrent le rendu.
         let colors: [SIMD3<Double>] = [[0.12, 0.3, 0.8], [0.95, 0.78, 0.1], [0.8, 0.15, 0.1], [0.12, 0.1, 0.08]]
-        let brushes = BuiltInBrushes.all
-        for (index, brush) in brushes.enumerated() {
+        // Médiums à gauche, chacun sur sa ligne sans toucher ses voisines (taille bornée) ; les autres en petit à droite.
+        let media = BuiltInBrushes.all.filter { $0.settings.medium != .none }
+        let others = BuiltInBrushes.all.filter { $0.settings.medium == .none }
+        for (index, brush) in media.enumerated() {
             say("pinceau \(brush.category) / \(brush.name)")
             session.tool = .brush
-            session.choose(brush.settings, id: brush.id, file: nil)
+            var settings = brush.settings
+            settings.radiusDegrees = min(settings.radiusDegrees, 1.1)
+            session.choose(settings, id: nil, file: nil)
             session.color = colors[index % colors.count]
-            let y = 0.85 - 1.7 * (Double(index) + 0.5) / Double(brushes.count)
-            await view.smokeStroke(y: y, from: -0.7, to: 0.1)
-            if brush.settings.medium != .none {
-                session.color = colors[(index + 1) % colors.count]
-                await view.smokeStroke(y: y - 0.012, from: -0.2, to: 0.6)
-            }
+            let y = 0.88 - 1.76 * (Double(index) + 0.5) / Double(media.count)
+            await view.smokeStroke(y: y, from: -0.75, to: 0.05, wobble: 0.008)
+            session.color = colors[(index + 1) % colors.count]
+            await view.smokeStroke(y: y - 0.012, from: -0.3, to: 0.45, wobble: 0.008)
+        }
+        for (index, brush) in others.enumerated() {
+            say("pinceau \(brush.category) / \(brush.name)")
+            session.tool = .brush
+            var settings = brush.settings
+            settings.radiusDegrees = min(settings.radiusDegrees, 0.7)
+            session.choose(settings, id: brush.id, file: nil)
+            session.color = colors[index % colors.count]
+            let y = 0.88 - 1.76 * (Double(index) + 0.5) / Double(others.count)
+            await view.smokeStroke(y: y, from: 0.55, to: 0.9, wobble: 0.008)
         }
         // Le temps des coulures et d'une image de l'écran.
         try? await Task.sleep(for: .seconds(4))
@@ -50,7 +62,7 @@ enum SmokeTest {
         }
         say("gomme")
         session.tool = .eraser
-        await view.smokeStroke(y: 0, from: 0.65, to: 0.9)
+        await view.smokeStroke(y: 0, from: 0.75, to: 0.95)
         try? await Task.sleep(for: .seconds(1))
         // Vignettes de la galerie : enregistrées, puis relues comme le fait la galerie.
         say("rendu de la vignette : \(session.renderUnfoldedHalves(width: 64, height: 32) == nil ? "impossible" : "possible")")

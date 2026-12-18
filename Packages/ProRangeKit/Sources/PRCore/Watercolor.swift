@@ -190,7 +190,8 @@ public struct WatercolorStyle: Sendable, Equatable {
         let height = min(1, max(0, 0.5 + 0.75 * SpaceNoise.fbm(onPaper, scale: 1, offset: 11, octaves: 3, cell: paperCell)))
         if granulation > 0 {
             let clumps = SpaceNoise.fbm(onPaper, scale: 0.31, offset: 13, octaves: 2, cell: paperCell)
-            density *= max(0.05, 1 + granulation * (2.2 * (0.5 - height) + 0.6 * clumps))
+            // Grain fin comme du sable (vidéo de référence) : pas de grumeaux sombres ni de trous.
+            density *= max(0.25, 1 + granulation * (1.7 * (0.5 - height) + 0.3 * clumps))
         }
         var cover = wet
         if dryness > 0 {

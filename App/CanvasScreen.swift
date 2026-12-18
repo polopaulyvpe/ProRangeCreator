@@ -1369,7 +1369,8 @@ final class CanvasMTKView: MTKView {
     #if DEBUG
     /// Trait de l'essai automatique (SmokeTest.swift), par le chemin du Pencil : affichage à faible latence, mesures, anticipation, lever.
     /// Trait d'essai sur la ligne `y` de l'écran (NDC), de `x0` à `x1`.
-    func smokeStroke(y: Double = Double.random(in: -0.6...0.6), from x0: Double = -0.5, to x1: Double = 0.5) async {
+    func smokeStroke(y: Double = Double.random(in: -0.6...0.6), from x0: Double = -0.5, to x1: Double = 0.5,
+                     wobble: Double = 0.03) async {
         guard let session = coordinator?.session else { return }
         if session.preferences.lowLatencyPencil { lowLatency.begin() }
         let start = CACurrentMediaTime()
@@ -1377,7 +1378,7 @@ final class CanvasMTKView: MTKView {
         for i in 1...12 {
             try? await Task.sleep(for: .milliseconds(16))
             let t = Double(i) / 12
-            let p = SIMD2<Double>(x0 + t * (x1 - x0), y + 0.03 * sin(6 * t))
+            let p = SIMD2<Double>(x0 + t * (x1 - x0), y + wobble * sin(6 * t))
             let time = start + Double(i) * 0.016
             session.strokeMoved(ndc: p, aspect: aspect, pressure: 0.2 + 0.7 * t, tilt: 0.3, azimuth: p + [0.05, 0], time: time)
             session.strokePredicted([(ndc: p + [0.03, 0], pressure: 0.5, tilt: 0.3, azimuth: p + [0.08, 0], time: time + 0.016)], aspect: aspect)
