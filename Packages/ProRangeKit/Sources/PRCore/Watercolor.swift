@@ -116,6 +116,12 @@ public struct WatercolorStyle: Sendable, Equatable {
         self.paper = max(1e-5, paper)
     }
 
+    /// Même pinceau (hors taille, force et tirage) : un trait peut prolonger le lavis encore mouillé de l'autre.
+    public func sameWash(as other: WatercolorStyle) -> Bool {
+        edge == other.edge && flow == other.flow && granulation == other.granulation && blooms == other.blooms
+            && softness == other.softness && wobble == other.wobble && dryness == other.dryness && paper == other.paper
+    }
+
     @inline(__always)
     private static func step(_ a: Float, _ b: Float, _ x: Float) -> Float {
         let t = min(1, max(0, (x - a) / (b - a)))
@@ -127,9 +133,12 @@ public struct WatercolorStyle: Sendable, Equatable {
 
     /// Dépôt en un texel : opacité du pigment et `tone` (exposant de la couleur, plus grand là où la couche est épaisse).
     /// `water` : couverture maximale des tampons (0 au bord, 1 au centre) ; `load` : pigment accumulé ; `d` : direction
-    /// sur la sphère ; `pixel` : taille angulaire d'un texel.
-    public func deposit(water: Float, load: Float, at d: SIMD3<Float>, pixel: Float) -> (alpha: Float, tone: Float) {
+    /// sur la sphère ; `pixel` : taille angulaire d'un texel. `bloom` : eau arrivée sur un lavis à moitié sec (canal z du
+    /// masque, voir `WetSurface.dampness`) ; `strength` : force du pigment de ce texel (nil = celle du trait).
+    public func deposit(water: Float, load: Float, at d: SIMD3<Float>, pixel: Float, bloom: Float = 0,
+                        strength: Float? = nil) -> (alpha: Float, tone: Float) {
         guard water > 0.004 else { return (0, 1) }
+        let strength = strength ?? self.strength
         let p = d / radius + seed
         let cell = pixel / radius
         let filled = min(1, max(0, load / max(water, 0.02)))
@@ -156,6 +165,14 @@ public struct WatercolorStyle: Sendable, Equatable {
         let drift = SpaceNoise.fbm(carried, scale: 0.75, offset: 211, octaves: 4, cell: cell)
         var density = Self.lerp(0.55, 1.05, filled) * (1 + flow * 1.3 * drift) * (1 - 0.35 * edge) + edge * 0.95 * ring
 
+        // Eau neuve sur un lavis à moitié sec : elle repousse le pigment jusqu'à un front en chou-fleur, plus foncé.
+        if bloom > 0.01 {
+            let g = bloom * (1 + 0.8 * SpaceNoise.fbm(p, scale: 1.3, offset: 401, octaves: 5, cell: cell))
+            let inside = Self.step(0.45, 0.6, g)
+            let front: Float = g < 0.5 ? exp((g - 0.5) / 0.12) : exp(-(g - 0.5) / 0.04)
+            density = density * (1 - 0.35 * inside) + 1.3 * front * Self.step(0.1, 0.25, bloom)
+        }
+
         // Auréoles : plage délavée d'un côté, ligne de pigment repoussé de l'autre.
         if blooms > 0 {
             let broad = SpaceNoise.fbm(carried, scale: 0.5, offset: 307, octaves: 2, cell: cell)
@@ -173,7 +190,7 @@ public struct WatercolorStyle: Sendable, Equatable {
         let height = min(1, max(0, 0.5 + 0.75 * SpaceNoise.fbm(onPaper, scale: 1, offset: 11, octaves: 3, cell: paperCell)))
         if granulation > 0 {
             let clumps = SpaceNoise.fbm(onPaper, scale: 0.31, offset: 13, octaves: 2, cell: paperCell)
-            density *= max(0.1, 1 + granulation * (1.9 * (0.5 - height) + 0.5 * clumps))
+            density *= max(0.05, 1 + granulation * (2.2 * (0.5 - height) + 0.6 * clumps))
         }
         var cover = wet
         if dryness > 0 {

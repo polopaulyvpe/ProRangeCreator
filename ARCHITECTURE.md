@@ -468,9 +468,30 @@ Méthode validée au point de contrôle :
   neuronal) sur chaque photo pendant le balayage ; le modèle n'est pas dans le dépôt : `scripts/depth-model.sh` le télécharge
   (version et sommes SHA-256 figées) et le compile dans `Models/`. Sans lui, la pièce est une sphère à distance commune choisie parmi six.
   Une case que la photo ne voyait pas vraiment (cachée depuis l'iPad) est marquée `doubt` : les coupes l'évitent.
+  Pendant le balayage, `ScanController` mesure la rotation en cours et prévoit le regard 0,2 s plus loin pour choisir les images
+  nettes ; il ne bloque plus quand le bras déplace l'iPad. À la fin, les petits trous fermés sont bouchés, les grands vides restent transparents.
 - **Aquarelle** : `PRCore/Watercolor.swift` (`SpaceNoise`, bruit 3D sans période ; `WatercolorStyle.deposit`) lit le masque du
   trait comme une couche d'eau ; même calcul dans `waterDeposit` (BrushEngine.swift). Réglages `water…` de `BrushSettings`,
   pinceaux dans `PRCore/WatercolorBrushes.swift`. Le tirage change à chaque trait, le papier est fixé à la sphère.
+- **Médiums** (`PRCore/PaintMedia.swift`, 2026-12-18) : aquarelle, huile, acrylique et graphite. `BrushSettings.medium` ;
+  un tampon porte `SphericalDab.medium` (`DabMedium` : genre, étalement, force, auréoles, poils `BristleTip`, horloge), un trait
+  `StrokeStyle.medium` (`MediumStyle` : épaisseur, mélange au frais, relief, toile ; dureté de mine et grain du papier),
+  `clock` et `dryTime`. Références CPU : `MediumStamp.apply` (kernel `stampMedium`) et `StrokeMask.mediumPixel` (branches
+  médium d'`applyStroke`) ; `TiledLayer.stamp` aiguille vers `stampMedium`. Canaux du masque : aquarelle x = pigment, y = eau,
+  z = auréole, w = somme des flux, couleur rgb mélangée par masse (`PigmentMix`, Kubelka-Munk porté de spectral.js), a = masse ;
+  peinture x = épaisseur, y = contact, z = crête des poils, w = éclairage du relief ; graphite : masque ordinaire.
+  `PigmentMix.metalSource` est inséré dans la source Metal (`// @PIGMENT_MIX@`).
+- **Humidité** : `PRStorage/WetMap.swift` (demi-résolution, instant de séchage par texel), mouillée à la fin de chaque trait d'après
+  ses tampons, copiée tuile par tuile dans une texture r32Float (`BrushEngine.makeWetTexture`, `upload`, texture 5 des kernels).
+  Ni enregistrée ni annulée : annuler sèche les tuiles, changer de calque sèche tout. `StackCanvas.wetness(at:clock:)`.
+  Horloge : secondes depuis l'ouverture de la session (`CanvasSession.canvasClock`).
+- **Lavis prolongé** : dans `StackCanvas`, un trait d'aquarelle du même pinceau (`WatercolorStyle.sameWash`) posé avant la fin du
+  séchage reprend masque, couleur et original du lavis (`Wash`) ; `penTiles` = tuiles relues en fin de trait, `strokeTiles` =
+  tuiles du lavis. L'effilement de fin n'est pas refait sur un trait qui prolonge un lavis.
+- **Coulures** : `DripPlanner` (PRCore) ; `CanvasSession.planDrips` / `advanceDrips` les posent pendant 1,4 s après le lever, le trait
+  restant ouvert ; `finishDrips` termine tout de suite (nouveau trait, annuler, galerie, arrière-plan).
+- **Huile** : `PaintReservoir` par copie de symétrie, salie par la peinture fraîche (`LayerSampler` × humidité) dans `pickPaint`.
+- **Pinceaux** : `PRCore/PaintBrushPack.swift` (Huile, Acrylique), graphite dans `DrawingBrushPack.swift` ; Atelier : section « Médium ».
 - **Latence du Pencil** : `App/LowLatencyInk.swift` (`UIUpdateLink`, iPadOS 18) dessine la vue pendant le trait ; `strokePredicted`
   montre aussi la fin du trait que le lissage retient encore. L'action du lien est ajoutée avant `requiresContinuousUpdates`, sinon UIKit
   arrête l'app. Un fichier témoin, posé pendant le premier trait, coupe la fonction au lancement suivant si l'app s'y est arrêtée.

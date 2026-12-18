@@ -396,6 +396,22 @@ final class CanvasSession {
     @ObservationIgnored private var secondaryPath = SplineStrokeSampler()
     /// Dabs du trait à masque avec leur distance au départ : l'effilement de fin les reprend au lever.
     @ObservationIgnored var strokeRecords: [(dab: SphericalDab, distance: Double)] = []
+    /// Horloge de la toile (secondes depuis l'ouverture de la session) : humidité de la peinture (voir `WetMap`).
+    private let clockEpoch = CACurrentMediaTime() - 1
+    var canvasClock: Float { Float(CACurrentMediaTime() - clockEpoch) }
+    /// Instant et tirage entier du trait en cours (poils des pinceaux à médium).
+    @ObservationIgnored private var strokeClock: Float = 0
+    @ObservationIgnored private var strokeMediumSeed: Float = 0
+    /// Huile : une réserve de peinture par copie de symétrie, qui se salit de la peinture fraîche traversée, et le calque
+    /// d'avant le trait où elle la prend.
+    @ObservationIgnored private var reservoirs: [PaintReservoir] = []
+    @ObservationIgnored private var paintSampler: LayerSampler?
+    /// Coulures qui descendent encore après le lever du stylet (le trait reste ouvert jusqu'à la fin), dabs déjà posés de
+    /// chacune, et départ de l'animation.
+    @ObservationIgnored private var drips: [[SphericalDab]] = []
+    @ObservationIgnored private var dripPosted: [Int] = []
+    @ObservationIgnored private var dripStart: CFTimeInterval = 0
+    static let dripDuration: CFTimeInterval = 1.4
     @ObservationIgnored var previousSecondaryCenter: Vec3?
     @ObservationIgnored private var morphAnimation: (from: Double, to: Double, start: CFTimeInterval)?
     @ObservationIgnored private var rollAnimation: (from: Double, to: Double, start: CFTimeInterval)?
@@ -465,6 +481,7 @@ final class CanvasSession {
     /// Avance les animations de dépliage et de roulis (appelé à chaque image).
     func advance(now: CFTimeInterval) {
         if isPlaying { advancePlayback(now: now) }
+        advanceDrips(now: now)
         stepMotionLook()
         if let anim = lookAnimation {
             let t = min(1, (now - anim.start) / 0.45)
@@ -563,6 +580,8 @@ final class CanvasSession {
     /// `time` : instant de la mesure (secondes, horloge de `UITouch.timestamp`) ; `pen` : Pencil ou doigt (rythme de mesure).
     func strokeBegan(ndc: SIMD2<Double>, aspect: Double, pressure: Double, tilt: Double = 0, azimuth: SIMD2<Double>? = nil,
                      time: Double = CACurrentMediaTime(), pen: Bool = true) {
+        // Les coulures du trait précédent finissent tout de suite (il est enregistré avant le nouveau).
+        finishDrips()
         closeDockPanels()
         strokeTilt = tilt
         strokeAzimuth = view.direction(atNDC: ndc, aspect: aspect).flatMap { azimuthAngle(at: $0, toward: azimuth, aspect: aspect) }
@@ -611,8 +630,10 @@ final class CanvasSession {
         canvas.forceCPU = tool.needsCPU
         // Pinceau et gomme : trait à masque (glacis, flux, pinceau double).
         let masked = tool == .brush || tool == .eraser
+        strokeClock = canvasClock
+        strokeMediumSeed = Float(Int.random(in: 0..<65_536))
         canvas.beginStroke(style: masked ? settings.strokeStyle(color: linearColor, mode: tool == .brush ? .paint : .erase,
-                                                                 seed: UInt64.random(in: 1...UInt64.max)) : nil)
+                                                                 seed: UInt64.random(in: 1...UInt64.max), clock: strokeClock) : nil)
         if tool == .brush { rememberColor() }
         previousDabCenter = nil
         strokeRandom = StrokeRandom(seed: UInt64.random(in: 1...UInt64.max))
@@ -627,6 +648,9 @@ final class CanvasSession {
         strokeColorDraw = strokeRandom.colorDraw()
         wetMixers = []
         wetSampler = tool == .brush && settings.wetMixActive ? canvas.stack.item(canvas.activeID)?.layer.map { LayerSampler($0) } : nil
+        reservoirs = []
+        paintSampler = tool == .brush && settings.medium == .oil && settings.paintPickup > 0
+            ? canvas.stack.item(canvas.activeID)?.layer.map { LayerSampler($0) } : nil
         let first = StrokeSample(point: d, pressure: pressure, tilt: tilt, azimuth: strokeAzimuth)
         let firstDabs = brushPath.begin(first)
         let firstSecondary = secondaryPath.begin(first)
@@ -768,6 +792,7 @@ final class CanvasSession {
                     if settings.texturizesStroke { made.tip?.grain = nil }
                     if let planeNormals, i < planeNormals.count { PaintPlane.foreshorten(&made, normal: planeNormals[i]) }
                     if wetSampler != nil { wetMix(&made, image: i, random: random) }
+                    if paintSampler != nil { pickPaint(&made, image: i) }
                     strokeRecords.append((made, strokeDistance))
                     dabs.append(made)
                 }
@@ -814,9 +839,35 @@ final class CanvasSession {
 
     /// Contexte d'un dab du trait en cours (l'azimut est propre à chaque copie de symétrie).
     private func strokeContext(tilt: Double) -> StrokeContext {
-        StrokeContext(distance: strokeDistance, speed: strokeSpeed, tilt: tilt, grainOffset: strokeGrainOffset,
-                      rotationOffset: strokeRotationOffset, colorDraw: strokeColorDraw,
-                      secondaryColor: ColorTransfer.toLinear(SIMD3<Float>(secondaryColor)))
+        var context = StrokeContext(distance: strokeDistance, speed: strokeSpeed, tilt: tilt, grainOffset: strokeGrainOffset,
+                                    rotationOffset: strokeRotationOffset, colorDraw: strokeColorDraw,
+                                    secondaryColor: ColorTransfer.toLinear(SIMD3<Float>(secondaryColor)))
+        context.clock = strokeClock
+        context.mediumSeed = strokeMediumSeed
+        return context
+    }
+
+    /// Huile : la réserve de la copie `image` prend un peu de la peinture fraîche sous le tampon (le centre et six points),
+    /// et le tampon prend la couleur de la réserve.
+    private func pickPaint(_ dab: inout SphericalDab, image: Int) {
+        guard let sampler = paintSampler, let canvas else { return }
+        while reservoirs.count <= image { reservoirs.append(PaintReservoir(color: linearColor)) }
+        let frame = TangentFrame(center: dab.center)
+        var sum = SIMD3<Float>.zero
+        var weight: Float = 0
+        for k in 0..<7 {
+            let a = Double(k - 1) * .pi / 3
+            let d = k == 0 ? dab.center : frame.unproject([cos(a) * dab.radius * 0.6, sin(a) * dab.radius * 0.6])
+            let p = sampler.sample(direction: d)
+            guard p.w > 0.01 else { continue }
+            let w = p.w * canvas.wetness(at: d, clock: strokeClock)
+            guard w > 0 else { continue }
+            sum += SIMD3<Float>(p.x, p.y, p.z) / p.w * w
+            weight += w
+        }
+        if weight > 0 { reservoirs[image].pick(sum / weight, share: weight / 7, pickup: Float(settings.paintPickup)) }
+        let c = reservoirs[image].color
+        dab.color = SIMD4<Float>(c.x, c.y, c.z, dab.color.w)
     }
 
     /// Azimut du Pencil pour chaque copie de symétrie : un point voisin dans la direction de l'azimut est reflété avec
@@ -873,6 +924,7 @@ final class CanvasSession {
         }
         let saved = (brushPath, secondaryPath, strokeRandom, secondaryRandom, previousDabCenter, previousSecondaryCenter,
                      strokeDistance, strokeRecords.count, wetMixers)
+        let savedReservoirs = reservoirs
         var dabs: [SphericalDab] = []
         if var ahead = stabilizer {
             // Copie du stabilisateur : il reçoit les touches prédites, puis rattrape la pointe comme au lever.
@@ -899,6 +951,7 @@ final class CanvasSession {
         dabs += advancePaths(nil, finishing: true)
         (brushPath, secondaryPath, strokeRandom, secondaryRandom, previousDabCenter, previousSecondaryCenter,
          strokeDistance, _, wetMixers) = saved
+        reservoirs = savedReservoirs
         strokeRecords.removeLast(strokeRecords.count - saved.7)
         canvas.setPrediction(dabs)
     }
@@ -951,11 +1004,62 @@ final class CanvasSession {
             canvas.add(advancePaths(nil, finishing: true))
             applyEndTaper(canvas)
         }
-        if let result = canvas.endStroke(), !result.deltas.isEmpty {
-            history.record(HistoryEntry(name: tool == .brush ? "Trait" : "Gomme", layerID: result.layerID, deltas: result.deltas))
-        }
         wetSampler = nil
+        paintSampler = nil
+        // Coulures : le trait reste ouvert le temps qu'elles descendent (voir `advanceDrips`).
+        if tool == .brush, !quickShapeApplied, planDrips() { return }
+        finishStroke(name: tool == .brush ? "Trait" : "Gomme")
+    }
+
+    /// Termine le trait sur la toile et l'enregistre dans l'historique.
+    private func finishStroke(name: String) {
+        guard let canvas else { return }
+        if let result = canvas.endStroke(), !result.deltas.isEmpty {
+            history.record(HistoryEntry(name: name, layerID: result.layerID, deltas: result.deltas))
+        }
         refreshHistory()
+    }
+
+    /// Coulures du trait qui vient de finir (aquarelle, peinture), d'après ses tampons. Vrai s'il y en a.
+    private func planDrips() -> Bool {
+        let brush = settings
+        guard brush.drips > 0, brush.medium == .watercolor || brush.medium.isPaint, !strokeRecords.isEmpty else { return false }
+        let planned = DripPlanner.drips(for: strokeRecords.map { $0.dab }, amount: min(1, brush.drips),
+                                        radius: brush.radiusDegrees * .pi / 180, pixelAngle: .pi / Double(stack.height),
+                                        seed: UInt64.random(in: 1...UInt64.max))
+        guard !planned.isEmpty else { return false }
+        drips = planned
+        dripPosted = planned.map { _ in 0 }
+        dripStart = CACurrentMediaTime()
+        return true
+    }
+
+    /// Fait descendre les coulures (à chaque image, de plus en plus lentement) ; à la fin, le trait est enregistré.
+    private func advanceDrips(now: CFTimeInterval) {
+        guard !drips.isEmpty, let canvas else { return }
+        let t = min(1, (now - dripStart) / Self.dripDuration)
+        let eased = 1 - (1 - t) * (1 - t)
+        var dabs: [SphericalDab] = []
+        for i in drips.indices {
+            let reached = min(drips[i].count, Int((Double(drips[i].count) * eased).rounded(.up)))
+            if reached > dripPosted[i] {
+                dabs += drips[i][dripPosted[i]..<reached]
+                dripPosted[i] = reached
+            }
+        }
+        if !dabs.isEmpty { canvas.add(dabs) }
+        if t >= 1 { finishDrips() }
+    }
+
+    /// Pose tout de suite le reste des coulures et enregistre le trait (nouveau trait, annuler, autre action…).
+    func finishDrips() {
+        guard !drips.isEmpty else { return }
+        var rest: [SphericalDab] = []
+        for i in drips.indices where dripPosted[i] < drips[i].count { rest += drips[i][dripPosted[i]...] }
+        drips = []
+        dripPosted = []
+        canvas?.add(rest)
+        finishStroke(name: "Trait")
     }
 
     /// Le trait est repeint depuis le début (forme parfaite) : longueur, dernier dab et effilement repartent de zéro.
@@ -977,8 +1081,11 @@ final class CanvasSession {
 
     /// Second doigt posé ou pipette : le trait commencé disparaît sans laisser de trace.
     func strokeCancelled() {
+        // Des coulures en cours : le trait est fini et gardé, pas annulé.
+        finishDrips()
         stabilizer = nil
         wetSampler = nil
+        paintSampler = nil
         canvas?.cancelStroke()
         if transformDrag != nil { transformDragCancelled() }
         if tool == .select, selectionTouchActive { selectionCancelled() }
@@ -1261,16 +1368,16 @@ final class CanvasMTKView: MTKView {
 
     #if DEBUG
     /// Trait de l'essai automatique (SmokeTest.swift), par le chemin du Pencil : affichage à faible latence, mesures, anticipation, lever.
-    func smokeStroke() async {
+    /// Trait d'essai sur la ligne `y` de l'écran (NDC), de `x0` à `x1`.
+    func smokeStroke(y: Double = Double.random(in: -0.6...0.6), from x0: Double = -0.5, to x1: Double = 0.5) async {
         guard let session = coordinator?.session else { return }
         if session.preferences.lowLatencyPencil { lowLatency.begin() }
-        let y = Double.random(in: -0.6...0.6)
         let start = CACurrentMediaTime()
-        session.strokeBegan(ndc: [-0.5, y], aspect: aspect, pressure: 0.2, tilt: 0.2, azimuth: [-0.45, y], time: start)
+        session.strokeBegan(ndc: [x0, y], aspect: aspect, pressure: 0.2, tilt: 0.2, azimuth: [x0 + 0.05, y], time: start)
         for i in 1...12 {
             try? await Task.sleep(for: .milliseconds(16))
             let t = Double(i) / 12
-            let p = SIMD2<Double>(t - 0.5, y + 0.1 * sin(6 * t))
+            let p = SIMD2<Double>(x0 + t * (x1 - x0), y + 0.03 * sin(6 * t))
             let time = start + Double(i) * 0.016
             session.strokeMoved(ndc: p, aspect: aspect, pressure: 0.2 + 0.7 * t, tilt: 0.3, azimuth: p + [0.05, 0], time: time)
             session.strokePredicted([(ndc: p + [0.03, 0], pressure: 0.5, tilt: 0.3, azimuth: p + [0.08, 0], time: time + 0.016)], aspect: aspect)

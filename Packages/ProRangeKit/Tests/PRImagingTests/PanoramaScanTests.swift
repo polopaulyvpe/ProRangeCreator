@@ -1,5 +1,5 @@
 import PRCore
-import PRImaging
+@testable import PRImaging
 import simd
 import XCTest
 
@@ -359,6 +359,35 @@ final class PanoramaScanTests: XCTestCase {
         }
         // Le haut de l'image debout est bien le côté droit de la photo.
         XCTAssertEqual(ScanUpright.right.photo(0.5, 0).x, 1, accuracy: 1e-12)
+    }
+
+    func testSmallClosedHolesAreFilledAndLargeVoidsKept() {
+        let width = 256, height = 128
+        var pixels = [SIMD4<Float>](repeating: SIMD4<Float>(0.5, 0.4, 0.3, 1), count: width * height)
+        // Plafond jamais filmé : 20 rangées. Trou derrière un objet : 6 × 6 points.
+        for i in 0..<(20 * width) { pixels[i] = .zero }
+        for y in 60..<66 { for x in 100..<106 { pixels[y * width + x] = .zero } }
+        let labels = [Int16](repeating: -1, count: width * height)
+        PanoramaAssembler.finish(&pixels, width: width, labels: labels, size: width)
+        XCTAssertTrue((0..<(20 * width)).allSatisfy { pixels[$0].w == 0 }, "le grand vide reste à peindre")
+        for y in 60..<66 {
+            for x in 100..<106 {
+                XCTAssertEqual(pixels[y * width + x].w, 1)
+                XCTAssertEqual(pixels[y * width + x].x, 0.5, accuracy: 1e-5)
+            }
+        }
+    }
+
+    func testObjectEdgesAreNotAveragedWithTheBackground() {
+        // Objet proche (1 m) à gauche, mur (5 m) à droite.
+        let map: [Float] = [1, 1, 0.2, 0.2, 1, 1, 0.2, 0.2]
+        for u in stride(from: 0.3, through: 0.7, by: 0.02) {
+            guard let q = ScanGrid.known(map, 4, u, 0.5) else { return XCTFail("valeur attendue") }
+            XCTAssertTrue(q == 1 || q == 0.2, "point flottant \(q) à u = \(u)")
+        }
+        // Surface continue : interpolée normalement.
+        let slope: [Float] = [0.40, 0.41, 0.42, 0.43, 0.40, 0.41, 0.42, 0.43]
+        XCTAssertEqual(ScanGrid.known(slope, 4, 0.5, 0.5) ?? 0, 0.415, accuracy: 1e-4)
     }
 
     func testCoverageFillsAsTheCameraSweeps() throws {

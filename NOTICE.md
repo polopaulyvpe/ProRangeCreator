@@ -42,6 +42,17 @@ nous l'utilisons sous la licence MIT, dont le texte est celui donné plus haut, 
 Copyright (c) 2022 Sergii Kudlai
 ```
 
+## spectral.js
+
+Le mélange des couleurs comme des pigments (`Packages/ProRangeKit/Sources/PRCore/PigmentMix.swift` et sa version Metal :
+théorie de Kubelka-Munk sur sept courbes de réflectance, tables de réflectance et de l'observateur CIE) est porté en Swift
+et en Metal depuis spectral.js, de Ronald van Wijnen : <https://github.com/rvanwijnen/spectral.js>. spectral.js est sous
+licence MIT, dont le texte est celui donné plus haut, avec cette notice :
+
+```
+Copyright (c) 2025 Ronald van Wijnen
+```
+
 ## Depth Anything V2 Small
 
 Le scan estime la profondeur de chaque photo avec Depth Anything V2 Small (Lihe Yang, Bingyi Kang, Zilong Huang, Zhen Zhao,

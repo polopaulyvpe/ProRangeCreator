@@ -218,10 +218,11 @@ public enum PanoramaAssembler {
         }
     }
 
-    /// Divise par les poids, puis bouche les rares points qu'une coupe attribuait à une photo qui ne les voit pas.
-    private static func finish(_ pixels: inout [SIMD4<Float>], width: Int, labels: [Int16], size: Int) {
+    /// Divise par les poids, puis bouche les points qu'une coupe attribuait à une photo qui ne les voit pas, et les petits trous
+    /// fermés (derrière un objet proche, aucune photo ne voyait le fond). Les grands vides, jamais filmés, restent transparents.
+    static func finish(_ pixels: inout [SIMD4<Float>], width: Int, labels: [Int16], size: Int) {
         let height = width / 2, scale = width / size
-        var holes: [Int] = []
+        var isHole = [Bool](repeating: false, count: width * height)
         for y in 0..<height {
             for x in 0..<width {
                 let i = y * width + x
@@ -230,10 +231,37 @@ public enum PanoramaAssembler {
                     pixels[i] = SIMD4<Float>(p.x / p.w, p.y / p.w, p.z / p.w, 1)
                 } else {
                     pixels[i] = .zero
-                    if labels[(y / scale) * size + x / scale] >= 0 { holes.append(i) }
+                    if labels[(y / scale) * size + x / scale] >= 0 { isHole[i] = true }
                 }
             }
         }
+        // Morceaux de vide d'un seul tenant (le panorama se referme à gauche et à droite).
+        let smallest = width * height / 400
+        var visited = [Bool](repeating: false, count: width * height)
+        var piece: [Int] = []
+        for start in 0..<(width * height) where pixels[start].w == 0 && !visited[start] {
+            piece.removeAll(keepingCapacity: true)
+            piece.append(start)
+            visited[start] = true
+            var k = 0
+            while k < piece.count {
+                let i = piece[k]
+                k += 1
+                let y = i / width, x = i % width
+                func visit(_ j: Int) {
+                    if !visited[j], pixels[j].w == 0 {
+                        visited[j] = true
+                        piece.append(j)
+                    }
+                }
+                visit(y * width + (x + 1) % width)
+                visit(y * width + (x + width - 1) % width)
+                if y > 0 { visit(i - width) }
+                if y < height - 1 { visit(i + width) }
+            }
+            if piece.count <= smallest { for i in piece { isHole[i] = true } }
+        }
+        var holes = isHole.indices.filter { isHole[$0] }
         for _ in 0..<(width / 16) where !holes.isEmpty {
             var filled: [(Int, SIMD4<Float>)] = []
             var left: [Int] = []
@@ -340,8 +368,21 @@ enum ScanGrid {
         var weights = SIMD4<Float>((1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy)
         weights.replace(with: 0, where: values .< 0)
         let total = weights.sum()
-        return total > 1e-4 ? (values * weights).sum() / total : nil
+        guard total > 1e-4 else { return nil }
+        // Au bord d'un objet, la valeur du voisin le plus proche : une moyenne ferait flotter des points entre l'objet et le
+        // fond (traînées le long des chaises, des lits, des abat-jour).
+        var high: Float = 0, low = Float.infinity, nearest = -1
+        for k in 0..<4 where weights[k] > 0 {
+            high = Swift.max(high, values[k])
+            low = Swift.min(low, values[k])
+            if nearest < 0 || weights[k] > weights[nearest] { nearest = k }
+        }
+        if high - low > edgeGap * high { return values[nearest] }
+        return (values * weights).sum() / total
     }
+
+    /// Écart d'inverse de distance qui sépare un objet de ce qui est derrière, en part du plus proche.
+    static let edgeGap: Float = 0.06
 
     /// Deux moyennes glissantes carrées de rayon `radius`.
     static func blur(_ map: [SIMD4<Float>], _ width: Int, _ radius: Int) -> [SIMD4<Float>] {

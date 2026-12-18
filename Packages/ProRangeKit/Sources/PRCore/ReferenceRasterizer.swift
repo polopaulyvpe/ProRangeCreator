@@ -66,6 +66,8 @@ public struct SphericalDab: Sendable {
     public var secondary = false
     /// Écrasement en ellipse (peinture sur un plan) ; nil = pas d'écrasement. `radius` reste le grand demi-axe.
     public var squash: DabSquash?
+    /// Pinceau à médium (aquarelle, peinture) : tampon posé par `MediumStamp` ; nil = tampon ordinaire.
+    public var medium: DabMedium?
 
     public init(center: Vec3, radius: Double, hardness: Double, color: SIMD4<Float>, mode: DabMode = .paint, tip: DabTip? = nil) {
         self.center = center

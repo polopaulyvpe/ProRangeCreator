@@ -62,14 +62,34 @@ struct FlatBrushPainter {
         var style = settings.strokeStyle(color: .one, mode: .paint, seed: seed)
         // Aperçu plus petit que la toile : le grain du papier reste visible (au moins deux pixels et demi).
         if let water = style.watercolor { style.watercolor?.paper = max(water.paper, Float(2.5 / pixelsPerRadian)) }
+        // De même pour la toile tissée (trois pixels et demi) et le grain du papier à dessin.
+        if let medium = style.medium {
+            style.medium?.canvas = max(medium.canvas, Float(3.5 / pixelsPerRadian))
+            style.medium?.tooth = max(medium.tooth, Float(1.6 / pixelsPerRadian))
+        }
         return style
     }
 
-    /// Opacité du trait en cours au pixel `i`.
-    private func strokeAlpha(_ style: StrokeStyle, _ i: Int) -> Float {
+    /// Opacité du trait en cours au pixel `i`, posé sur `below` (traits terminés).
+    private func strokeAlpha(_ style: StrokeStyle, _ i: Int, below: Float = 0) -> Float {
+        if mask[i] == .zero { return 0 }
+        let d = SIMD3<Float>(Float(Double(i % width) / pixelsPerRadian), Float(Double(i / width) / pixelsPerRadian), 0.31)
+        let pixel = Float(1 / pixelsPerRadian)
         if let water = style.watercolor {
-            let d = SIMD3<Float>(Float(Double(i % width) / pixelsPerRadian), Float(Double(i / width) / pixelsPerRadian), 0.31)
-            return water.deposit(water: mask[i].y, load: mask[i].x, at: d, pixel: Float(1 / pixelsPerRadian)).alpha
+            return water.deposit(water: mask[i].y, load: mask[i].x, at: d, pixel: pixel).alpha
+        }
+        if let medium = style.medium {
+            let before = SIMD4<Float>(repeating: below)
+            switch medium.kind {
+            case .graphite:
+                return medium.graphite(before: before, mask: mask[i], color: .one, at: d).alpha
+            case .paint:
+                // Toile à plat : le tissage dans le plan de l'image.
+                let s = 1 / medium.canvas
+                let height = PaintSurface.weave(d.x * s, d.y * s, plane: 2)
+                return medium.paint(before: before, mask: mask[i], color: .one, at: d, wetness: 0, pixel: pixel,
+                                    canvasHeight: height).alpha
+            }
         }
         return StrokeMask.alpha(mask[i], style: style, grain: planarGrain(style, i))
     }
@@ -78,7 +98,7 @@ struct FlatBrushPainter {
     mutating func begin(seed: UInt64) {
         let style = style
         for i in mask.indices where mask[i] != .zero {
-            let a = strokeAlpha(style, i)
+            let a = strokeAlpha(style, i, below: committed[i])
             committed[i] = a + committed[i] * (1 - a)
             mask[i] = .zero
         }
@@ -224,6 +244,10 @@ struct FlatBrushPainter {
     private mutating func stamp(_ input: SphericalDab, at center: SIMD2<Double>) {
         // Plus petit qu'un pixel : agrandi, opacité réduite d'autant (comme sur la toile).
         let dab = input.resolved(pixelAngle: 1 / pixelsPerRadian)
+        if let medium = dab.medium {
+            stampMedium(dab, medium: medium, at: center)
+            return
+        }
         let radiusPixels = max(0.75, dab.radius * pixelsPerRadian)
         let tip = dab.tip
         let reach = tip?.shape != nil ? radiusPixels * 1.42 : radiusPixels + 1
@@ -265,13 +289,59 @@ struct FlatBrushPainter {
         }
     }
 
+    /// Tampon d'un pinceau à médium à plat (poils de la peinture, tache d'aquarelle), comme `MediumStamp` sans humidité
+    /// ni couleur : seul le masque compte pour l'aperçu.
+    private mutating func stampMedium(_ dab: SphericalDab, medium input: DabMedium, at center: SIMD2<Double>) {
+        let pixelAngle = 1 / pixelsPerRadian
+        var medium = input
+        if let tip = medium.bristles { medium.bristles = tip.resolved(radiusTexels: dab.radius / pixelAngle) }
+        let reach = dab.radius * pixelsPerRadian + 1
+        let x0 = max(0, Int(center.x - reach)), x1 = min(width - 1, Int(center.x + reach))
+        let y0 = max(0, Int(center.y - reach)), y1 = min(height - 1, Int(center.y + reach))
+        guard x0 <= x1, y0 <= y1 else { return }
+        let r = Float(dab.radius), o = dab.color.w, flow = dab.flow
+        for py in y0...y1 {
+            for px in x0...x1 {
+                let p = SIMD2<Double>((Double(px) + 0.5 - center.x) * pixelAngle, -(Double(py) + 0.5 - center.y) * pixelAngle)
+                let distance = Float(simd_length(p))
+                var m = mask[py * width + px]
+                switch medium.kind {
+                case .watercolor:
+                    let a = MediumStamp.round(distance: distance, radius: r, hardness: Float(dab.hardness), pixel: Float(pixelAngle))
+                    guard a > 0 else { continue }
+                    let contact = a * o
+                    let f = contact * flow
+                    m.x += f * (1 - m.x)
+                    m.y = max(m.y, contact)
+                    m.w += f
+                case .paint:
+                    let t: BristleTip.Texel
+                    if let tip = medium.bristles {
+                        guard let texel = tip.texel(x: Float(p.x) / r, y: Float(p.y) / r) else { continue }
+                        t = texel
+                    } else {
+                        let a = MediumStamp.round(distance: distance, radius: r, hardness: Float(dab.hardness), pixel: Float(pixelAngle))
+                        guard a > 0 else { continue }
+                        t = BristleTip.Texel(coverage: a, contact: a, ridge: 0.8, shade: 0, weight: a)
+                    }
+                    let f = t.coverage * o * flow * (medium.bristles?.load ?? 1)
+                    m.x += f * (1 - m.x)
+                    m.y = max(m.y, t.contact * o)
+                    m.z = max(m.z, t.ridge)
+                    m.w += (t.shade - m.w) * min(1, t.weight * 0.5)
+                }
+                mask[py * width + px] = m
+            }
+        }
+    }
+
     /// Blanc sur transparent.
     func image() -> CGImage? {
         var bytes = [UInt8](repeating: 0, count: width * height * 4)
         let style = style
         for i in 0..<(width * height) {
             // Traits terminés, plus le trait en cours posé par-dessus.
-            let stroke = strokeAlpha(style, i)
+            let stroke = strokeAlpha(style, i, below: committed[i])
             let a = UInt8(min(1, stroke + committed[i] * (1 - stroke)) * 255 + 0.5)
             bytes[i * 4] = a
             bytes[i * 4 + 1] = a

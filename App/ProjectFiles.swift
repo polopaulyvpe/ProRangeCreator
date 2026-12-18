@@ -272,6 +272,7 @@ extension CanvasSession {
 
     /// Passage en arrière-plan : enregistrement immédiat, avec du temps demandé au système.
     func saveForBackground() {
+        finishDrips()
         guard hasUnsavedChanges, canvas?.isStroking != true else { return }
         autosaveTask?.cancel()
         let task = UIApplication.shared.beginBackgroundTask(withName: "Sauvegarde")

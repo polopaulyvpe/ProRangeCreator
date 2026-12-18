@@ -53,6 +53,10 @@ struct AboutSheet: View {
     La lecture des images DDS compressées (BC1 à BC7) est portée de bcdec. Copyright (c) 2022 Sergii Kudlai. \
     Même licence que ProCraft, ci-dessous.
 
+    spectral.js — https://github.com/rvanwijnen/spectral.js
+    Le mélange des couleurs comme des pigments (aquarelle, huile, acrylique) est porté de spectral.js. \
+    Copyright (c) 2025 Ronald van Wijnen. Même licence que ProCraft, ci-dessous.
+
     Depth Anything V2 Small — https://huggingface.co/apple/coreml-depth-anything-v2-small
     Pendant un scan, ce modèle estime sur l'iPad la profondeur des photos. Par Lihe Yang, Bingyi Kang, Zilong Huang, \
     Zhen Zhao, Xiaogang Xu, Jiashi Feng et Hengshuang Zhao, converti pour Core ML par Apple. Licence Apache 2.0, à la fin.

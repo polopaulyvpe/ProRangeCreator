@@ -767,16 +767,6 @@
         }
       }
     },
-    "Au-dessus de zéro, le trait devient une tache d'eau : le pigment va au bord, se dépose dans le papier et ne se répète jamais." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Above zero, the stroke becomes a pool of water: pigment moves to the edge, settles into the paper and never repeats."
-          }
-        }
-      }
-    },
     "Aucun" : {
       "localizations" : {
         "en" : {
@@ -6637,16 +6627,6 @@
         }
       }
     },
-    "Peinture fraîche" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fresh paint"
-          }
-        }
-      }
-    },
     "Peintures" : {
       "localizations" : {
         "en" : {
@@ -9227,12 +9207,12 @@
         }
       }
     },
-    "Tourne autour de l'iPad plutôt que de le promener : moins il se déplace, mieux les murs se raccordent. Commence par ce que tu veux au centre, avec une lumière moyenne. Les personnes présentes ne doivent pas bouger." : {
+    "Filme naturellement en restant à ta place : penche l'iPad vers le sol et le plafond sans t'occuper de sa hauteur, l'app suit ton geste. Commence par ce que tu veux au centre, avec une lumière moyenne. Les personnes présentes ne doivent pas bouger." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Turn around the iPad rather than walking with it: the less it moves, the better the walls line up. Start with what you want in the centre, in average light. People in the room should stay still."
+            "value" : "Film naturally while staying where you are: tilt the iPad towards the floor and the ceiling without worrying about its height, the app follows your movement. Start with what you want in the centre, in average light. People in the room should stay still."
           }
         }
       }
@@ -10513,6 +10493,416 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Stars"
+          }
+        }
+      }
+    },
+    "Médium" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Medium"
+          }
+        }
+      }
+    },
+    "Mélange à la toile" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mixing with the canvas"
+          }
+        }
+      }
+    },
+    "Étalement dans le mouillé" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spreading into wet areas"
+          }
+        }
+      }
+    },
+    "Séchage" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drying time"
+          }
+        }
+      }
+    },
+    "Coulures" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drips"
+          }
+        }
+      }
+    },
+    "%.0f s" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%.0f s"
+          }
+        }
+      }
+    },
+    "Épaisseur" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thickness"
+          }
+        }
+      }
+    },
+    "× %.1f" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "× %.1f"
+          }
+        }
+      }
+    },
+    "× %.2f" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "× %.2f"
+          }
+        }
+      }
+    },
+    "Charge du pinceau" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brush load"
+          }
+        }
+      }
+    },
+    "%.0f rayons" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%.0f radii"
+          }
+        }
+      }
+    },
+    "Mélange au frais" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wet-into-wet mixing"
+          }
+        }
+      }
+    },
+    "Poils" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bristles"
+          }
+        }
+      }
+    },
+    "Nombre de touffes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bristle tufts"
+          }
+        }
+      }
+    },
+    "Rond lisse" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Smooth round"
+          }
+        }
+      }
+    },
+    "Marque des poils" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bristle marks"
+          }
+        }
+      }
+    },
+    "Relief" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Relief"
+          }
+        }
+      }
+    },
+    "Brillant" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gloss"
+          }
+        }
+      }
+    },
+    "Trame" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weave"
+          }
+        }
+      }
+    },
+    "%.2f°" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%.2f°"
+          }
+        }
+      }
+    },
+    "Relief de la toile" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Canvas relief"
+          }
+        }
+      }
+    },
+    "Mine (dure à tendre)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lead (hard to soft)"
+          }
+        }
+      }
+    },
+    "Grain du papier" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paper grain"
+          }
+        }
+      }
+    },
+    "Graphite" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Graphite"
+          }
+        }
+      }
+    },
+    "Brosse ronde" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Round brush"
+          }
+        }
+      }
+    },
+    "Couteau" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Palette knife"
+          }
+        }
+      }
+    },
+    "Mélangeur" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blender"
+          }
+        }
+      }
+    },
+    "Pinceau rond" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Round brush"
+          }
+        }
+      }
+    },
+    "Brosse sèche" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dry brush"
+          }
+        }
+      }
+    },
+    "Aplat" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flat fill"
+          }
+        }
+      }
+    },
+    "Crayon 2H" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pencil 2H"
+          }
+        }
+      }
+    },
+    "Crayon 4B" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pencil 4B"
+          }
+        }
+      }
+    },
+    "Crayon 8B" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pencil 8B"
+          }
+        }
+      }
+    },
+    "Une touche posée sur une zone encore mouillée s'y étale en franges et s'y fond ; les couleurs se mélangent comme des pigments (bleu et jaune donnent du vert). Sur un lavis presque sec, l'eau repousse le pigment en auréole." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A stroke laid on a still-wet area spreads into it in fringes and melts in; colors mix like pigments (blue and yellow make green). On an almost dry wash, the water pushes the pigment back into a bloom."
+          }
+        }
+      }
+    },
+    "La mine accroche d'abord le haut du grain du papier ; appuyer ou repasser remplit les creux. Une mine dure ne fonce jamais autant qu'une tendre, et le noir brille un peu." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The lead first catches the top of the paper grain; pressing harder or going over again fills the hollows. A hard lead never gets as dark as a soft one, and the black shines a little."
+          }
+        }
+      }
+    },
+    "Pinceau numérique : la couleur se pose telle quelle." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Digital brush: the color is laid down as is."
+          }
+        }
+      }
+    },
+    "Pigment dans l'eau : transparent, il fonce en séchant au bord et s'accumule par couches." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pigment in water: transparent, it darkens at the edge as it dries and builds up in layers."
+          }
+        }
+      }
+    },
+    "Pâte épaisse et lente à sécher : chaque poil laisse un sillon, et le pinceau ramasse la peinture fraîche qu'il traverse." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thick, slow-drying paste: every bristle leaves a groove, and the brush picks up the wet paint it crosses."
+          }
+        }
+      }
+    },
+    "Pâte couvrante qui sèche vite : le trait se casse sur la trame de la toile quand le pinceau se vide." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opaque, fast-drying paste: the stroke breaks up on the canvas weave as the brush runs out."
+          }
+        }
+      }
+    },
+    "Mine de crayon : grise et brillante, elle prend le grain du papier." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pencil lead: grey and shiny, it takes on the paper grain."
+          }
+        }
+      }
+    },
+    "Le trait est une tache d'eau : le pigment va au bord, se dépose dans le papier et ne se répète jamais." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The stroke is a pool of water: the pigment moves to the edge, settles into the paper and never repeats."
           }
         }
       }

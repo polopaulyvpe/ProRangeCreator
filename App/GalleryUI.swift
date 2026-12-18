@@ -2,6 +2,7 @@ import ImageIO
 import PRCore
 import PRStorage
 import SwiftUI
+import UIKit
 
 extension CanvasSession {
     func listSnapshots() -> [ProjectLibrary.Snapshot] {
@@ -134,12 +135,19 @@ struct ProjectCard: View {
         let revision: Int
     }
 
-    /// Lecture à la taille utile, hors du fil principal.
-    private nonisolated static func load(_ url: URL, size: Int) async -> sending CGImage? {
+    /// Lecture à la taille utile, hors du fil principal. La vignette peut être en train d'être réécrite (enregistrement juste
+    /// avant le retour à la galerie) : quelques nouveaux essais, puis la lecture simple d'UIKit en dernier recours.
+    nonisolated static func load(_ url: URL, size: Int) async -> sending CGImage? {
         let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: size,
                                         kCGImageSourceShouldCacheImmediately: true]
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
-        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+        for attempt in 0..<4 {
+            if attempt > 0 { try? await Task.sleep(for: .milliseconds(350 * attempt)) }
+            if Task.isCancelled { return nil }
+            if let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) { return image }
+            if let image = UIImage(contentsOfFile: url.path)?.cgImage { return image }
+        }
+        return nil
     }
 
     var body: some View {
@@ -167,7 +175,9 @@ struct ProjectCard: View {
         .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Color.white.opacity(isCurrent ? 0.95 : 0.12), lineWidth: isCurrent ? 3 : 1))
         .contentShape(RoundedRectangle(cornerRadius: 18))
         .task(id: Key(project: project, revision: revision)) {
-            image = await Self.load(project.url.appendingPathComponent(ProjectLibrary.thumbnailName), size: isLarge ? 2048 : 900)
+            let loaded = await Self.load(project.url.appendingPathComponent(ProjectLibrary.thumbnailName), size: isLarge ? 2048 : 900)
+            // Une relecture qui échoue ne fait pas disparaître l'image déjà affichée.
+            if let loaded { image = loaded }
         }
     }
 }

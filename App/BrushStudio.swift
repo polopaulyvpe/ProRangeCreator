@@ -38,7 +38,7 @@ enum StudioGroup: String, CaseIterable, Identifiable {
         case .tip: [.shape, .grain]
         case .stroke: [.spacing, .ends, .steadiness, .variation]
         case .pencil: [.pencil]
-        case .deposit: [.rendering, .wet]
+        case .deposit: [.medium, .rendering, .wet]
         case .color: [.color]
         case .sheet: [.about, .preview, .limits]
         }
@@ -47,7 +47,7 @@ enum StudioGroup: String, CaseIterable, Identifiable {
 
 /// Blocs de réglages, montrés côte à côte dans leur onglet.
 enum StudioSection: String, Identifiable {
-    case shape, grain, spacing, ends, steadiness, variation, pencil, rendering, wet, color, about, preview, limits
+    case shape, grain, spacing, ends, steadiness, variation, pencil, medium, rendering, wet, color, about, preview, limits
 
     var id: String { rawValue }
 
@@ -60,8 +60,9 @@ enum StudioSection: String, Identifiable {
         case .steadiness: tr("Main plus sûre")
         case .variation: tr("Vitesse et hasard")
         case .pencil: tr("Stylet")
+        case .medium: tr("Médium")
         case .rendering: tr("Recouvrement")
-        case .wet: tr("Peinture fraîche")
+        case .wet: tr("Mélange à la toile")
         case .color: tr("Couleur")
         case .about: tr("Identité")
         case .preview: tr("Aperçu")
@@ -359,6 +360,7 @@ struct BrushStudioView: View {
         case .steadiness: stabilization
         case .variation: dynamics
         case .pencil: pencil
+        case .medium: mediumSettings
         case .rendering: rendering
         case .wet: wetMix
         case .color: colorDynamics
@@ -366,6 +368,86 @@ struct BrushStudioView: View {
         case .preview: previewSection
         case .limits: properties
         }
+    }
+
+    /// Choix du médium : l'aquarelle passe par la force du pigment, les autres par `paintMedium`.
+    private var mediumChoice: Binding<PaintMedium> {
+        Binding(get: { draft.medium }, set: { choice in
+            if choice == .watercolor {
+                draft.paintMedium = .none
+                if draft.waterStrength <= 0 { draft.waterStrength = 0.7 }
+            } else {
+                draft.waterStrength = 0
+                draft.paintMedium = choice
+            }
+        })
+    }
+
+    private var mediumSettings: some View {
+        Group {
+            StudioCard {
+                Picker("Médium", selection: mediumChoice) {
+                    ForEach(PaintMedium.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                Text(mediumExplanation).font(.caption).foregroundStyle(.white.opacity(0.5))
+            }
+            switch draft.medium {
+            case .watercolor:
+                StudioCard {
+                    StudioSlider("Étalement dans le mouillé", value: $draft.waterSpread, range: 0...1)
+                    StudioSlider("Séchage", value: $draft.waterDryTime, range: 0...120) { String(format: tr("%.0f s"), $0) }
+                    StudioSlider("Coulures", value: $draft.drips, range: 0...1)
+                    Text("Une touche posée sur une zone encore mouillée s'y étale en franges et s'y fond ; les couleurs se mélangent comme des pigments (bleu et jaune donnent du vert). Sur un lavis presque sec, l'eau repousse le pigment en auréole.")
+                        .font(.caption).foregroundStyle(.white.opacity(0.5))
+                }
+            case .oil, .acrylic:
+                StudioCard {
+                    StudioSlider("Épaisseur", value: $draft.paintBody, range: 0.2...3) { String(format: tr("× %.1f"), $0) }
+                    StudioSlider("Charge du pinceau", value: $draft.paintLoadLength, range: 2...60) { String(format: tr("%.0f rayons"), $0) }
+                    StudioSlider("Mélange au frais", value: $draft.paintPickup, range: 0...1)
+                    StudioSlider("Séchage", value: $draft.paintDryTime, range: 0...3600) { String(format: tr("%.0f s"), $0) }
+                    StudioSlider("Coulures", value: $draft.drips, range: 0...1)
+                }
+                StudioCard {
+                    Text("Poils").font(.headline)
+                    StudioSlider("Nombre de touffes", value: $draft.paintBristles, range: 0...48) { $0 < 2 ? tr("Rond lisse") : String(format: "%.0f", $0) }
+                    StudioSlider("Marque des poils", value: $draft.paintBristleStrength, range: 0...1)
+                    Toggle("Brosse plate", isOn: $draft.paintFlatBrush)
+                    StudioSlider("Relief", value: $draft.paintRelief, range: 0...1)
+                    StudioSlider("Brillant", value: $draft.paintGloss, range: 0...1)
+                }
+                StudioCard {
+                    Text("Toile").font(.headline)
+                    StudioSlider("Trame", value: $draft.paintCanvasDegrees, range: 0.05...1.5) { String(format: tr("%.2f°"), $0) }
+                    StudioSlider("Relief de la toile", value: $draft.paintCanvasDepth, range: 0...1)
+                }
+            case .graphite:
+                StudioCard {
+                    StudioSlider("Mine (dure à tendre)", value: $draft.graphiteGrade, range: 0...1) { graphiteGradeLabel($0) }
+                    StudioSlider("Grain du papier", value: $draft.graphiteToothDegrees, range: 0.02...0.5) { String(format: tr("%.2f°"), $0) }
+                    Text("La mine accroche d'abord le haut du grain du papier ; appuyer ou repasser remplit les creux. Une mine dure ne fonce jamais autant qu'une tendre, et le noir brille un peu.")
+                        .font(.caption).foregroundStyle(.white.opacity(0.5))
+                }
+            case .none:
+                EmptyView()
+            }
+        }
+    }
+
+    private var mediumExplanation: String {
+        switch draft.medium {
+        case .none: tr("Pinceau numérique : la couleur se pose telle quelle.")
+        case .watercolor: tr("Pigment dans l'eau : transparent, il fonce en séchant au bord et s'accumule par couches.")
+        case .oil: tr("Pâte épaisse et lente à sécher : chaque poil laisse un sillon, et le pinceau ramasse la peinture fraîche qu'il traverse.")
+        case .acrylic: tr("Pâte couvrante qui sèche vite : le trait se casse sur la trame de la toile quand le pinceau se vide.")
+        case .graphite: tr("Mine de crayon : grise et brillante, elle prend le grain du papier.")
+        }
+    }
+
+    private func graphiteGradeLabel(_ grade: Double) -> String {
+        let names = ["4H", "2H", "H", "HB", "B", "2B", "4B", "6B", "8B"]
+        return names[min(names.count - 1, max(0, Int((grade * Double(names.count - 1)).rounded())))]
     }
 
     private var rendering: some View {
@@ -385,19 +467,21 @@ struct BrushStudioView: View {
                 Text("Part de l'opacité posée à chaque tampon : en dessous du maximum, le trait monte progressivement.")
                     .font(.caption).foregroundStyle(.white.opacity(0.5))
             }
-            StudioCard {
-                Text("Aquarelle").font(.headline)
-                StudioSlider("Pigment", value: $draft.waterStrength, range: 0...1)
-                Text("Au-dessus de zéro, le trait devient une tache d'eau : le pigment va au bord, se dépose dans le papier et ne se répète jamais.")
-                    .font(.caption).foregroundStyle(.white.opacity(0.5))
-                if draft.isWatercolor {
-                    StudioSlider("Bord foncé", value: $draft.waterEdge, range: 0...1)
-                    StudioSlider("Contour irrégulier", value: $draft.waterWobble, range: 0...1)
-                    StudioSlider("Papier mouillé", value: $draft.waterSoftness, range: 0...1)
-                    StudioSlider("Pigment promené par l'eau", value: $draft.waterFlow, range: 0...1)
-                    StudioSlider("Auréoles", value: $draft.waterBlooms, range: 0...1)
-                    StudioSlider("Granulation", value: $draft.waterGranulation, range: 0...1)
-                    StudioSlider("Pinceau sec", value: $draft.waterDryness, range: 0...1)
+            if draft.isWatercolor {
+                StudioCard {
+                    Text("Aquarelle").font(.headline)
+                    StudioSlider("Pigment", value: $draft.waterStrength, range: 0.01...1)
+                    Text("Le trait est une tache d'eau : le pigment va au bord, se dépose dans le papier et ne se répète jamais.")
+                        .font(.caption).foregroundStyle(.white.opacity(0.5))
+                    Group {
+                        StudioSlider("Bord foncé", value: $draft.waterEdge, range: 0...1)
+                        StudioSlider("Contour irrégulier", value: $draft.waterWobble, range: 0...1)
+                        StudioSlider("Papier mouillé", value: $draft.waterSoftness, range: 0...1)
+                        StudioSlider("Pigment promené par l'eau", value: $draft.waterFlow, range: 0...1)
+                        StudioSlider("Auréoles", value: $draft.waterBlooms, range: 0...1)
+                        StudioSlider("Granulation", value: $draft.waterGranulation, range: 0...1)
+                        StudioSlider("Pinceau sec", value: $draft.waterDryness, range: 0...1)
+                    }
                 }
             }
             StudioCard {

@@ -1,5 +1,6 @@
 #if DEBUG
 import PRCore
+import PRStorage
 import SwiftUI
 
 /// Essai lancé par la CI dans un simulateur d'iPad (argument `-smokeTest`) : ouvre une toile et trace un trait avec chaque
@@ -21,16 +22,46 @@ enum SmokeTest {
             exit(1)
         }
         say("toile prête, GPU : \(session.canvas != nil)")
-        for brush in BuiltInBrushes.all {
-            say("pinceau \(brush.name)")
+        // Chaque pinceau sur sa ligne, en couleurs alternées ; les médiums repassent avec la couleur suivante (couches,
+        // mélange dans le frais) : les images de l'écran prises par la CI montrent le rendu.
+        let colors: [SIMD3<Double>] = [[0.12, 0.3, 0.8], [0.95, 0.78, 0.1], [0.8, 0.15, 0.1], [0.12, 0.1, 0.08]]
+        let brushes = BuiltInBrushes.all
+        for (index, brush) in brushes.enumerated() {
+            say("pinceau \(brush.category) / \(brush.name)")
             session.tool = .brush
             session.choose(brush.settings, id: brush.id, file: nil)
-            await view.smokeStroke()
+            session.color = colors[index % colors.count]
+            let y = 0.85 - 1.7 * (Double(index) + 0.5) / Double(brushes.count)
+            await view.smokeStroke(y: y, from: -0.7, to: 0.1)
+            if brush.settings.medium != .none {
+                session.color = colors[(index + 1) % colors.count]
+                await view.smokeStroke(y: y - 0.012, from: -0.2, to: 0.6)
+            }
         }
+        // Le temps des coulures et d'une image de l'écran.
+        try? await Task.sleep(for: .seconds(4))
         say("gomme")
         session.tool = .eraser
-        await view.smokeStroke()
+        await view.smokeStroke(y: 0, from: 0.65, to: 0.9)
         try? await Task.sleep(for: .seconds(1))
+        // Vignettes de la galerie : enregistrées, puis relues comme le fait la galerie.
+        session.returnToGallery()
+        try? await Task.sleep(for: .seconds(3))
+        let projects = session.listProjects()
+        guard !projects.isEmpty else {
+            say("ECHEC : aucun projet enregistré")
+            exit(1)
+        }
+        for project in projects {
+            let url = project.url.appendingPathComponent(ProjectLibrary.thumbnailName)
+            let exists = FileManager.default.fileExists(atPath: url.path)
+            let image = await ProjectCard.load(url, size: 900)
+            say("vignette \(project.name) : fichier \(exists ? "présent" : "absent"), image \(image.map { "\($0.width) × \($0.height)" } ?? "illisible")")
+            guard image != nil else {
+                say("ECHEC : vignette illisible")
+                exit(1)
+            }
+        }
         say("REUSSI")
         // La CI prend une image de l'écran ; l'app doit encore tourner ensuite, puis partir d'elle-même.
         try? await Task.sleep(for: .seconds(20))

@@ -10,11 +10,12 @@ public struct BuiltInBrush: Sendable, Identifiable {
 }
 
 public enum BuiltInBrushes {
-    /// Six jeux courts : chaque pinceau fait quelque chose que les autres ne font pas.
-    public static let categories = [watercolorCategory, "Dessin", "Encre", "Peinture", "Ciel", "Nature"]
+    /// Sept jeux courts : chaque pinceau fait quelque chose que les autres ne font pas. Les quatre premiers sont de vrais
+    /// médiums (aquarelle, huile, acrylique, graphite).
+    public static let categories = [watercolorCategory, oilCategory, acrylicCategory, "Dessin", "Encre", "Ciel", "Nature"]
 
     /// Générés une fois, au premier accès.
-    public static let all: [BuiltInBrush] = watercolorPack() + drawingPack() + make()
+    public static let all: [BuiltInBrush] = watercolorPack() + paintPack() + drawingPack() + make()
 
     /// Substitut des formes internes de Procreate (non incluses dans les .brush) : tache ronde granuleuse.
     public static let substituteShape: BrushTexture = shape("Substitut granuleux") { x, y in

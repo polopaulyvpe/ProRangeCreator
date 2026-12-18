@@ -183,6 +183,8 @@ final class ScanController {
     @ObservationIgnored private var lastForward: Vec3?
     @ObservationIgnored private var lastTime: TimeInterval = 0
     @ObservationIgnored private var speed = 0.0
+    /// Rotation en cours (axe × vitesse, rad/s) dans le repère du panorama : sert à prévoir où l'iPad regardera.
+    @ObservationIgnored private var spin = Vec3.zero
     /// Exposition (durée × sensibilité) gardée pour tout le scan : sans elle, la lumière change d'une photo à l'autre.
     @ObservationIgnored private var locked: Double?
     /// Points de la pièce déjà repérés par ARKit, dans son repère.
@@ -203,17 +205,21 @@ final class ScanController {
     private static let step = 15 * Double.pi / 180
     /// Au-delà, plus rien n'est gardé : la mémoire de l'iPad n'y suffirait pas.
     private static let maxPhotos = 260
-    /// Flou de bougé permis pendant la pose (radians), et bornes de la vitesse qui en découle.
+    /// Flou de bougé permis pendant la pose (radians). Jusqu'à 4 fois plus quand le geste va quitter un endroit vide :
+    /// une photo un peu floue vaut mieux qu'un trou.
     private static let maxBlur = 0.15 * Double.pi / 180
-    private static let speedLimits = (low: 6 * Double.pi / 180, high: 28 * Double.pi / 180)
+    private static let hurriedBlur = 4 * maxBlur
+    /// Avance de la prévision du geste (secondes).
+    private static let lookahead = 0.2
     /// Vitesse sous laquelle une photo plus posée reste nette.
     private static let slowSpeed = 4 * Double.pi / 180
     /// 4 EV de moins : une fenêtre ou une lampe n'est plus brûlée. 2 EV de plus : un coin sombre n'est plus bouché.
     private static let darkFactor = 1.0 / 16
     private static let brightFactor = 4.0
-    /// Écart à la place de départ (mètres) : à corriger, puis refusé.
-    private static let driftWarning = 0.3
-    private static let driftLimit = 0.6
+    /// Écart à la place de départ (mètres). En penchant l'iPad vers le sol ou le plafond, le bras le déplace de 30 à 60 cm :
+    /// c'est prévu (la profondeur de chaque photo corrige le décalage). Seul un vrai déplacement dans la pièce est signalé.
+    private static let driftWarning = 1.2
+    private static let driftLimit = 2.0
 
     // MARK: Démarrage
 
@@ -300,17 +306,21 @@ final class ScanController {
         if origin == nil { origin = (Equirect.longitude(of: pose.forward), position) }
         guard let origin else { return }
 
-        // Vitesse de rotation, mesurée entre deux images de la caméra.
+        let turned = pose.recentred(onLongitude: origin.longitude)
+        // Rotation en cours, mesurée entre deux images de la caméra.
         if let last = lastForward, frame.timestamp > lastTime {
-            let now = Sphere.angle(last, pose.forward) / (frame.timestamp - lastTime)
-            speed = speed * 0.6 + now * 0.4
+            let dt = frame.timestamp - lastTime
+            let angle = Sphere.angle(last, turned.forward)
+            let axis = simd_cross(last, turned.forward)
+            let now: Vec3 = simd_length(axis) > 1e-9 ? simd_normalize(axis) * (angle / dt) : .zero
+            spin = spin * 0.6 + now * 0.4
+            speed = simd_length(spin)
         }
         if frame.timestamp > lastTime {
-            lastForward = pose.forward
+            lastForward = turned.forward
             lastTime = frame.timestamp
         }
 
-        let turned = pose.recentred(onLongitude: origin.longitude)
         let place3 = ScanPose.recentre(position - origin.position, onLongitude: origin.longitude)
         updateGuides(frame: frame, pose: turned, origin: origin.longitude)
         if !brackets.isEmpty { advanceBrackets(frame: frame, pose: turned, position: place3) }
@@ -320,9 +330,9 @@ final class ScanController {
             say(returnHint(frame, to: origin.position), warning: true)
             return
         }
-        // Plus la pose est longue, plus il faut aller doucement.
-        let allowed = Swift.min(Self.speedLimits.high, Swift.max(Self.speedLimits.low, Self.maxBlur / Swift.max(1e-4, camera.exposureDuration)))
-        guard speed < allowed else {
+        // Flou de cette image : vitesse × durée de pose.
+        let blur = speed * camera.exposureDuration
+        if blur > 2 * Self.hurriedBlur {
             say(tr("Plus doucement"), warning: true)
             return
         }
@@ -334,6 +344,11 @@ final class ScanController {
             say(arrow == nil ? tr("Balaye la pièce : les points s'effacent") : tr("Suis la flèche"), warning: false)
         }
         guard brackets.isEmpty, pending < 5, aims.count < Self.maxPhotos, isNew(turned.forward) else { return }
+        // Le geste est prévu : tant qu'il reste du vide devant, on attend une image nette (le geste ralentit en changeant
+        // de sens) ; s'il va repartir vers ce qui est déjà pris, on garde celle-ci.
+        if blur > Self.maxBlur {
+            guard blur <= Self.hurriedBlur, !isNew(predicted(turned.forward)) else { return }
+        }
         // L'exposition gardée doit être revenue après une photo plus sombre.
         guard locked.map({ matches(frame, $0) }) ?? true else { return }
         take(frame: frame, pose: turned, position: place3)
@@ -342,6 +357,14 @@ final class ScanController {
     private func say(_ text: String, warning: Bool) {
         if hint != text { hint = text }
         if isWarning != warning { isWarning = warning }
+    }
+
+    /// Direction où l'iPad regardera dans `lookahead` secondes si le geste continue (rotation de Rodrigues).
+    private func predicted(_ forward: Vec3) -> Vec3 {
+        guard speed > 1e-6 else { return forward }
+        let axis = spin / speed, angle = speed * Self.lookahead
+        let turned: Vec3 = forward * cos(angle) + simd_cross(axis, forward) * sin(angle) + axis * (simd_dot(axis, forward) * (1 - cos(angle)))
+        return simd_normalize(turned)
     }
 
     /// Cette direction est assez loin de toutes les photos déjà gardées.
@@ -480,7 +503,8 @@ final class ScanController {
         locked = setExposure(device.exposureDuration.seconds * Double(device.iso))
     }
 
-    /// Répartit l'exposition entre durée et sensibilité : pose courte (1/120 s) tant que le grain reste discret, contre le flou.
+    /// Répartit l'exposition entre durée et sensibilité : pose très courte (1/250 s) si la lumière le permet, puis 1/120 s
+    /// tant que le grain reste discret, contre le flou d'un geste rapide.
     /// Rend l'exposition vraiment demandée, bornée par la caméra.
     @discardableResult
     private func setExposure(_ value: Double) -> Double? {
@@ -488,7 +512,8 @@ final class ScanController {
         let format = device.activeFormat
         let lowISO = Double(format.minISO), highISO = Double(format.maxISO)
         let discreet = Swift.min(highISO, 900)
-        var duration = Swift.min(1.0 / 120, value / lowISO)
+        var duration = Swift.min(1.0 / 250, value / lowISO)
+        if value / duration > Swift.min(discreet, 500) { duration = Swift.min(1.0 / 120, value / Swift.min(discreet, 500)) }
         if value / duration > discreet { duration = Swift.min(1.0 / 60, value / discreet) }
         if value / duration > highISO { duration = Swift.min(1.0 / 30, value / highISO) }
         let iso = value / duration
@@ -647,7 +672,7 @@ struct ScanScreen: View {
             Text("Scanner autour de soi").font(.system(size: 22, weight: .semibold))
             Text("Balaye lentement toute la pièce avec la caméra, comme pour la filmer : tout autour, puis vers le haut, puis vers le bas. Les points blancs s'effacent là où c'est pris.")
                 .fixedSize(horizontal: false, vertical: true)
-            Text("Tourne autour de l'iPad plutôt que de le promener : moins il se déplace, mieux les murs se raccordent. Commence par ce que tu veux au centre, avec une lumière moyenne. Les personnes présentes ne doivent pas bouger.")
+            Text("Filme naturellement en restant à ta place : penche l'iPad vers le sol et le plafond sans t'occuper de sa hauteur, l'app suit ton geste. Commence par ce que tu veux au centre, avec une lumière moyenne. Les personnes présentes ne doivent pas bouger.")
                 .fixedSize(horizontal: false, vertical: true)
             Text("Tu peux t'arrêter quand tu veux : ce qui n'est pas scanné reste vide, à toi de le peindre.")
                 .foregroundStyle(.white.opacity(0.75))

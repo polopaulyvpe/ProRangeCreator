@@ -177,6 +177,44 @@ public struct BrushSettings: Equatable, Sendable {
 
     public var isWatercolor: Bool { waterStrength > 0 }
 
+    /// Aquarelle : étalement d'une touche posée dans le mouillé (fraction du rayon), temps de séchage (secondes).
+    public var waterSpread: Double = 0.6
+    public var waterDryTime: Double = 25
+
+    // MARK: Médium (voir `PaintMedium`, `MediumStyle`)
+    /// Huile, acrylique ou graphite ; l'aquarelle se règle par `waterStrength`.
+    public var paintMedium: PaintMedium = .none
+    /// Le médium effectif du pinceau.
+    public var medium: PaintMedium { isWatercolor ? .watercolor : paintMedium }
+    /// Index du médium, pour les fichiers de pinceau (0 aucun, 1 huile, 2 acrylique, 3 graphite).
+    public var paintMediumIndex: Double {
+        get { Double([PaintMedium.none, .oil, .acrylic, .graphite].firstIndex(of: paintMedium) ?? 0) }
+        set {
+            let all: [PaintMedium] = [.none, .oil, .acrylic, .graphite]
+            paintMedium = all[min(all.count - 1, max(0, Int(newValue.rounded())))]
+        }
+    }
+    /// Peinture : quantité posée, mélange avec le frais dessous, relief des poils, brillance (voir `MediumStyle`).
+    public var paintBody: Double = 1.2
+    public var paintPickup: Double = 0.6
+    public var paintRelief: Double = 0.6
+    public var paintGloss: Double = 0.5
+    /// Poils : nombre de touffes (moins de 2 = pinceau lisse), marque des sillons, brosse plate ou ronde.
+    public var paintBristles: Double = 24
+    public var paintBristleStrength: Double = 1
+    public var paintFlatBrush = true
+    /// Longueur de trait (en rayons du pinceau) au bout de laquelle le pinceau est presque vide ; 0 = jamais.
+    public var paintLoadLength: Double = 18
+    /// Toile : pas du tissage en degrés et sa marque dans [0, 1] ; temps de séchage en secondes.
+    public var paintCanvasDegrees: Double = 0.25
+    public var paintCanvasDepth: Double = 0.8
+    public var paintDryTime: Double = 900
+    /// Graphite : dureté de la mine (0 = 2H, 1 = 8B) et taille du grain du papier en degrés.
+    public var graphiteGrade: Double = 0.4
+    public var graphiteToothDegrees: Double = 0.1
+    /// Coulures sous les endroits gorgés de peinture (aquarelle, peinture), dans [0, 1].
+    public var drips: Double = 0
+
     /// Aquarelle d'un trait : l'opacité du curseur règle la quantité de pigment, pas la forme de la tache.
     private func watercolorStyle(seed: UInt64) -> WatercolorStyle? {
         guard isWatercolor else { return nil }
@@ -189,15 +227,37 @@ public struct BrushSettings: Equatable, Sendable {
                                dryness: unit(waterDryness), paper: Float(max(0.02, waterPaperDegrees) * .pi / 180))
     }
 
-    /// Façon de poser le trait de ce pinceau. `seed` : tirage du trait (les taches d'aquarelle ne sont jamais les mêmes).
-    public func strokeStyle(color: SIMD3<Float>, mode: DabMode, seed: UInt64 = 0) -> StrokeStyle {
-        StrokeStyle(color: color, mode: mode, capsPrimary: rendering.capsOpacity,
-                    capsSecondary: secondary?.rendering.capsOpacity ?? true, dual: secondary == nil ? nil : dualBlendMode,
-                    varyingColor: mode == .paint && varyingColor, multiply: mode == .paint && multiplyBlend,
-                    wetEdges: Float(min(1, max(0, wetEdges))),
-                    grain: texturizesStroke ? StrokeGrain(texture: grain!, scale: max(0.05, grainScaleDegrees) * .pi / 180,
-                                                          depth: Float(grainDepth), mode: grainBlendMode) : nil,
-                    watercolor: watercolorStyle(seed: seed))
+    /// Façon de poser le trait de ce pinceau. `seed` : tirage du trait (les taches d'aquarelle ne sont jamais les mêmes) ;
+    /// `clock` : horloge de la toile (secondes), pour l'humidité de la peinture déjà posée.
+    public func strokeStyle(color: SIMD3<Float>, mode: DabMode, seed: UInt64 = 0, clock: Float = 0) -> StrokeStyle {
+        let paints = mode == .paint
+        // Aquarelle et peinture gardent une couleur par texel (mélange des couleurs dans le frais).
+        let perTexel = paints && (varyingColor || isWatercolor || paintMedium.isPaint)
+        var style = StrokeStyle(color: color, mode: mode, capsPrimary: rendering.capsOpacity,
+                                capsSecondary: secondary?.rendering.capsOpacity ?? true, dual: secondary == nil ? nil : dualBlendMode,
+                                varyingColor: perTexel, multiply: paints && multiplyBlend,
+                                wetEdges: Float(min(1, max(0, wetEdges))),
+                                grain: texturizesStroke ? StrokeGrain(texture: grain!, scale: max(0.05, grainScaleDegrees) * .pi / 180,
+                                                                      depth: Float(grainDepth), mode: grainBlendMode) : nil,
+                                watercolor: paints ? watercolorStyle(seed: seed) : nil)
+        style.clock = clock
+        guard paints else { return style }
+        func unit(_ v: Double) -> Float { Float(min(1, max(0, v))) }
+        switch medium {
+        case .watercolor:
+            style.dryTime = Float(max(0, waterDryTime))
+        case .oil, .acrylic:
+            style.medium = MediumStyle(kind: .paint, body: Float(max(0.05, paintBody)), opacity: unit(opacity),
+                                       pickup: unit(paintPickup), relief: unit(paintRelief), gloss: unit(paintGloss),
+                                       canvas: Float(max(0.01, paintCanvasDegrees) * .pi / 180), canvasDepth: unit(paintCanvasDepth))
+            style.dryTime = Float(max(0, paintDryTime))
+        case .graphite:
+            style.medium = MediumStyle(kind: .graphite, grade: unit(graphiteGrade),
+                                       tooth: Float(max(0.005, graphiteToothDegrees) * .pi / 180))
+        case .none:
+            break
+        }
+        return style
     }
 
     /// Grain texturé (fixé à la toile) : appliqué au trait entier plutôt qu'à chaque tampon (voir `StrokeGrain`) ;
@@ -356,8 +416,9 @@ public struct BrushSettings: Equatable, Sendable {
         }
 
         let size = max(radiusDegrees * .pi / 180 * sizeScale, 1e-5)
-        // Aquarelle : l'opacité du curseur est portée par le pigment (voir `watercolorStyle`), la tache garde sa taille.
-        let alpha = min(1, max(0, (isWatercolor ? 1 : opacity) * alphaScale))
+        // Aquarelle et peinture : l'opacité du curseur est portée par le pigment (voir `watercolorStyle`, `MediumStyle`),
+        // la tache garde sa taille.
+        let alpha = min(1, max(0, (isWatercolor || paintMedium.isPaint ? 1 : opacity) * alphaScale))
         var position = center
         // Décalages dans le plan tangent : en travers du trait (dispersion latérale) et le long (variation linéaire).
         var shift = SIMD2<Double>.zero
@@ -405,7 +466,36 @@ public struct BrushSettings: Equatable, Sendable {
         var dab = SphericalDab(center: position, radius: size, hardness: edgeHardness,
                                color: SIMD4<Float>(paint.x, paint.y, paint.z, Float(alpha)), mode: mode, tip: tip)
         dab.flow = Float(flow(pressure: pressure))
+        if mode == .paint { dab.medium = dabMedium(strokeAngle: strokeAngle, size: size, context: context) }
+        // Peinture : la forme est celle des poils (grain et forme ignorés).
+        if dab.medium?.kind == .paint { dab.tip = nil }
         return dab
+    }
+
+    /// Médium d'un tampon (aquarelle, peinture), nil pour un tampon ordinaire.
+    func dabMedium(strokeAngle: Double, size: Double, context: StrokeContext) -> DabMedium? {
+        func unit(_ v: Double) -> Float { Float(min(1, max(0, v))) }
+        switch medium {
+        case .watercolor:
+            // Une forme (projections) garde son tampon ordinaire.
+            guard shape == nil else { return nil }
+            return DabMedium(kind: .watercolor, spread: Float(max(0, waterSpread)), strength: unit(waterStrength * opacity),
+                             backruns: unit(waterBlooms), clock: context.clock)
+        case .oil, .acrylic:
+            let travelled = context.distance.isFinite ? max(0, context.distance) : 0
+            let full = max(radiusDegrees * .pi / 180, 1e-6)
+            let load = paintLoadLength > 0 ? Float(exp(-travelled / (paintLoadLength * full))) : 1
+            var bristles: BristleTip?
+            if paintBristles >= 2 {
+                let direction = azimuthRotation ? context.azimuth ?? strokeAngle : strokeAngle
+                bristles = BristleTip(rotation: direction + shapeRotationDegrees * .pi / 180, count: Float(paintBristles),
+                                      flat: paintFlatBrush, load: load, travel: Float(travelled / (1.5 * size)),
+                                      seed: context.mediumSeed, strength: unit(paintBristleStrength))
+            }
+            return DabMedium(kind: .paint, bristles: bristles, clock: context.clock)
+        case .graphite, .none:
+            return nil
+        }
     }
 
     /// Espacement du prochain dab, avec sa variation ; `speed` (dans [0, 1], voir `StrokeSpeed`) l'augmente selon `speedSpacing`.
@@ -455,6 +545,9 @@ public struct StrokeContext: Sendable, Equatable {
     /// Tirages de couleur du trait et couleur secondaire (dynamique de couleur ; nil = la couleur du pinceau).
     public var colorDraw: ColorDraw
     public var secondaryColor: SIMD3<Float>?
+    /// Horloge de la toile (secondes) et tirage entier du trait pour les poils d'un pinceau à médium.
+    public var clock: Float = 0
+    public var mediumSeed: Float = 0
 
     public init(distance: Double = .infinity, speed: Double = 0, tilt: Double = 0, grainOffset: SIMD2<Double> = .zero,
                 rotationOffset: Double = 0, azimuth: Double? = nil, colorDraw: ColorDraw = .none,

@@ -162,4 +162,17 @@ final class FileFormatTests: XCTestCase {
         XCTAssertEqual(copy.waterDryness, brush.waterDryness)
         XCTAssertEqual(copy.waterStrength, brush.waterStrength)
     }
+
+    func testPaintMediumSettingsSurviveTheBrushFile() throws {
+        for name in ["Brosse ronde", "Crayon 8B", "Coulures"] {
+            let brush = try XCTUnwrap(BuiltInBrushes.all.first { $0.name == name }, name).settings
+            let copy = try NativeBrushFile.preset(from: NativeBrushFile.data(BrushPreset(name: "Essai", settings: brush))).settings
+            XCTAssertEqual(copy.medium, brush.medium, name)
+            XCTAssertEqual(copy.paintFlatBrush, brush.paintFlatBrush, name)
+            XCTAssertEqual(copy.paintBristles, brush.paintBristles, name)
+            XCTAssertEqual(copy.graphiteGrade, brush.graphiteGrade, name)
+            XCTAssertEqual(copy.drips, brush.drips, name)
+            XCTAssertEqual(copy.paintDryTime, brush.paintDryTime, name)
+        }
+    }
 }

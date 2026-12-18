@@ -239,6 +239,9 @@ public final class TiledLayer {
     @discardableResult
     public func stamp(_ dab: SphericalDab, into buffer: StrokeBuffer, style: StrokeStyle, space: BlendSpace = .perceptual,
                       alphaLock: Bool = false, selection: ((TileCoord) -> [Float]?)? = nil) -> Set<TileCoord> {
+        if let medium = MediumStamp(dab, pixelAngle: geometry.pixelAngle) {
+            return stampMedium(medium, into: buffer, style: style, space: space, alphaLock: alphaLock, selection: selection)
+        }
         let evaluator = DabEvaluator(dab, pixelAngle: geometry.pixelAngle)
         let span = evaluator.span(in: geometry)
         let side = TileSize.side
@@ -256,6 +259,33 @@ public final class TiledLayer {
                     }
                     if strokeTile(coord, xs: xs, ys: ys, evaluator: evaluator, buffer: buffer, style: style, space: space,
                                   alphaLock: alphaLock, mask: mask) {
+                        touched.insert(coord)
+                    }
+                }
+            }
+        }
+        return touched
+    }
+
+    /// Tampon d'un pinceau à médium (aquarelle, peinture) : même découpage et même sélection que `stamp`.
+    private func stampMedium(_ medium: MediumStamp, into buffer: StrokeBuffer, style: StrokeStyle, space: BlendSpace,
+                             alphaLock: Bool, selection: ((TileCoord) -> [Float]?)?) -> Set<TileCoord> {
+        let span = medium.span(in: geometry)
+        let side = TileSize.side
+        var touched = Set<TileCoord>()
+        for columns in span.columns {
+            for ty in (span.rows.lowerBound / side)...(span.rows.upperBound / side) {
+                for tx in (columns.lowerBound / side)...(columns.upperBound / side) {
+                    let xs = max(columns.lowerBound, tx * side)...min(columns.upperBound, tx * side + side - 1)
+                    let ys = max(span.rows.lowerBound, ty * side)...min(span.rows.upperBound, ty * side + side - 1)
+                    let coord = TileCoord(x: tx, y: ty)
+                    var mask: [Float]?
+                    if let selection {
+                        guard let values = selection(coord) else { continue }
+                        mask = values
+                    }
+                    if mediumStrokeTile(coord, xs: xs, ys: ys, stamp: medium, buffer: buffer, style: style, space: space,
+                                        alphaLock: alphaLock, mask: mask) {
                         touched.insert(coord)
                     }
                 }
@@ -511,14 +541,12 @@ public final class TiledLayer {
                         strokeMask[index] = stored
                         let before = Self.read(source.baseAddress!, index, format)
                         let alpha: Float
-                        if let water = style.watercolor {
-                            let direction = geometry.direction(x: x, y: y)
-                            let m = StrokeBuffer.widen(stored)
-                            let laid = water.deposit(water: m.y, load: m.x,
-                                                     at: SIMD3<Float>(Float(direction.x), Float(direction.y), Float(direction.z)),
-                                                     pixel: Float(geometry.pixelAngle))
-                            alpha = laid.alpha
-                            texel = WatercolorStyle.tinted(texel ?? style.color, tone: laid.tone)
+                        if style.watercolor != nil || style.medium != nil {
+                            let c4 = varying ? StrokeBuffer.widen(colors[index]) : nil
+                            let p = strokePixel(before, mask: StrokeBuffer.widen(stored), color: c4, style: style, x: x, y: y,
+                                                wet: buffer.wet, space: space, alphaLock: alphaLock)
+                            Self.write(base, index, p, format)
+                            continue
                         } else {
                             let g = style.grain.map { $0.value(at: geometry.direction(x: x, y: y), lod: grainLOD) }
                             alpha = StrokeMask.alpha(StrokeBuffer.widen(stored), style: style, grain: g)
@@ -531,6 +559,79 @@ public final class TiledLayer {
         }
         buffer.masks[coord] = strokeMask
         if varying { buffer.colors[coord] = colors }
+        putPixels(pixels, at: coord)
+        return true
+    }
+
+    /// Pixel d'un trait à médium (aquarelle, peinture, graphite) au texel (x, y) : voir `StrokeMask.mediumPixel`.
+    private func strokePixel(_ before: SIMD4<Float>, mask m: SIMD4<Float>, color: SIMD4<Float>?, style: StrokeStyle, x: Int, y: Int,
+                             wet: WetMap?, space: BlendSpace, alphaLock: Bool) -> SIMD4<Float> {
+        let d = geometry.direction(x: x, y: y)
+        let wetness = style.medium?.kind == .paint ? (wet?.wetness(x: x, y: y, now: style.clock) ?? 0) : 0
+        return StrokeMask.mediumPixel(before, mask: m, color: color, style: style,
+                                      at: SIMD3<Float>(Float(d.x), Float(d.y), Float(d.z)), wetness: wetness,
+                                      pixel: Float(geometry.pixelAngle), space: space, alphaLock: alphaLock) ?? before
+    }
+
+    private func mediumStrokeTile(_ coord: TileCoord, xs: ClosedRange<Int>, ys: ClosedRange<Int>, stamp: MediumStamp,
+                                  buffer: StrokeBuffer, style: StrokeStyle, space: BlendSpace, alphaLock: Bool,
+                                  mask: [Float]?) -> Bool {
+        let side = TileSize.side
+        // Couverture d'abord, sur un masque vide (elle n'en dépend pas) : une tuile que le tampon ne touche pas n'est ni
+        // créée ni enregistrée.
+        var any = false
+        search: for y in ys {
+            for x in xs {
+                let limit = mask?[(y - coord.y * side) * side + (x - coord.x * side)] ?? 1
+                if limit <= 0 { continue }
+                var m = SIMD4<Float>.zero, c = SIMD4<Float>.zero
+                if stamp.apply(at: geometry.direction(x: x, y: y), until: buffer.wet?.until(x: x, y: y) ?? 0, scale: limit,
+                               mask: &m, color: &c) {
+                    any = true
+                    break search
+                }
+            }
+        }
+        guard any else { return false }
+
+        let format = format
+        var pixels = takePixels(coord)
+        if buffer.originals[coord] == nil {
+            buffer.originals[coord] = pixels
+            buffer.masks[coord] = [SIMD4<Float16>](repeating: .zero, count: TileSize.pixelCount)
+        }
+        let original = buffer.originals[coord]!
+        var strokeMask = buffer.masks.removeValue(forKey: coord)!
+        var colors = buffer.colors.removeValue(forKey: coord) ?? [SIMD4<Float16>](repeating: .zero, count: TileSize.pixelCount)
+        let varying = style.varyingColor
+        original.withUnsafeBytes { source in
+            pixels.withUnsafeMutableBytes { raw in
+                let base = raw.baseAddress!
+                for y in ys {
+                    let row = (y - coord.y * side) * side
+                    for x in xs {
+                        let index = row + (x - coord.x * side)
+                        let limit = mask?[index] ?? 1
+                        if limit <= 0 { continue }
+                        var m = StrokeBuffer.widen(strokeMask[index])
+                        var c = StrokeBuffer.widen(colors[index])
+                        guard stamp.apply(at: geometry.direction(x: x, y: y), until: buffer.wet?.until(x: x, y: y) ?? 0,
+                                          scale: limit, mask: &m, color: &c) else { continue }
+                        let stored = StrokeBuffer.narrow(m)
+                        strokeMask[index] = stored
+                        let kept = StrokeBuffer.narrow(c)
+                        colors[index] = kept
+                        let before = Self.read(source.baseAddress!, index, format)
+                        let texel: SIMD4<Float>? = varying ? StrokeBuffer.widen(kept) : nil
+                        let p = strokePixel(before, mask: StrokeBuffer.widen(stored), color: texel, style: style, x: x, y: y,
+                                            wet: buffer.wet, space: space, alphaLock: alphaLock)
+                        Self.write(base, index, p, format)
+                    }
+                }
+            }
+        }
+        buffer.masks[coord] = strokeMask
+        buffer.colors[coord] = colors
         putPixels(pixels, at: coord)
         return true
     }

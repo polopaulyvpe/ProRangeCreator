@@ -190,6 +190,12 @@ public struct StrokeStyle: Sendable, Equatable {
     public var grain: StrokeGrain?
     /// Aquarelle : le masque est lu comme une couche d'eau (voir `WatercolorStyle`) ; nil pour les autres pinceaux.
     public var watercolor: WatercolorStyle?
+    /// Peinture (huile, acrylique) ou graphite : dépôt propre au médium (voir `MediumStyle`) ; nil pour les autres.
+    public var medium: MediumStyle?
+    /// Horloge de la toile au début du trait, en secondes, et temps de séchage de ce qu'il pose (0 = sec aussitôt) :
+    /// voir `WetMap`.
+    public var clock: Float = 0
+    public var dryTime: Float = 0
 
     public init(color: SIMD3<Float>, mode: DabMode = .paint, capsPrimary: Bool = true, capsSecondary: Bool = true,
                 dual: DualBlendMode? = nil, varyingColor: Bool = false, multiply: Bool = false, wetEdges: Float = 0,

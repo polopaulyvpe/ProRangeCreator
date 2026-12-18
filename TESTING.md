@@ -36,9 +36,12 @@ gh run view --log-failed
 | `PaintDynamicsTests` | Couleur par texel du masque (texel vierge exact, glacis plein recouvert selon la force du tampon) ; dynamique de couleur (neutre, couleur secondaire par la pression, assombrir, demi-tour de teinte) ; mélange humide (sans dilution rien ne se passe ; le tirage prend la couleur de la toile, toile vide sans effet, dilution et charge) ; azimut, rondeur, bavure, dégradé ; azimut interpolé par le plus court chemin |
 
 | `FileFormatTests` (PRImaging) | DDS : BC1 (couleurs, trous), BC7 et BC6H unis, pixels simples, cubemap en demi-flottants, fichier coupé ou format inconnu refusés ; cubemap de jeu retourné ; Radiance : orientations et ancienne compression ; PFM |
+| `PaintMediaTests` (PRCore) | Bleu + jaune = vert (mélange pigmentaire), extrémités, gris neutre et HDR gardés ; sillons des poils, pinceau vide qui se casse, une touffe par texel au plus ; aquarelle mélangée par masse ; tache étalée seulement sur papier mouillé, en franges ; séchage ; mine dure plus claire et saturation du graphite, grain du papier ; peinture épaisse couvrante, mélange au frais seulement ; coulures vers le bas, déterministes ; pinceaux livrés à médium |
+| `WetMapTests` (PRStorage) | Le trait mouille la carte puis sèche ; un trait récent prolonge, un ancien ne raccourcit pas ; annuler sèche ; la gomme ne mouille pas ; huile qui reprend le rouge frais dessous et couvre le sec |
+| `MediumGPUTests` (PREngine) | **Aquarelle sur papier mouillé (étalement, auréoles, masse de pigment), huile à poils, peinture ronde et graphite : GPU contre CPU** |
 | `WatercolorTests` (PRCore) | Bord plus foncé que l'intérieur, motif qui ne se répète pas, un tirage par trait sur le même papier ; scènes d'exemple sans trou ni valeur impossible |
-| `PanoramaScanTests` (PRImaging) | Assemblage du scan ; balayage serré dans une pièce carrée avec un meuble à 80 cm, profondeur estimée et points en partie faux : plus juste qu'avec une distance commune ; profondeur mise à l'échelle malgré des points faux ; photo couchée remise debout ; couverture pendant le balayage |
-| `SmokeTest` (App, simulateur d'iPad en CI) | L'app s'ouvre, crée une toile et trace un trait avec chaque pinceau puis la gomme, affichage à faible latence compris |
+| `PanoramaScanTests` (PRImaging) | Assemblage du scan ; balayage serré dans une pièce carrée avec un meuble à 80 cm, profondeur estimée et points en partie faux : plus juste qu'avec une distance commune ; profondeur mise à l'échelle malgré des points faux ; petits trous fermés bouchés, grands vides gardés ; pas de point flottant au bord d'un objet ; photo couchée remise debout ; couverture pendant le balayage |
+| `SmokeTest` (App, simulateur d'iPad en CI) | L'app s'ouvre, crée une toile et trace un trait avec chaque pinceau (chacun sur sa ligne ; les médiums repassent d'une autre couleur, pour les images de la CI) puis la gomme, affichage à faible latence compris ; retour à la galerie et relecture des vignettes |
 | `PSDWriterTests` (PRImaging) | PackBits aller-retour ; PSD relu : en-tête, calques (modes, opacité, visibilité, nom Unicode), longueurs des canaux, image composée décodée |
 | `ForeignBrushTests` (PRImaging) | Pinceau et pipe GIMP, pinceau GIMP calculé, PackBits, ABR versions 1-2 (brut et compressé, tampon calculé passé) et 6 (échantillon, préréglage nommé, espacement, angle, rondeur, réglages ignorés), préréglages Krita (rond calculé, image embarquée, opacité, pression) |
 
@@ -124,6 +127,8 @@ visible en portrait, « Valider », poignées blanches lisibles sur fond clair e
 paysage et en portrait ; photo automatique ; flèche vers le prochain rond ; haut et bas du panorama ; raccords entre photos, dans une
 grande pièce et dans une petite ; fenêtre et lampe allumée (exposition baissée, elles ne sont plus blanches) ; arrêt avant la fin ; Annuler pendant l'assemblage ;
 depuis la galerie et depuis une toile ouverte ; durée de l'assemblage et mémoire en 8K.
+
+**Scan au geste libre** (2026-12-18), à vérifier sur l'iPad : filmer comme dans la vidéo de Paul (vite, vers le sol et le plafond, sans surveiller la hauteur) ; photos prises sans « Descends un peu l'iPad » ; peu de flou ; vignettes présentes dans la galerie après un scan.
 
 **Scan avec profondeur** (2026-12-17), à vérifier sur l'iPad : même bureau que le scan du 2026-12-17, écrans, clavier et personnes entiers, murs droits ; contours des objets proches ;
 iPad en paysage et en portrait ; échauffement et fluidité pendant le balayage ; durée de l'assemblage.

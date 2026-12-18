@@ -1,3 +1,4 @@
+import Foundation
 import Metal
 import PRCore
 import PRStorage
@@ -25,6 +26,11 @@ public final class BrushEngine {
         var grain2: SIMD4<Float>   // décalage du grain mobile (x, y), cos et sin de sa rotation
         var extra: SIMD4<Float>    // fusion du grain (index de `DualBlendMode`), largeur de la forme, niveaux de réduction de la forme et du grain
         var squash: SIMD4<Float>   // cos et sin de l'axe écrasé, rapport (1 = rond), inutilisé
+        // Médium (voir `DabMedium`, `MediumStamp`)
+        var medium0: SIMD4<Float> = .zero // genre (0 aucun, 1 aquarelle, 2 peinture), étalement, force du pigment, auréoles
+        var medium1: SIMD4<Float> = .zero // poils : cos et sin de l'angle, nombre de touffes (0 = rond), charge
+        var medium2: SIMD4<Float> = .zero // poils : distance parcourue, tirage, brosse plate, marque des sillons
+        var medium3: SIMD4<Float> = .zero // horloge de la toile, inutilisés
         var region: SIMD4<Int32>   // x0, y0, largeur, hauteur (en texels)
     }
 
@@ -40,6 +46,10 @@ public final class BrushEngine {
         var water1: SIMD4<Float> = .zero // contour irrégulier, contour fusé, bord foncé, pigment promené
         var water2: SIMD4<Float> = .zero // granulation, auréoles, pinceau sec, force
         var water3: SIMD4<Float> = .zero // tirage du trait
+        // Peinture et graphite (voir `MediumStyle`)
+        var medium0: SIMD4<Float> = .zero // genre (0 aucun, 2 peinture, 3 graphite), horloge, quantité, opacité
+        var medium1: SIMD4<Float> = .zero // mélange avec le frais, relief, brillance, pas de la toile
+        var medium2: SIMD4<Float> = .zero // marque de la toile, dureté de la mine, grain du papier, taille d'un texel
     }
 
     /// Paramètres de `smudgeDab` (doigt).
@@ -69,6 +79,9 @@ public final class BrushEngine {
     private let maskPipeline: any MTLComputePipelineState
     private let maskColorPipeline: any MTLComputePipelineState
     private let applyPipeline: any MTLComputePipelineState
+    private let mediumPipeline: any MTLComputePipelineState
+    /// Carte d'humidité 1 × 1 à zéro, liée quand le trait n'en a pas (tout est sec).
+    private let dryTexture: any MTLTexture
     private let clampSampler: any MTLSamplerState
     private let repeatSampler: any MTLSamplerState
     /// Texture 1 × 1 blanche liée quand le dab n'a pas de forme ou de grain.
@@ -88,6 +101,7 @@ public final class BrushEngine {
         maskPipeline = try pipeline("stampMask")
         maskColorPipeline = try pipeline("stampMaskColor")
         applyPipeline = try pipeline("applyStroke")
+        mediumPipeline = try pipeline("stampMedium")
         smudgePipeline = try pipeline("smudgeDab")
         func sampler(_ mode: MTLSamplerAddressMode) throws -> any MTLSamplerState {
             let desc = MTLSamplerDescriptor()
@@ -110,6 +124,48 @@ public final class BrushEngine {
         let zeros = [Float16](repeating: 0, count: side * side * 4)
         zeros.withUnsafeBytes { zero.replace(region: MTLRegionMake2D(0, 0, side, side), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: side * 8) }
         zeroTile = zero
+        let dryDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r32Float, width: 1, height: 1, mipmapped: false)
+        dryDesc.usage = .shaderRead
+        dryDesc.storageMode = .shared
+        guard let dry = device.makeTexture(descriptor: dryDesc) else { throw Failure.noFunction }
+        var nothing: Float = 0
+        dry.replace(region: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0, withBytes: &nothing, bytesPerRow: 4)
+        dryTexture = dry
+    }
+
+    /// Carte d'humidité d'une toile (moitié de sa taille, un flottant par texel), remplie par le CPU (`WetMap`).
+    public func makeWetTexture(canvasWidth: Int, canvasHeight: Int) -> (any MTLTexture)? {
+        let width = (canvasWidth + 1) / 2, height = (canvasHeight + 1) / 2
+        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r32Float, width: width, height: height, mipmapped: false)
+        desc.usage = .shaderRead
+        desc.storageMode = .shared
+        guard let texture = device.makeTexture(descriptor: desc) else { return nil }
+        // Tout sec au départ (une texture neuve n'est pas forcément à zéro).
+        let rows = 64
+        let zeros = [Float](repeating: 0, count: width * rows)
+        zeros.withUnsafeBytes { raw in
+            var y = 0
+            while y < height {
+                let h = min(rows, height - y)
+                texture.replace(region: MTLRegionMake2D(0, y, width, h), mipmapLevel: 0, withBytes: raw.baseAddress!,
+                                bytesPerRow: width * 4)
+                y += h
+            }
+        }
+        return texture
+    }
+
+    /// Copie dans `texture` les tuiles `tiles` de la carte d'humidité.
+    public func upload(_ wet: WetMap, tiles: some Sequence<TileCoord>, into texture: any MTLTexture) {
+        guard texture.width == wet.width, texture.height == wet.height else { return }
+        wet.values.withUnsafeBytes { raw in
+            for coord in tiles {
+                let r = wet.region(of: coord)
+                guard r.width > 0, r.height > 0 else { continue }
+                texture.replace(region: MTLRegionMake2D(r.x, r.y, r.width, r.height), mipmapLevel: 0,
+                                withBytes: raw.baseAddress! + (r.y * wet.width + r.x) * 4, bytesPerRow: wet.width * 4)
+            }
+        }
     }
 
     /// Forme ou grain avec sa pyramide de réductions (`BrushTexture.levels`, calculée sur le CPU : mêmes données des deux
@@ -156,18 +212,23 @@ public final class BrushEngine {
         var tiles: [TileCoord]
         var shape: BrushTexture?
         var grain: BrushTexture?
+        /// Tampon d'un pinceau à médium (kernel `stampMedium`).
+        var isMedium = false
     }
 
     private func prepare(_ input: SphericalDab, width: Int, height: Int, space: BlendSpace, alphaLock: Bool) -> Prepared {
         let pixelAngle = Double.pi / Double(height)
         let evaluator = DabEvaluator(input, pixelAngle: pixelAngle)
+        // Pinceau à médium : sa portée comprend l'étalement dans le mouillé, ses poils sont limités à sa taille.
+        let medium = MediumStamp(input, pixelAngle: pixelAngle)
+        let reach = medium?.reach ?? evaluator.reach
         // Le dab tel que rendu (agrandi s'il est plus petit qu'un texel), comme sur le CPU.
         let dab = evaluator.dab
-        let span = EquirectSpan(center: evaluator.frame.center, radius: evaluator.reach, width: width, height: height)
+        let span = EquirectSpan(center: evaluator.frame.center, radius: reach, width: width, height: height)
         let c = evaluator.frame.center
         let center = SIMD4<Float>(Float(c.x), Float(c.y), Float(c.z), Float(dab.radius))
         let modeFlag: Float = dab.mode == .erase ? 1 : 0
-        let params = SIMD4<Float>(Float(dab.hardness), Float(pixelAngle), Float(cos(evaluator.reach)), modeFlag)
+        let params = SIMD4<Float>(Float(dab.hardness), Float(pixelAngle), Float(cos(reach)), modeFlag)
         let spaceFlag: Float = space == .linear ? 1 : 0
         let lockFlag: Float = alphaLock ? 1 : 0
         let tip = dab.tip
@@ -179,7 +240,7 @@ public final class BrushEngine {
         let grainRotation = tip?.grainRotation ?? 0
         let offset = tip?.grainOffset ?? .zero
         let grain2Vector = SIMD4<Float>(Float(offset.x), Float(offset.y), Float(cos(grainRotation)), Float(sin(grainRotation)))
-        let gpu = GPUDab(center: center, params: params, color: dab.color,
+        var gpu = GPUDab(center: center, params: params, color: dab.color,
                          options: SIMD4<Float>(spaceFlag, lockFlag, dab.secondary ? 1 : 0, dab.flow), tip: tipVector,
                          grain: grainVector, grain2: grain2Vector,
                          extra: SIMD4<Float>(Float(tip?.grainBlend.index ?? 0), Float(max(0.05, tip?.width ?? 1)),
@@ -187,6 +248,14 @@ public final class BrushEngine {
                          squash: SIMD4<Float>(Float(dab.squash?.cosine ?? 1), Float(dab.squash?.sine ?? 0),
                                               Float(dab.squash?.ratio ?? 1), 0),
                          region: .zero)
+        if let m = medium?.medium {
+            gpu.medium0 = SIMD4<Float>(Float(m.kind.rawValue), m.spread, m.strength, m.backruns)
+            if let b = m.bristles {
+                gpu.medium1 = SIMD4<Float>(Float(cos(b.rotation)), Float(sin(b.rotation)), b.count, b.load)
+                gpu.medium2 = SIMD4<Float>(b.travel, b.seed, b.flat ? 1 : 0, b.strength)
+            }
+            gpu.medium3 = SIMD4<Float>(m.clock, 0, 0, 0)
+        }
         var regions: [SIMD4<Int32>] = []
         var tiles: [TileCoord] = []
         for columns in span.columns {
@@ -194,7 +263,7 @@ public final class BrushEngine {
                                         Int32(columns.count), Int32(span.rows.count)))
             tiles.append(contentsOf: Self.tiles(columns: columns, rows: span.rows))
         }
-        return Prepared(gpu: gpu, regions: regions, tiles: tiles, shape: tip?.shape, grain: tip?.grain)
+        return Prepared(gpu: gpu, regions: regions, tiles: tiles, shape: tip?.shape, grain: tip?.grain, isMedium: medium != nil)
     }
 
     private func dispatch(_ prepared: [Prepared], encoder: any MTLComputeCommandEncoder) {
@@ -235,7 +304,8 @@ public final class BrushEngine {
     @discardableResult
     public func encodeStroke(_ dabs: [SphericalDab], style: StrokeStyle, space: BlendSpace, alphaLock: Bool = false,
                              layer: any MTLTexture, original: any MTLTexture, mask: any MTLTexture, color: (any MTLTexture)? = nil,
-                             known: Set<TileCoord>, commandBuffer: any MTLCommandBuffer) -> Set<TileCoord> {
+                             wet: (any MTLTexture)? = nil, known: Set<TileCoord>,
+                             commandBuffer: any MTLCommandBuffer) -> Set<TileCoord> {
         guard !dabs.isEmpty else { return [] }
         let prepared = dabs.map { prepare($0, width: layer.width, height: layer.height, space: space, alphaLock: alphaLock) }
         let touched = Set(prepared.flatMap(\.tiles))
@@ -249,9 +319,9 @@ public final class BrushEngine {
         }
         guard let encoder = commandBuffer.makeComputeCommandEncoder() else { return [] }
         let colors = style.varyingColor ? color : nil
-        stamp(prepared, mask: mask, color: colors, encoder: encoder)
+        stamp(prepared, mask: mask, color: colors, wet: wet, encoder: encoder)
         apply(touched, style: style, space: space, alphaLock: alphaLock, layer: layer, original: original, mask: mask,
-              color: colors, encoder: encoder)
+              color: colors, wet: wet, encoder: encoder)
         encoder.endEncoding()
         return touched
     }
@@ -262,8 +332,8 @@ public final class BrushEngine {
     /// remet ensuite ces tuiles dans l'état du trait. Renvoie les tuiles touchées.
     public func encodePrediction(_ dabs: [SphericalDab], style: StrokeStyle, space: BlendSpace, alphaLock: Bool = false,
                                  layer: any MTLTexture, original: any MTLTexture, mask: any MTLTexture, color: (any MTLTexture)?,
-                                 scratchMask: any MTLTexture, scratchColor: (any MTLTexture)?, known: Set<TileCoord>,
-                                 commandBuffer: any MTLCommandBuffer) -> Set<TileCoord> {
+                                 scratchMask: any MTLTexture, scratchColor: (any MTLTexture)?, wet: (any MTLTexture)? = nil,
+                                 known: Set<TileCoord>, commandBuffer: any MTLCommandBuffer) -> Set<TileCoord> {
         guard !dabs.isEmpty else { return [] }
         let prepared = dabs.map { prepare($0, width: layer.width, height: layer.height, space: space, alphaLock: alphaLock) }
         let touched = Set(prepared.flatMap(\.tiles))
@@ -281,9 +351,9 @@ public final class BrushEngine {
             blit.endEncoding()
         }
         guard let encoder = commandBuffer.makeComputeCommandEncoder() else { return [] }
-        stamp(prepared, mask: scratchMask, color: colors, encoder: encoder)
+        stamp(prepared, mask: scratchMask, color: colors, wet: wet, encoder: encoder)
         apply(touched, style: style, space: space, alphaLock: alphaLock, layer: layer, original: original, mask: scratchMask,
-              color: colors, encoder: encoder)
+              color: colors, wet: wet, encoder: encoder)
         encoder.endEncoding()
         return touched
     }
@@ -292,7 +362,7 @@ public final class BrushEngine {
     /// sont recalculées depuis le vrai masque.
     public func revertPrediction(tiles: Set<TileCoord>, known: Set<TileCoord>, style: StrokeStyle, space: BlendSpace,
                                  alphaLock: Bool = false, layer: any MTLTexture, original: any MTLTexture, mask: any MTLTexture,
-                                 color: (any MTLTexture)?, commandBuffer: any MTLCommandBuffer) {
+                                 color: (any MTLTexture)?, wet: (any MTLTexture)? = nil, commandBuffer: any MTLCommandBuffer) {
         let outside = tiles.subtracting(known)
         if !outside.isEmpty, let blit = commandBuffer.makeBlitCommandEncoder() {
             for coord in outside { copyTile(coord, from: original, to: layer, blit: blit) }
@@ -301,7 +371,7 @@ public final class BrushEngine {
         let inside = tiles.intersection(known)
         guard !inside.isEmpty, let encoder = commandBuffer.makeComputeCommandEncoder() else { return }
         apply(inside, style: style, space: space, alphaLock: alphaLock, layer: layer, original: original, mask: mask,
-              color: style.varyingColor ? color : nil, encoder: encoder)
+              color: style.varyingColor ? color : nil, wet: wet, encoder: encoder)
         encoder.endEncoding()
     }
 
@@ -331,19 +401,29 @@ public final class BrushEngine {
     }
 
     /// Accumule les dabs dans `mask` (et leur couleur dans `color` s'il y en a une).
-    private func stamp(_ prepared: [Prepared], mask: any MTLTexture, color: (any MTLTexture)?,
+    /// Les tampons à médium passent par `stampMedium` (qui lit la carte d'humidité `wet`).
+    private func stamp(_ prepared: [Prepared], mask: any MTLTexture, color: (any MTLTexture)?, wet: (any MTLTexture)?,
                        encoder: any MTLComputeCommandEncoder) {
-        encoder.setComputePipelineState(color == nil ? maskPipeline : maskColorPipeline)
         encoder.setTexture(mask, index: 0)
         if let color { encoder.setTexture(color, index: 3) }
+        encoder.setTexture(wet ?? dryTexture, index: 5)
         encoder.setSamplerState(clampSampler, index: 0)
         encoder.setSamplerState(repeatSampler, index: 1)
-        dispatch(prepared, encoder: encoder)
+        var current = -1
+        for item in prepared {
+            // Sans texture de couleur, un tampon à médium est posé comme un tampon ordinaire.
+            let kind = item.isMedium && color != nil ? 2 : (color == nil ? 0 : 1)
+            if kind != current {
+                encoder.setComputePipelineState(kind == 2 ? mediumPipeline : (kind == 1 ? maskColorPipeline : maskPipeline))
+                current = kind
+            }
+            dispatch([item], encoder: encoder)
+        }
     }
 
     /// Recalcule les tuiles depuis leur original et le masque (une grille de 256 × 256 par tuile, z = index de la tuile).
     private func apply(_ tiles: Set<TileCoord>, style: StrokeStyle, space: BlendSpace, alphaLock: Bool, layer: any MTLTexture,
-                       original: any MTLTexture, mask: any MTLTexture, color: (any MTLTexture)?,
+                       original: any MTLTexture, mask: any MTLTexture, color: (any MTLTexture)?, wet: (any MTLTexture)?,
                        encoder: any MTLComputeCommandEncoder) {
         guard !tiles.isEmpty else { return }
         var stroke = GPUStroke(color: SIMD4<Float>(style.color.x, style.color.y, style.color.z, style.mode == .erase ? 1 : 0),
@@ -359,6 +439,11 @@ public final class BrushEngine {
             stroke.water2 = SIMD4<Float>(water.granulation, water.blooms, water.dryness, water.strength)
             stroke.water3 = SIMD4<Float>(water.seed.x, water.seed.y, water.seed.z, 0)
         }
+        if let medium = style.medium, style.mode == .paint {
+            stroke.medium0 = SIMD4<Float>(Float(medium.kind.rawValue), style.clock, medium.body, medium.opacity)
+            stroke.medium1 = SIMD4<Float>(medium.pickup, medium.relief, medium.gloss, medium.canvas)
+            stroke.medium2 = SIMD4<Float>(medium.canvasDepth, medium.grade, medium.tooth, Float(Double.pi / Double(layer.height)))
+        }
         let coords = tiles.map { SIMD2<Int32>(Int32($0.x), Int32($0.y)) }
         encoder.setComputePipelineState(applyPipeline)
         encoder.setTexture(layer, index: 0)
@@ -367,6 +452,7 @@ public final class BrushEngine {
         // Sans couleur par texel, le masque tient lieu de texture 3 (jamais lue).
         encoder.setTexture(color ?? mask, index: 3)
         encoder.setTexture(gpuTexture(style.grain?.texture), index: 4)
+        encoder.setTexture(wet ?? dryTexture, index: 5)
         encoder.setSamplerState(repeatSampler, index: 0)
         encoder.setBytes(&stroke, length: MemoryLayout<GPUStroke>.stride, index: 0)
         let bytes = coords.count * MemoryLayout<SIMD2<Int32>>.stride
@@ -423,12 +509,19 @@ public final class BrushEngine {
         return touched
     }
 
-    static let source = """
+    /// Source Metal : le gabarit, avec le mélange pigmentaire (`PigmentMix.metalSource`) inséré.
+    static let source = sourceTemplate.replacingOccurrences(of: "// @PIGMENT_MIX@", with: PigmentMix.metalSource)
+
+    private static let sourceTemplate = """
     #include <metal_stdlib>
     using namespace metal;
 
     constant float PI = 3.14159265358979;
     constant float SLOPE_AT_ONE = 1.055 / 2.4;
+    constant float WET_RAMP = \(WetSurface.ramp);
+    constant float MAX_FINGERS = \(WetSurface.maxFingers);
+
+    // @PIGMENT_MIX@
 
     struct Dab {
         float4 center;
@@ -440,6 +533,10 @@ public final class BrushEngine {
         float4 grain2;
         float4 extra;
         float4 squash;
+        float4 medium0;
+        float4 medium1;
+        float4 medium2;
+        float4 medium3;
         int4 region;
     };
 
@@ -453,6 +550,9 @@ public final class BrushEngine {
         float4 water1;
         float4 water2;
         float4 water3;
+        float4 medium0;
+        float4 medium1;
+        float4 medium2;
     };
 
     // Bruit sans période de l'aquarelle (voir `SpaceNoise`).
@@ -509,11 +609,11 @@ public final class BrushEngine {
     }
 
     /// Aquarelle : opacité du pigment (x) et exposant de la couleur (y), voir `WatercolorStyle.deposit`.
-    static float2 waterDeposit(constant Stroke& stroke, float water, float load, float3 d) {
+    static float2 waterDeposit(constant Stroke& stroke, float water, float load, float3 d, float bloom, float strength) {
         if (water <= 0.004) { return float2(0.0, 1.0); }
         float radius = stroke.water0.y;
         float wobble = stroke.water1.x, softness = stroke.water1.y, edge = stroke.water1.z, flow = stroke.water1.w;
-        float granulation = stroke.water2.x, blooms = stroke.water2.y, dryness = stroke.water2.z, strength = stroke.water2.w;
+        float granulation = stroke.water2.x, blooms = stroke.water2.y, dryness = stroke.water2.z;
         float3 p = d / radius + stroke.water3.xyz;
         float cell = stroke.water0.z / radius;
         float filled = clamp(load / max(water, 0.02), 0.0, 1.0);
@@ -535,6 +635,13 @@ public final class BrushEngine {
         float drift = waterFbm(carried, 0.75, 211.0, 4, cell);
         float density = mix(0.55, 1.05, filled) * (1.0 + flow * 1.3 * drift) * (1.0 - 0.35 * edge) + edge * 0.95 * ring;
 
+        if (bloom > 0.01) {
+            float g = bloom * (1.0 + 0.8 * waterFbm(p, 1.3, 401.0, 5, cell));
+            float inside = waterStep(0.45, 0.6, g);
+            float front = g < 0.5 ? exp((g - 0.5) / 0.12) : exp(-(g - 0.5) / 0.04);
+            density = density * (1.0 - 0.35 * inside) + 1.3 * front * waterStep(0.1, 0.25, bloom);
+        }
+
         if (blooms > 0.0) {
             float b = waterFbm(carried, 0.5, 307.0, 2, cell) + 0.1 * waterFbm(p, 4.0, 331.0, 3, cell);
             float front = 0.2;
@@ -548,7 +655,7 @@ public final class BrushEngine {
         float height = clamp(0.5 + 0.75 * waterFbm(onPaper, 1.0, 11.0, 3, paperCell), 0.0, 1.0);
         if (granulation > 0.0) {
             float clumps = waterFbm(onPaper, 0.31, 13.0, 2, paperCell);
-            density *= max(0.1, 1.0 + granulation * (1.9 * (0.5 - height) + 0.5 * clumps));
+            density *= max(0.05, 1.0 + granulation * (2.2 * (0.5 - height) + 0.6 * clumps));
         }
         float cover = wet;
         if (dryness > 0.0) {
@@ -560,6 +667,181 @@ public final class BrushEngine {
         density = max(0.0, density);
         float left = pow(1.0 - clamp(strength, 0.0, 0.97), density);
         return float2(cover * (1.0 - left), clamp(0.7 + 0.35 * density, 0.6, 1.7));
+    }
+
+    // Médiums : humidité, poils, supports (voir PaintMedia.swift).
+
+    /// Humidité du texel `p` de la toile (carte de demi-résolution), voir `WetSurface.wetness`.
+    static float wetness(texture2d<float> wet, uint2 p, float now) {
+        uint2 q = min(p / 2u, uint2(wet.get_width() - 1, wet.get_height() - 1));
+        return clamp((wet.read(q).r - now) / WET_RAMP, 0.0, 1.0);
+    }
+
+    /// Voir `WetSurface.dampness`.
+    static float dampness(float wet) {
+        if (wet <= 0.0 || wet >= 0.75) { return 0.0; }
+        return sin(PI * min(1.0, wet / 0.75));
+    }
+
+    /// Voir `WetSurface.spreadFactor`.
+    static float spreadFactor(float wet, float spread, float3 d, float radius, float pixel) {
+        if (wet <= 0.0 || spread <= 0.0) { return 1.0; }
+        float scale = 2.5 / max(radius, 1e-6);
+        float fingers = clamp(0.35 + 1.3 * waterFbm(d * scale, 1.0, 59.0, 4, pixel * scale), 0.0, MAX_FINGERS);
+        return 1.0 + spread * wet * fingers;
+    }
+
+    static float mediumUnit(int a, int b, int c) { return float(waterHash(int3(a, b, c))) / 4294967296.0; }
+
+    /// Voir `BristleTip.ridge`.
+    static float bristleRidge(float v, float count, int seed, float strength) {
+        float bi = (v + 1.0) * 0.5 * count;
+        float i = floor(bi);
+        float f = bi - i;
+        int ii = int(i);
+        float a = mediumUnit(ii, 7, seed);
+        float b = a + (mediumUnit(ii + 1, 7, seed) - a) * (f * f * (3.0 - 2.0 * f));
+        float groove = 0.5 + 0.5 * cos(2.0 * PI * bi);
+        float raw = clamp(0.35 + 0.65 * b * (0.55 + 0.45 * groove), 0.0, 1.0);
+        return 0.8 + (raw - 0.8) * strength;
+    }
+
+    /// Voir `BristleTip.charge`.
+    static float bristleCharge(float v, float count, float travel, int seed) {
+        int t = int(floor((v + 1.0) * 0.25 * count));
+        float k = floor(travel);
+        float f = travel - k;
+        int kk = int(k);
+        float a = mediumUnit(t, kk * 7 + 11, seed);
+        float b = mediumUnit(t, kk * 7 + 18, seed);
+        return a + (b - a) * (f * f * (3.0 - 2.0 * f));
+    }
+
+    /// Tampon à poils au point (x, y) du plan tangent, en rayons (voir `BristleTip.texel`). Faux hors du tampon.
+    /// b0 = cos, sin de l'angle, nombre de touffes, charge ; b1 = distance parcourue, tirage, brosse plate, marque.
+    static bool bristleTexel(float x, float y, float4 b0, float4 b1, thread float& coverage, thread float& contact,
+                             thread float& ridge, thread float& shade, thread float& weight) {
+        float c = b0.x, s = b0.y, count = b0.z, load = b0.w;
+        float u = x * c + y * s;
+        float v = -x * s + y * c;
+        bool flat = b1.z > 0.5;
+        float depth = flat ? 0.32 : 0.75;
+        float footprint;
+        if (flat) {
+            if (abs(v) >= 1.0 || abs(u) >= depth) { return false; }
+            footprint = waterStep(1.0, 0.86, abs(v)) * waterStep(depth, depth * 0.55, abs(u));
+        } else {
+            float e = sqrt((u / depth) * (u / depth) + v * v);
+            if (e >= 1.0) { return false; }
+            footprint = waterStep(1.0, 0.8, e);
+        }
+        if (footprint <= 0.0) { return false; }
+        int seed = int(b1.y);
+        float strength = b1.w;
+        float amount = clamp((load + 0.35 - (1.0 - bristleCharge(v, count, b1.x, seed)) * 0.6 * strength) * 2.2, 0.0, 1.0);
+        if (amount <= 0.0) { return false; }
+        float crest = bristleRidge(v, count, seed, strength);
+        float e = 0.6 / count;
+        float slope = (bristleRidge(v + e, count, seed, strength) - bristleRidge(v - e, count, seed, strength)) / (2.0 * e) / count;
+        shade = clamp(-slope * (0.62 * s + 0.78 * c) * 2.2, -1.0, 1.0);
+        coverage = footprint * amount * (0.6 + 0.4 * crest);
+        contact = footprint;
+        ridge = crest * amount;
+        weight = footprint * amount;
+        return true;
+    }
+
+    /// Grain du papier à dessin (voir `PaintSurface.tooth`).
+    static float paperTooth(float3 d, float scale) {
+        float3 p = d / max(scale, 1e-6);
+        float a = waterNoise(p + float3(1.3, -0.91, 1.17));
+        float b = waterNoise(p * 2.0 + float3(7.1, -4.97, 2.97));
+        float c = waterNoise(p * (1.0 / 3.0) + float3(3.7, -2.59, 1.92));
+        return clamp(0.5 + 0.5 * a + 0.32 * b + 0.28 * c, 0.0, 1.0);
+    }
+
+    static float weaveProfile(float d) {
+        float t = 1.0 - (2.9 * d) * (2.9 * d);
+        return t > 0.0 ? sqrt(t) : 0.0;
+    }
+
+    static float weaveArch(float d) { return pow(max(1e-6, cos(PI * d)), 0.35); }
+
+    /// Armure toile dans un plan (voir `PaintSurface.weave`).
+    static float weave(float u, float v, float plane) {
+        float i = floor(u), j = floor(v);
+        float dx = u - i - 0.5, dy = v - j - 0.5;
+        bool warpOver = ((int(i) + int(j)) & 1) == 0;
+        float warp = 0.8 + 0.3 * waterNoise(float3(i * 1.37 + 0.5, v * 0.21, 5.1 + plane * 13.0));
+        float weft = 0.8 + 0.3 * waterNoise(float3(u * 0.19, j * 1.29 + 0.5, 9.7 + plane * 13.0));
+        float top = warpOver ? weaveProfile(dx) * weaveArch(dy) * warp : weaveProfile(dy) * weaveArch(dx) * weft;
+        float under = warpOver ? weaveProfile(dy) * 0.4 * weft : weaveProfile(dx) * 0.4 * warp;
+        float fuzz = 0.07 * waterNoise(float3(u * 4.4, v * 4.4, 2.2 + plane * 13.0));
+        return clamp(max(top, under) * 0.9 + fuzz + 0.05, 0.0, 1.0);
+    }
+
+    /// Hauteur de la toile (voir `PaintSurface.canvas`).
+    static float canvasHeight(float3 d, float pitch) {
+        float3 w = abs(d);
+        w = w * w;
+        w = w * w;
+        w = w * w;
+        w /= (w.x + w.y + w.z);
+        float s = 1.0 / max(pitch, 1e-6);
+        float h = 0.0, kept = 0.0;
+        if (w.x > 0.01) { h += w.x * weave(d.z * s, d.y * s, 0.0); kept += w.x; }
+        if (w.y > 0.01) { h += w.y * weave(d.x * s, d.z * s, 1.0); kept += w.y; }
+        if (w.z > 0.01) { h += w.z * weave(d.x * s, d.y * s, 2.0); kept += w.z; }
+        return h / max(kept, 1e-6);
+    }
+
+    /// Graphite : opacité (x) et reflet (y), voir `MediumStyle.graphite`.
+    static float2 graphiteDeposit(constant Stroke& stroke, float4 before, float4 m, float3 c, float3 d) {
+        float soft = clamp(stroke.medium2.y, 0.0, 1.0);
+        float height = paperTooth(d, stroke.medium2.z);
+        float a0 = before.w;
+        float same = 0.0;
+        if (a0 > 0.01) { same = clamp(1.0 - 4.0 * length(before.rgb / a0 - c), 0.0, 1.0); }
+        float held = a0 * same;
+        float level = 1.0 - m.y * (0.45 + 0.45 * soft) - 0.35 * held;
+        float peaks = waterStep(level - 0.22, level + 0.22, height);
+        float valley = 0.1 * soft * m.y;
+        float rub = 1.0 - exp(-m.x * (2.2 + 2.8 * soft));
+        float cover = (peaks + valley * (1.0 - peaks)) * rub * (0.7 + 0.25 * soft);
+        float darkest = 0.55 + 0.37 * soft;
+        float room = max(0.0, darkest - held) / max(1e-3, 1.0 - held);
+        float alpha = clamp(cover * room, 0.0, 1.0);
+        return float2(alpha, 1.0 + 0.25 * waterStep(0.6, 0.95, held + alpha));
+    }
+
+    /// Peinture : couleur (rgb) et opacité (w), voir `MediumStyle.paint`. `wet` : humidité de la peinture dessous.
+    static float4 paintDeposit(constant Stroke& stroke, float4 before, float4 m, float3 c, float3 d, float wet) {
+        if (m.x <= 0.002) { return float4(c, 0.0); }
+        float thick = m.x * stroke.medium0.z;
+        float pitch = stroke.medium1.w;
+        float height = canvasHeight(d, pitch);
+        float patchScale = 3.0 * pitch;
+        float patch = waterFbm(d / patchScale, 1.0, 71.0, 3, stroke.medium2.w / patchScale);
+        float level = 1.0 - 1.2 * thick + 0.3 * patch;
+        float surface = 0.5 + (height - 0.5) * stroke.medium2.x;
+        float cover = waterStep(level - 0.28, level + 0.28, surface) * m.y;
+        float alpha = clamp(cover * min(1.0, thick * 3.0), 0.0, 1.0) * stroke.medium0.w;
+        float3 color = c;
+        float pickup = stroke.medium1.x;
+        float a0 = before.w;
+        if (pickup > 0.0 && a0 > 0.01 && wet > 0.0) {
+            float k = clamp(pickup * wet * a0 * (0.5 + 0.9 * (1.0 - m.z)) * (1.0 - 0.6 * min(1.0, thick)), 0.0, 0.9);
+            color = pigmentMix(color, before.rgb / a0, k);
+        }
+        float relief = stroke.medium1.y;
+        if (relief > 0.0) {
+            float shade = m.w * relief;
+            float x = clamp(m.w, 0.0, 1.0);
+            float x3 = x * x * x;
+            float lit = x3 * x3 * stroke.medium1.z * relief;
+            color = color * clamp(1.0 + 0.45 * shade, 0.55, 1.5) + float3(lit * 0.3);
+        }
+        return float4(color, alpha);
     }
 
     static float toEncoded(float l) {
@@ -829,12 +1111,95 @@ public final class BrushEngine {
         mask.write(m, p);
     }
 
+    /// Tampon d'un pinceau à médium (aquarelle, peinture) dans le masque et la couleur du trait (voir `MediumStamp.apply`).
+    kernel void stampMedium(texture2d<float, access::read_write> mask [[texture(0)]],
+                            texture2d<float, access::read_write> colors [[texture(3)]],
+                            texture2d<float> wet [[texture(5)]],
+                            constant Dab& dab [[buffer(0)]],
+                            uint2 gid [[thread_position_in_grid]]) {
+        if (gid.x >= uint(dab.region.z) || gid.y >= uint(dab.region.w)) { return; }
+        int width = int(mask.get_width());
+        int height = int(mask.get_height());
+        int x = (dab.region.x + int(gid.x)) % width;
+        int y = dab.region.y + int(gid.y);
+        float theta = (float(y) + 0.5) / float(height) * PI;
+        float phi = ((float(x) + 0.5) / float(width) - 0.5) * 2.0 * PI;
+        float st = sin(theta);
+        float3 d = float3(st * sin(phi), cos(theta), -st * cos(phi));
+        float3 c = dab.center.xyz;
+        float cosA = dot(c, d);
+        if (cosA < dab.params.z) { return; }
+        float3 tangent = d - c * cosA;
+        float sinA = length(tangent);
+        float distance = atan2(sinA, cosA);
+        float r = dab.center.w, pixel = dab.params.y, o = dab.color.w, flow = dab.options.w;
+        uint2 p = uint2(x, y);
+        float4 m = mask.read(p);
+        float3 brush = dab.color.rgb;
+        if (int(dab.medium0.x + 0.5) == 1) {
+            // Aquarelle : la touche s'étale dans le mouillé ; les couleurs se mélangent par masse de pigment.
+            float spread = dab.medium0.y, backruns = dab.medium0.w;
+            float wetHere = (spread > 0.0 || backruns > 0.0) ? wetness(wet, p, dab.medium3.x) : 0.0;
+            float factor = spreadFactor(wetHere, spread, d, r, pixel);
+            float a = coverage(distance, r * factor, dab.params.x * (1.0 - wetHere), pixel);
+            if (a <= 0.0) { return; }
+            float contact = a * o;
+            float f = contact * flow;
+            if (f > 0.0) {
+                float4 col = m.w > 0.0 ? colors.read(p) : float4(brush, 0.0);
+                float add = f * dab.medium0.z;
+                if (add > 0.0) { col = float4(pigmentMix(col.rgb, brush, add / (col.w + add)), col.w + add); }
+                colors.write(col, p);
+            }
+            m.x += f * (1.0 - m.x);
+            m.y = max(m.y, contact);
+            if (backruns > 0.0) { m.z = max(m.z, contact * dampness(wetHere) * backruns); }
+            m.w += f;
+            mask.write(m, p);
+            return;
+        }
+        // Peinture : poils (ou tampon rond), couleur déposée comme `StrokeMask.depositColor`.
+        float cov = 0.0, contact = 0.0, ridge = 0.0, shade = 0.0, weight = 0.0;
+        bool bristles = dab.medium1.z >= 2.0;
+        if (bristles) {
+            float3 east = cross(c, float3(0.0, 1.0, 0.0));
+            east = length(east) < 1e-6 ? float3(1.0, 0.0, 0.0) : normalize(east);
+            float3 north = cross(east, c);
+            float k = sinA > 1e-7 ? distance / sinA : 1.0;
+            float px = dot(tangent, east) * k;
+            float py = dot(tangent, north) * k;
+            if (!bristleTexel(px / r, py / r, dab.medium1, dab.medium2, cov, contact, ridge, shade, weight)) { return; }
+        } else {
+            float a = coverage(distance, r, dab.params.x, pixel);
+            if (a <= 0.0) { return; }
+            cov = a;
+            contact = a;
+            ridge = 0.8;
+            weight = a;
+        }
+        float load = bristles ? dab.medium1.w : 1.0;
+        float f = cov * o * flow * load;
+        if (f > 0.0) {
+            float added = f * (1.0 - m.x);
+            float w = min(1.0, max(added / max(m.x + added, 1e-6), f));
+            float3 col = w >= 1.0 ? brush : colors.read(p).rgb;
+            if (w < 1.0) { col += (brush - col) * w; }
+            colors.write(float4(col, 0.0), p);
+        }
+        m.x += f * (1.0 - m.x);
+        m.y = max(m.y, contact * o);
+        m.z = max(m.z, ridge);
+        m.w += (shade - m.w) * min(1.0, weight * 0.5);
+        mask.write(m, p);
+    }
+
     /// Pose le trait : l'original d'avant le trait, avec la couleur à l'opacité du masque (voir `StrokeMask.composite`).
     kernel void applyStroke(texture2d<float, access::read_write> layer [[texture(0)]],
                             texture2d<float> original [[texture(1)]],
                             texture2d<float> mask [[texture(2)]],
                             texture2d<float> colors [[texture(3)]],
                             texture2d<float> strokeGrain [[texture(4)]],
+                            texture2d<float> wet [[texture(5)]],
                             sampler repeatSampler [[sampler(0)]],
                             constant Stroke& stroke [[buffer(0)]],
                             constant int2* tiles [[buffer(1)]],
@@ -844,6 +1209,34 @@ public final class BrushEngine {
         if (p.x >= layer.get_width() || p.y >= layer.get_height()) { return; }
         float4 m = mask.read(p);
         float4 before = original.read(p);
+        // Peinture et graphite (voir `StrokeMask.mediumPixel`).
+        int kind = int(stroke.medium0.x + 0.5);
+        if (kind >= 2 && stroke.color.w < 0.5) {
+            float theta = (float(p.y) + 0.5) / float(layer.get_height()) * PI;
+            float phi = ((float(p.x) + 0.5) / float(layer.get_width()) - 0.5) * 2.0 * PI;
+            float st = sin(theta);
+            float3 d = float3(st * sin(phi), cos(theta), -st * cos(phi));
+            float3 rgb = stroke.lock.y > 0.5 ? colors.read(p).rgb : stroke.color.rgb;
+            float a = 0.0;
+            if (kind == 2) {
+                float wetHere = stroke.medium1.x > 0.0 ? wetness(wet, p, stroke.medium0.y) : 0.0;
+                float4 laid = paintDeposit(stroke, before, m, rgb, d, wetHere);
+                rgb = laid.rgb;
+                a = laid.w;
+            } else {
+                float2 laid = graphiteDeposit(stroke, before, m, rgb, d);
+                rgb *= laid.y;
+                a = laid.x;
+            }
+            float4 out = before;
+            if (a > 0.0) {
+                out = stroke.lock.z > 0.5 ? blendMultiply(before, rgb, a, stroke.options.w > 0.5)
+                                          : blendOver(before, rgb, a, false, stroke.options.w > 0.5);
+                if (stroke.lock.x > 0.5) { out = lockAlpha(out, before); }
+            }
+            layer.write(out, p);
+            return;
+        }
         // Même ordre que `StrokeMask.alpha` : bords humides, grain texturé du trait, puis secondaire.
         float alpha = wetEdged(stroke.options.x > 0.5 ? min(m.x, m.y) : m.x, stroke.lock.w);
         int dual = int(stroke.options.z);
@@ -876,7 +1269,10 @@ public final class BrushEngine {
                 float theta = (float(p.y) + 0.5) / float(layer.get_height()) * PI;
                 float phi = ((float(p.x) + 0.5) / float(layer.get_width()) - 0.5) * 2.0 * PI;
                 float st = sin(theta);
-                float2 laid = waterDeposit(stroke, m.y, m.x, float3(st * sin(phi), cos(theta), -st * cos(phi)));
+                // Force du pigment du texel : masse / flux (aquarelle à médium), sinon celle du trait.
+                float strength = stroke.water2.w;
+                if (stroke.lock.y > 0.5 && m.w > 1e-6) { strength = colors.read(p).w / m.w; }
+                float2 laid = waterDeposit(stroke, m.y, m.x, float3(st * sin(phi), cos(theta), -st * cos(phi)), m.z, strength);
                 alpha = laid.x;
                 tone = laid.y;
             }

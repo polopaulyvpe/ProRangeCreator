@@ -637,6 +637,11 @@ public enum NativeBrushFile {
         ("waterStrength", \.waterStrength), ("waterEdge", \.waterEdge), ("waterFlow", \.waterFlow),
         ("waterGranulation", \.waterGranulation), ("waterBlooms", \.waterBlooms), ("waterSoftness", \.waterSoftness),
         ("waterWobble", \.waterWobble), ("waterDryness", \.waterDryness), ("waterPaperDegrees", \.waterPaperDegrees),
+        ("waterSpread", \.waterSpread), ("waterDryTime", \.waterDryTime), ("paintMedium", \.paintMediumIndex),
+        ("paintBody", \.paintBody), ("paintPickup", \.paintPickup), ("paintRelief", \.paintRelief), ("paintGloss", \.paintGloss),
+        ("paintBristles", \.paintBristles), ("paintBristleStrength", \.paintBristleStrength), ("paintLoadLength", \.paintLoadLength),
+        ("paintCanvasDegrees", \.paintCanvasDegrees), ("paintCanvasDepth", \.paintCanvasDepth), ("paintDryTime", \.paintDryTime),
+        ("graphiteGrade", \.graphiteGrade), ("graphiteToothDegrees", \.graphiteToothDegrees), ("drips", \.drips),
     ] }
 
     /// Courbes de pression, par nom (seules les courbes non linéaires sont écrites).
@@ -648,7 +653,7 @@ public enum NativeBrushFile {
     static var flagKeys: [(String, WritableKeyPath<BrushSettings, Bool>)] { [
         ("randomizeRotation", \.randomizeRotation), ("grainMoving", \.grainMoving),
         ("grainOffsetJitter", \.grainOffsetJitter), ("grainInverted", \.grainInverted), ("azimuthRotation", \.azimuthRotation),
-        ("multiplyBlend", \.multiplyBlend),
+        ("multiplyBlend", \.multiplyBlend), ("paintFlatBrush", \.paintFlatBrush),
     ] }
 
     static func encode(_ texture: BrushTexture?) -> Texture? {

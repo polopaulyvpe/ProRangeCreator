@@ -24,15 +24,29 @@ extension BuiltInBrushes {
         s.grainBlendMode = blend
     }
 
+    /// Crayon graphite (voir `MediumStyle.graphite`) : `grade` de 0 (mine dure) à 1 (mine tendre).
+    private static func graphite(_ name: String, grade: Double, radius: Double) -> BuiltInBrush {
+        BuiltInBrush(category: "Dessin", name: name, settings: preset(radius: radius, hardness: 0.75, spacing: 0.05, opacity: 1) { s in
+            s.name = name
+            s.paintMedium = .graphite
+            s.graphiteGrade = grade
+            s.graphiteToothDegrees = 0.08 + 0.05 * grade
+            s.pressureAffectsOpacity = true
+            s.pressureOpacityAmount = 0.75
+            s.pressureSizeAmount = 0.3
+            s.minimumSize = 0.5
+            s.flow = 0.3 + 0.25 * grade
+            // Crayon couché : la mine s'élargit et appuie moins.
+            s.tiltSize = 2.5
+            s.tiltOpacity = 0.35
+            s.tiltAngleDegrees = 35
+            s.pressureCurve = PressureCurve(points: [[0, 0], [0.35, 0.5], [1, 1]])
+        })
+    }
+
     static func drawingPack() -> [BuiltInBrush] {
         // MARK: Grains (raccordables)
-        // Grains étendus : la taille des fibres est celle d'un papier, mais le motif ne revient que tous les 5 à 9 degrés.
-        let paper = grain("Papier à dessin", size: 512) { u, v in
-            let fine = fbm(u * 170, v * 170, octaves: 2, period: 170, seed: 301)
-            let tooth = fbm(u * 46, v * 46, octaves: 3, period: 46, seed: 302)
-            let patches = fbm(u * 7, v * 7, octaves: 2, period: 7, seed: 303) - 0.5
-            return 0.1 + 1.1 * (0.6 * fine + 0.4 * tooth) + 0.25 * patches
-        }
+        // Grain étendu : la taille des fibres est celle d'un papier, mais le motif ne revient que tous les 5 à 9 degrés.
         let roughPaper = grain("Papier torchon", size: 512) { u, v in
             let pits = smoothstep(0.32, 0.55, fbm(u * 38, v * 38, octaves: 4, period: 38, seed: 311))
             return pits * (0.55 + 0.6 * fbm(u * 150, v * 150, octaves: 2, period: 150, seed: 312))
@@ -45,23 +59,6 @@ extension BuiltInBrushes {
             let edge = 1 - smoothstep(0.7, 0.95, d)
             return edge * (0.55 + 0.6 * fbm(x * 9 + 4, y * 9 + 4, octaves: 3, period: 64, seed: 352))
         }
-        let roundBristles = shape("Poils ronds") { x, y in
-            let r = (x * x + y * y).squareRoot()
-            let a = atan2(y, x)
-            let hairs = fbm(cos(a) * 6 + 10, sin(a) * 6 + 10, octaves: 3, period: 64, seed: 361)
-            return (1 - smoothstep(0.6, 0.95, r)) * (0.55 + 0.6 * hairs)
-        }
-        // Brosse plate : largeur en travers du trait (y), poils le long du trait (x), avec la forme qui suit le trait.
-        let flatBristles = shape("Brosse plate") { x, y in
-            let body = (1 - smoothstep(0.7, 0.92, abs(y))) * (1 - smoothstep(0.18, 0.32, abs(x)))
-            let hairs = smoothstep(0.3, 0.62, fbm(3, y * 28 + 3, octaves: 3, period: 64, seed: 371))
-            return body * (0.35 + 0.75 * hairs)
-        }
-        let oilBristles = shape("Brosse à huile") { x, y in
-            let body = (1 - smoothstep(0.62, 0.9, abs(y))) * (1 - smoothstep(0.25, 0.45, abs(x)))
-            let hairs = smoothstep(0.25, 0.7, fbm(x * 2 + 5, y * 20 + 5, octaves: 4, period: 64, seed: 381))
-            return body * (0.4 + 0.7 * hairs)
-        }
         let pastelStick = shape("Bâton de pastel") { x, y in
             let body = (1 - smoothstep(0.75, 0.95, abs(y))) * (1 - smoothstep(0.45, 0.7, abs(x)))
             return body * (0.5 + 0.6 * fbm(x * 7 + 6, y * 7 + 6, octaves: 3, period: 64, seed: 431))
@@ -73,32 +70,10 @@ extension BuiltInBrushes {
 
         return [
             // MARK: Dessin
-            BuiltInBrush(category: "Dessin", name: "Crayon HB", settings: preset(radius: 0.3, hardness: 0.7, spacing: 0.08, opacity: 0.85) { s in
-                s.name = "Crayon HB"
-                setGrain(&s, paper, scale: 4.6, depth: 0.85)
-                s.pressureAffectsOpacity = true
-                s.pressureOpacityAmount = 0.7
-                s.pressureSizeAmount = 0.5
-                s.rendering = .intenseGlaze
-                s.flow = 0.6
-                s.tiltSize = 2
-                s.tiltOpacity = 0.4
-                s.tiltAngleDegrees = 35
-                s.pressureCurve = soft
-            }),
-            BuiltInBrush(category: "Dessin", name: "Crayon gras 6B", settings: preset(radius: 0.55, hardness: 0.5, spacing: 0.08, opacity: 0.95) { s in
-                s.name = "Crayon gras 6B"
-                setGrain(&s, roughPaper, scale: 6, depth: 0.9)
-                s.pressureAffectsOpacity = true
-                s.pressureOpacityAmount = 0.8
-                s.pressureSizeAmount = 0.4
-                s.rendering = .intenseGlaze
-                s.flow = 0.7
-                s.tiltSize = 2.5
-                s.tiltOpacity = 0.5
-                s.tiltAngleDegrees = 30
-                s.pressureCurve = soft
-            }),
+            graphite("Crayon 2H", grade: 0.1, radius: 0.22),
+            graphite("Crayon HB", grade: 0.38, radius: 0.28),
+            graphite("Crayon 4B", grade: 0.68, radius: 0.36),
+            graphite("Crayon 8B", grade: 0.95, radius: 0.48),
             BuiltInBrush(category: "Dessin", name: "Fusain", settings: preset(radius: 0.9, hardness: 0.6, spacing: 0.06, opacity: 0.95) { s in
                 s.name = "Fusain"
                 s.shape = charcoal
@@ -151,46 +126,15 @@ extension BuiltInBrushes {
                 s.followStroke = true
                 s.streamLine = 0.1
             }),
-            // MARK: Peinture
-            BuiltInBrush(category: "Peinture", name: "Rond dur", settings: preset(radius: 2, hardness: 0.9, spacing: 0.08) { s in
+            // Pinceaux numériques de base (sans médium) : un rond net et un aérographe, pour les aplats et les dégradés.
+            BuiltInBrush(category: "Encre", name: "Rond dur", settings: preset(radius: 2, hardness: 0.9, spacing: 0.08) { s in
                 s.name = "Rond dur"
                 s.minimumSize = 0.15
             }),
-            BuiltInBrush(category: "Peinture", name: "Aérographe doux", settings: preset(radius: 6, hardness: 0, spacing: 0.08, opacity: 0.4) { s in
+            BuiltInBrush(category: "Ciel", name: "Aérographe doux", settings: preset(radius: 6, hardness: 0, spacing: 0.08, opacity: 0.4) { s in
                 s.name = "Aérographe doux"
                 s.pressureAffectsSize = false
                 s.pressureAffectsOpacity = true
-            }),
-            BuiltInBrush(category: "Peinture", name: "Huile", settings: preset(radius: 2.5, hardness: 0.8, spacing: 0.03) { s in
-                s.name = "Huile"
-                s.shape = oilBristles
-                s.followStroke = true
-                s.shapeRotationDegrees = 90
-                s.rendering = .intenseGlaze
-                s.flow = 0.45
-                s.pressureFlowAmount = 0.7
-                s.pressureSizeAmount = 0.5
-                s.sizeJitter = 0.1
-                setGrain(&s, paper, scale: 6, depth: 0.4)
-            }),
-            BuiltInBrush(category: "Peinture", name: "Gouache", settings: preset(radius: 3, hardness: 0.65, spacing: 0.05) { s in
-                s.name = "Gouache"
-                s.shape = roundBristles
-                s.rotationJitter = .pi
-                s.pressureSizeAmount = 0.5
-                s.flow = 0.85
-                s.pressureFlowAmount = 0.4
-                setGrain(&s, paper, scale: 9, depth: 0.3)
-            }),
-            BuiltInBrush(category: "Peinture", name: "Brosse plate", settings: preset(radius: 2.5, hardness: 0.8, spacing: 0.03, opacity: 0.95) { s in
-                s.name = "Brosse plate"
-                s.shape = flatBristles
-                s.followStroke = true
-                s.shapeRotationDegrees = 90
-                s.pressureSizeAmount = 0.4
-                s.flow = 0.8
-                s.pressureFlowAmount = 0.6
-                setGrain(&s, paper, scale: 5, depth: 0.35)
             }),
             // MARK: Ciel
             BuiltInBrush(category: "Ciel", name: "Lueur", settings: preset(radius: 3, hardness: 0, spacing: 0.08, opacity: 0.35) { s in

@@ -103,6 +103,22 @@ public final class StackCanvas {
     private var predictionTiles = Set<TileCoord>()
     private var predicted: [SphericalDab] = []
     private var lastCommands: (any MTLCommandBuffer)?
+    /// Humidité de la peinture du calque peint (voir `WetMap`), et sa copie GPU ; créées au premier trait à médium.
+    public private(set) var wetMap: WetMap?
+    private var wetTexture: (any MTLTexture)?
+    /// Dabs du trait en cours (la carte d'humidité est mouillée d'après eux à la fin).
+    private var strokeDabs: [SphericalDab] = []
+    /// Tuiles touchées par le trait en cours (relues à la fin) ; `strokeTiles` comprend aussi celles du lavis prolongé.
+    private var penTiles = Set<TileCoord>()
+    /// Lavis d'aquarelle encore mouillé : un trait du même pinceau posé avant `until` (horloge de la toile) le prolonge
+    /// (même masque, même couleur, même original), et les deux se fondent sans bord entre eux.
+    private struct Wash {
+        var layerID: UUID
+        var style: StrokeStyle
+        var until: Float
+    }
+    private var wash: Wash?
+    private var continuesWash = false
 
     public init(stack: LayerStack, device: (any MTLDevice)?, maxDisplayWidth: Int = 8192) {
         self.stack = stack
@@ -133,6 +149,7 @@ public final class StackCanvas {
         precondition(newStack.width == stack.width && newStack.height == stack.height,
                      "toile de taille différente : créer un nouveau StackCanvas")
         cancelStroke()
+        wash = nil
         stack = newStack
         activeID = newStack.items.last { !$0.isGroup }!.id
         paintingMask = false
@@ -145,6 +162,9 @@ public final class StackCanvas {
 
     /// Des pixels d'un calque (ou masque) ont changé hors pinceau (annuler, rétablir…).
     public func invalidate(_ tiles: some Sequence<TileCoord>, layerID: UUID) {
+        // Pixels remplacés (annuler…) : le lavis s'arrête et la peinture de ces tuiles est sèche.
+        wash = nil
+        if let wetMap, wetMap.layerID == layerID { uploadWet(wetMap.dry(tiles)) }
         if usesFastPath, layerID == stack.item(activeID)?.layer?.id {
             activeDirty.formUnion(tiles)
         } else {
@@ -167,10 +187,28 @@ public final class StackCanvas {
         guard let target = paintTarget else { return }
         stroking = true
         strokeLayer = target
-        strokeTiles = []
-        strokeStyle = style
-        strokeBuffer = style == nil ? nil : StrokeBuffer()
         cpuStroke = !usesFastPath || forceCPU
+        let wet = style.map { $0.watercolor != nil || $0.medium != nil || $0.dryTime > 0 } ?? false
+        if wet { prepareWet(for: target) }
+        // Aquarelle posée sur le lavis encore mouillé du même pinceau : elle s'y fond.
+        continuesWash = false
+        if let style, let current = wash, gpuStroke, style.mode == .paint, current.layerID == target.id,
+           style.clock < current.until, let water = style.watercolor, let old = current.style.watercolor, water.sameWash(as: old) {
+            continuesWash = true
+        } else {
+            wash = nil
+            strokeTiles = []
+        }
+        penTiles = []
+        strokeDabs = []
+        if continuesWash, let style, var kept = wash?.style {
+            // Le lavis garde son tirage et ses réglages : ses parties déjà peintes ne bougent pas.
+            kept.clock = style.clock
+            strokeStyle = kept
+        } else {
+            strokeStyle = style
+        }
+        strokeBuffer = style == nil ? nil : StrokeBuffer(wet: wet ? wetMap : nil)
         if cpuStroke { target.beginOperation() }
         if gpuStroke, let style, let brush, let active {
             let width = active.texture.width, height = active.texture.height
@@ -179,7 +217,39 @@ public final class StackCanvas {
                 strokeOriginalTexture = brush.makeStrokeTexture(width: width, height: height)
             }
             if style.varyingColor, strokeColorTexture == nil { strokeColorTexture = brush.makeStrokeTexture(width: width, height: height) }
+            if wet, wetTexture == nil, let wetMap {
+                wetTexture = brush.makeWetTexture(canvasWidth: wetMap.canvasWidth, canvasHeight: wetMap.canvasHeight)
+                uploadWet(wetMap.wetTiles)
+            }
         }
+    }
+
+    /// Carte d'humidité du calque `target`, créée au besoin ; passer à un autre calque sèche toute la peinture.
+    private func prepareWet(for target: TiledLayer) {
+        if wetMap == nil { wetMap = WetMap(canvasWidth: stack.width, canvasHeight: stack.height) }
+        guard let wetMap, wetMap.layerID != target.id else { return }
+        uploadWet(wetMap.dryAll())
+        wetMap.layerID = target.id
+        wash = nil
+    }
+
+    /// Recopie ces tuiles de la carte d'humidité sur le GPU.
+    private func uploadWet(_ tiles: Set<TileCoord>) {
+        guard !tiles.isEmpty, let wetMap, let wetTexture, let brush else { return }
+        waitForGPU()
+        brush.upload(wetMap, tiles: tiles, into: wetTexture)
+    }
+
+    /// Humidité de la peinture du calque peint dans la direction `d`, à l'instant `clock` (0 = sèche).
+    public func wetness(at d: Vec3, clock: Float) -> Float {
+        guard let wetMap, let target = paintTarget, wetMap.layerID == target.id else { return 0 }
+        return wetMap.wetness(at: d, now: clock)
+    }
+
+    /// Sèche d'un coup toute la peinture (et arrête le lavis en cours).
+    public func dryAll() {
+        wash = nil
+        if let wetMap { uploadWet(wetMap.dryAll()) }
     }
 
     /// Anticipation : dabs des touches prédites du Pencil, montrés à la prochaine image seulement (remplacés par les
@@ -195,7 +265,7 @@ public final class StackCanvas {
         if let brush, let active, let style = strokeStyle, let mask = strokeMaskTexture, let original = strokeOriginalTexture {
             brush.revertPrediction(tiles: predictionTiles, known: strokeTiles, style: style, space: blendSpace, alphaLock: alphaLocked,
                                    layer: active.texture, original: original, mask: mask, color: strokeColorTexture,
-                                   commandBuffer: commands)
+                                   wet: wetTexture, commandBuffer: commands)
             activeTextureChanged(predictionTiles)
         }
         predictionTiles = []
@@ -213,8 +283,8 @@ public final class StackCanvas {
         guard let scratch = predictionMaskTexture else { return }
         predictionTiles = brush.encodePrediction(predicted, style: style, space: blendSpace, alphaLock: alphaLocked,
                                                  layer: active.texture, original: original, mask: mask, color: strokeColorTexture,
-                                                 scratchMask: scratch, scratchColor: predictionColorTexture, known: strokeTiles,
-                                                 commandBuffer: commands)
+                                                 scratchMask: scratch, scratchColor: predictionColorTexture, wet: wetTexture,
+                                                 known: strokeTiles, commandBuffer: commands)
         activeTextureChanged(predictionTiles)
     }
 
@@ -234,6 +304,7 @@ public final class StackCanvas {
 
     public func add(_ dabs: [SphericalDab]) {
         guard stroking, let target = strokeLayer, !dabs.isEmpty else { return }
+        if (strokeStyle?.dryTime ?? 0) > 0 { strokeDabs.append(contentsOf: dabs) }
         if gpuStroke {
             pending.append(contentsOf: dabs)
         } else {
@@ -252,7 +323,9 @@ public final class StackCanvas {
     /// Repeint tout le trait à masque en cours avec ces dabs (effilement de fin calculé au lever) : les tuiles touchées
     /// reviennent à leur état d'avant le trait, le masque est vidé, puis les dabs sont reposés.
     public func replaceStroke(with dabs: [SphericalDab]) {
-        guard stroking, let target = strokeLayer, let style = strokeStyle else { return }
+        // Un trait qui prolonge un lavis ne peut pas être repeint seul (le masque est commun).
+        guard stroking, !continuesWash, let target = strokeLayer, let style = strokeStyle else { return }
+        if style.dryTime > 0 { strokeDabs = dabs }
         let lock = !paintingMask && stack.item(activeID)?.alphaLock == true
         if gpuStroke {
             guard let brush, let active, let queue, let mask = strokeMaskTexture, let original = strokeOriginalTexture,
@@ -261,9 +334,11 @@ public final class StackCanvas {
             revertPrediction(into: commands)
             flushPending(into: commands)
             brush.resetStroke(tiles: strokeTiles, layer: active.texture, original: original, mask: mask, commandBuffer: commands)
-            strokeTiles.formUnion(brush.encodeStroke(dabs, style: style, space: blendSpace, alphaLock: lock, layer: active.texture,
-                                                     original: original, mask: mask, color: strokeColorTexture, known: strokeTiles,
-                                                     commandBuffer: commands))
+            let touched = brush.encodeStroke(dabs, style: style, space: blendSpace, alphaLock: lock, layer: active.texture,
+                                             original: original, mask: mask, color: strokeColorTexture, wet: wetTexture,
+                                             known: strokeTiles, commandBuffer: commands)
+            strokeTiles.formUnion(touched)
+            penTiles.formUnion(touched)
             commands.commit()
             lastCommands = commands
             activeTextureChanged(strokeTiles)
@@ -306,6 +381,7 @@ public final class StackCanvas {
                                          layer: active.texture, snapshot: snapshot, commandBuffer: commands)
         pendingSmudge = []
         strokeTiles.formUnion(touched)
+        penTiles.formUnion(touched)
         activeTextureChanged(touched)
     }
 
@@ -415,8 +491,21 @@ public final class StackCanvas {
         stroking = false
         strokeLayer = nil
         strokeBuffer = nil
-        defer { strokeStyle = nil }
-        guard gpuStroke, let active, let queue else { return (target.id, target.endOperation()) }
+        let style = strokeStyle
+        let dabs = strokeDabs
+        strokeDabs = []
+        defer {
+            strokeStyle = nil
+            // La peinture posée mouille la carte (elle sèchera dans `dryTime` secondes).
+            if let style, style.dryTime > 0, let wetMap, !dabs.isEmpty {
+                uploadWet(wetMap.commit(dabs, now: style.clock, dryTime: style.dryTime))
+            }
+        }
+        guard gpuStroke, let active, let queue else {
+            wash = nil
+            penTiles = []
+            return (target.id, target.endOperation())
+        }
 
         if let commands = queue.makeCommandBuffer() {
             predicted = []
@@ -427,8 +516,15 @@ public final class StackCanvas {
         }
         waitForGPU()
         target.beginOperation()
-        target.replaceTiles(strokeTiles.map { (coord: $0, bytes: active.readTile($0)) })
-        strokeTiles = []
+        target.replaceTiles(penTiles.map { (coord: $0, bytes: active.readTile($0)) })
+        penTiles = []
+        // Aquarelle : le lavis reste ouvert tant qu'il est mouillé (ses tuiles gardent masque, couleur et original).
+        if let style, style.mode == .paint, style.watercolor != nil, style.dryTime > 0 {
+            wash = Wash(layerID: target.id, style: style, until: style.clock + style.dryTime)
+        } else {
+            wash = nil
+            strokeTiles = []
+        }
         return (target.id, target.endOperation())
     }
 
@@ -439,6 +535,9 @@ public final class StackCanvas {
         strokeLayer = nil
         strokeBuffer = nil
         strokeStyle = nil
+        strokeDabs = []
+        penTiles = []
+        wash = nil
         if gpuStroke {
             pending = []
             pendingSmudge = []
@@ -727,12 +826,13 @@ public final class StackCanvas {
         let touched: Set<TileCoord>
         if let style = strokeStyle, let mask = strokeMaskTexture, let original = strokeOriginalTexture {
             touched = brush.encodeStroke(pending, style: style, space: blendSpace, alphaLock: lock, layer: active.texture,
-                                         original: original, mask: mask, color: strokeColorTexture, known: strokeTiles,
-                                         commandBuffer: commands)
+                                         original: original, mask: mask, color: strokeColorTexture, wet: wetTexture,
+                                         known: strokeTiles, commandBuffer: commands)
         } else {
             touched = brush.encode(pending, space: blendSpace, alphaLock: lock, into: active.texture, commandBuffer: commands)
         }
         strokeTiles.formUnion(touched)
+        penTiles.formUnion(touched)
         pending = []
         activeTextureChanged(touched)
     }

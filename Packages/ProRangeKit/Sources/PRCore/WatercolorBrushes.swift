@@ -7,7 +7,8 @@ extension BuiltInBrushes {
 
     private static func watercolor(_ name: String, radius: Double, strength: Double,
                                    _ edit: (inout BrushSettings) -> Void) -> BuiltInBrush {
-        var s = BrushSettings(radiusDegrees: radius, opacity: 1, hardness: 0, spacing: 0.1,
+        // Bord assez net : la tache s'étale seulement dans le mouillé (voir `WetSurface`).
+        var s = BrushSettings(radiusDegrees: radius, opacity: 1, hardness: 0.55, spacing: 0.1,
                               pressureAffectsSize: true, pressureAffectsOpacity: false, minimumSize: 0.1)
         s.name = name
         s.waterStrength = strength
@@ -35,6 +36,8 @@ extension BuiltInBrushes {
             watercolor("Lavis", radius: 4, strength: 0.5) { _ in },
             // Papier déjà mouillé : la couleur fuse, aucun bord.
             watercolor("Mouillé sur mouillé", radius: 6, strength: 0.5) { s in
+                s.hardness = 0.2
+                s.waterSpread = 1
                 s.waterSoftness = 0.9
                 s.waterWobble = 0.9
                 s.waterEdge = 0.1
@@ -75,6 +78,15 @@ extension BuiltInBrushes {
                 s.waterBlooms = 1
                 s.waterEdge = 0.8
                 s.waterFlow = 1
+            },
+            // Pinceau gorgé d'eau sur une feuille droite : le trop-plein coule vers le bas.
+            watercolor("Coulures", radius: 4, strength: 0.55) { s in
+                s.drips = 0.8
+                s.flow = 0.16
+                s.waterFlow = 1
+                s.waterEdge = 0.7
+                s.waterBlooms = 0.3
+                s.waterSpread = 0.8
             },
             // Couche très diluée et régulière, à superposer.
             watercolor("Glacis", radius: 7, strength: 0.24) { s in

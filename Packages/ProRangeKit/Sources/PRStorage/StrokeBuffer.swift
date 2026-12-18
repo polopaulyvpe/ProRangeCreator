@@ -9,13 +9,23 @@ public final class StrokeBuffer {
     /// Pixels bruts de la tuile au premier passage du trait (format du calque).
     var originals: [TileCoord: [UInt8]] = [:]
 
-    public init() {}
+    /// Carte d'humidité lue par les pinceaux à médium (étalement dans le mouillé, auréoles, mélange) ; nil = tout est sec.
+    public var wet: WetMap?
+
+    public init(wet: WetMap? = nil) {
+        self.wet = wet
+    }
 
     public var touchedTiles: Set<TileCoord> { Set(originals.keys) }
 
     /// Masque d'un texel (zéro hors du trait) : pour les tests.
     public func mask(at coord: TileCoord, index: Int) -> SIMD4<Float> {
         masks[coord].map { Self.widen($0[index]) } ?? .zero
+    }
+
+    /// Couleur d'un texel (zéro hors du trait) : pour les tests.
+    public func color(at coord: TileCoord, index: Int) -> SIMD4<Float> {
+        colors[coord].map { Self.widen($0[index]) } ?? .zero
     }
 
     @inline(__always)
