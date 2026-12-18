@@ -247,7 +247,9 @@ public enum PaintSurface {
         let warpOver = (Int32(i) &+ Int32(j)) & 1 == 0
         let warp = 0.8 + 0.3 * SpaceNoise.noise(SIMD3<Float>(i * 1.37 + 0.5, v * 0.21, 5.1 + plane * 13))
         let weft = 0.8 + 0.3 * SpaceNoise.noise(SIMD3<Float>(u * 0.19, j * 1.29 + 0.5, 9.7 + plane * 13))
-        let top = warpOver ? profile(dx) * arch(dy) * warp : profile(dy) * arch(dx) * weft
+        // Chaque croisement a sa hauteur : une peinture mince accroche des sommets épars, pas une grille régulière.
+        let knot = 0.55 + 0.6 * BristleTip.unit(Int32(i), Int32(j), Int32(plane) &+ 91)
+        let top = (warpOver ? profile(dx) * arch(dy) * warp : profile(dy) * arch(dx) * weft) * knot
         let under = warpOver ? profile(dy) * 0.4 * weft : profile(dx) * 0.4 * warp
         let fuzz = 0.07 * SpaceNoise.noise(SIMD3<Float>(u * 4.4, v * 4.4, 2.2 + plane * 13))
         return min(1, max(0, max(top, under) * 0.9 + fuzz + 0.05))
@@ -357,7 +359,7 @@ public struct MediumStyle: Sendable, Equatable {
         let level = 1 - 1.2 * thick + 0.3 * patch
         // La peinture accroche la toile et les crêtes des poils : un pinceau qui se vide laisse des traînées dans le sens
         // du geste, cassées par le tissage.
-        let surface = 0.5 + (height - 0.5) * canvasDepth * 0.75 + 0.5 * (m.z - 0.75)
+        let surface = 0.5 + (height - 0.5) * canvasDepth * 0.55 + 0.7 * (m.z - 0.72)
         let cover = Self.step(level - 0.3, level + 0.3, surface) * m.y
         let alpha = min(1, max(0, cover * min(1, thick * 3))) * opacity
         var color = c

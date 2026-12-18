@@ -48,13 +48,14 @@ extension BuiltInBrushes {
                 s.hardness = 0.95
                 s.pressureSizeAmount = 0.15
             },
-            // Couche mince et transparente sur la peinture sèche.
+            // Couche mince et transparente sur la peinture sèche : beaucoup de médium, peu de pigment. Elle couvre sans
+            // trou (le médium remplit la toile) et laisse voir dessous.
             paint(oilCategory, "Glacis", medium: .oil, radius: 4) { s in
                 s.paintFlatBrush = false
                 s.paintBristles = 32
                 s.paintBristleStrength = 0.35
-                s.paintBody = 0.45
-                s.opacity = 0.4
+                s.paintBody = 1.1
+                s.opacity = 0.35
                 s.paintPickup = 0.3
                 s.paintRelief = 0.2
                 s.paintLoadLength = 40

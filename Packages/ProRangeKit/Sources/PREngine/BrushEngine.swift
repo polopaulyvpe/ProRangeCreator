@@ -774,7 +774,8 @@ public final class BrushEngine {
         bool warpOver = ((int(i) + int(j)) & 1) == 0;
         float warp = 0.8 + 0.3 * waterNoise(float3(i * 1.37 + 0.5, v * 0.21, 5.1 + plane * 13.0));
         float weft = 0.8 + 0.3 * waterNoise(float3(u * 0.19, j * 1.29 + 0.5, 9.7 + plane * 13.0));
-        float top = warpOver ? weaveProfile(dx) * weaveArch(dy) * warp : weaveProfile(dy) * weaveArch(dx) * weft;
+        float knot = 0.55 + 0.6 * mediumUnit(int(i), int(j), int(plane) + 91);
+        float top = (warpOver ? weaveProfile(dx) * weaveArch(dy) * warp : weaveProfile(dy) * weaveArch(dx) * weft) * knot;
         float under = warpOver ? weaveProfile(dy) * 0.4 * weft : weaveProfile(dx) * 0.4 * warp;
         float fuzz = 0.07 * waterNoise(float3(u * 4.4, v * 4.4, 2.2 + plane * 13.0));
         return clamp(max(top, under) * 0.9 + fuzz + 0.05, 0.0, 1.0);
@@ -823,7 +824,7 @@ public final class BrushEngine {
         float patchScale = 3.0 * pitch;
         float patch = waterFbm(d / patchScale, 1.0, 71.0, 3, stroke.medium2.w / patchScale);
         float level = 1.0 - 1.2 * thick + 0.3 * patch;
-        float surface = 0.5 + (height - 0.5) * stroke.medium2.x * 0.75 + 0.5 * (m.z - 0.75);
+        float surface = 0.5 + (height - 0.5) * stroke.medium2.x * 0.55 + 0.7 * (m.z - 0.72);
         float cover = waterStep(level - 0.3, level + 0.3, surface) * m.y;
         float alpha = clamp(cover * min(1.0, thick * 3.0), 0.0, 1.0) * stroke.medium0.w;
         float3 color = c;
