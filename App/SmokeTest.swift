@@ -1,5 +1,6 @@
 #if DEBUG
 import PRCore
+import PRImaging
 import PRStorage
 import SwiftUI
 
@@ -11,7 +12,8 @@ enum SmokeTest {
 
     static func run(_ session: CanvasSession) async {
         say("début")
-        session.createProject(width: 2048)
+        // 4K : les détails des médiums (poils, grain, auréoles) se voient sur l'image de la toile récupérée par la CI.
+        session.createProject(width: 4096)
         var found: CanvasMTKView?
         for _ in 0..<50 where found == nil {
             try? await Task.sleep(for: .milliseconds(200))
@@ -40,6 +42,12 @@ enum SmokeTest {
         }
         // Le temps des coulures et d'une image de l'écran.
         try? await Task.sleep(for: .seconds(4))
+        // Toile entière, dépliée, pour juger le rendu (récupérée par scripts/smoke-test.sh dans Library/Caches de l'app).
+        if let rgba = session.renderUnfolded(width: 4096, height: 2048) {
+            TimelapseRecorder.writeJPEG(rgba, width: 4096, height: 2048,
+                                        to: URL.cachesDirectory.appendingPathComponent("essai-toile.jpg"))
+            say("image de la toile écrite")
+        }
         say("gomme")
         session.tool = .eraser
         await view.smokeStroke(y: 0, from: 0.65, to: 0.9)

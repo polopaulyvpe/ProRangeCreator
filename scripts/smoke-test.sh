@@ -35,6 +35,12 @@ essai() {
   done
   xcrun simctl terminate "$device" "$bundle" > /dev/null 2>&1
   wait "$runner" 2> /dev/null
+  # Image de la toile peinte, écrite par l'app (App/SmokeTest.swift).
+  local data
+  data=$(xcrun simctl get_app_container "$device" "$bundle" data 2> /dev/null)
+  if [ -n "$data" ] && [ -f "$data/Library/Caches/essai-toile.jpg" ]; then
+    mv "$data/Library/Caches/essai-toile.jpg" "${log%.txt}-toile.jpg"
+  fi
   tail -n 60 "$log"
   grep -q "SMOKE FIN" "$log"
 }

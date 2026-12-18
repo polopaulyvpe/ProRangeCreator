@@ -22,7 +22,7 @@ extension CanvasSession {
     /// Retour à la galerie : le projet est enregistré (avec sa vignette) avant.
     func returnToGallery() {
         strokeCancelled()
-        if hasUnsavedChanges { saveProject(silently: true) }
+        if hasUnsavedChanges { saveProject(silently: true, thumbnailNow: true) }
         showingGallery = true
     }
 

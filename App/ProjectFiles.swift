@@ -108,7 +108,8 @@ extension CanvasSession {
     /// Enregistre dans le fichier du projet (créé au premier enregistrement, renommé si le nom a changé),
     /// avec la vignette de la galerie et le timelapse.
     /// `inBackground` : l'app va être suspendue, la vignette est écrite tout de suite.
-    func saveProject(silently: Bool = false, inBackground: Bool = false) {
+    /// `thumbnailNow` : la galerie va s'ouvrir, la vignette est écrite tout de suite aussi.
+    func saveProject(silently: Bool = false, inBackground: Bool = false, thumbnailNow: Bool = false) {
         strokeCancelled()
         // Le contenu d'une transformation en cours est découpé du calque : il est recollé avant d'enregistrer.
         applyTransform()
@@ -121,7 +122,7 @@ extension CanvasSession {
             try ProjectPackage.save(stack: stack, to: url, createdAt: projectCreatedAt, bookmarks: bookmarks, perspective: perspective,
                                      timeline: timeline)
             // Vignette de la galerie, rendue à l'enregistrement seulement (pas après chaque opération).
-            writeThumbnail(for: url, now: inBackground)
+            writeThumbnail(for: url, now: inBackground || thumbnailNow)
             projectURL = url
             // Le timelapse vit à côté du paquet : déplacé au premier enregistrement, jamais recopié ensuite. Un échec ici
             // n'empêche ni la vignette ni la suite de l'enregistrement.
@@ -150,10 +151,13 @@ extension CanvasSession {
         let url = project.appendingPathComponent(ProjectLibrary.thumbnailName)
         if now {
             TimelapseRecorder.writeJPEG(Self.encoded(halves), width: width, height: height, to: url)
+            Self.trace("vignette \(FileManager.default.fileExists(atPath: url.path) ? "écrite" : "NON écrite") tout de suite")
+            thumbnailRevision += 1
             return
         }
+        // Priorité haute : en priorité basse, l'écriture pouvait attendre plusieurs secondes pendant que la toile s'affiche.
         Task { [weak self] in
-            await Task.detached(priority: .utility) {
+            await Task.detached(priority: .userInitiated) {
                 TimelapseRecorder.writeJPEG(Self.encoded(halves), width: width, height: height, to: url)
             }.value
             Self.trace("vignette \(FileManager.default.fileExists(atPath: url.path) ? "écrite" : "NON écrite") : \(url.path)")
