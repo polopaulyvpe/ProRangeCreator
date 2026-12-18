@@ -216,6 +216,9 @@ public final class PanoramaRenderer {
         encoder.setFragmentTexture(layers.onion ?? emptyTexture, index: 5)
         encoder.setFragmentSamplerState(filtering == .linear ? linearSampler : nearestSampler, index: 0)
         encoder.setFragmentSamplerState(nearestSampler, index: 1)
+        // Lecture bicubique en gros plan, seulement avec le filtrage linéaire (affichage).
+        var smooth: UInt32 = filtering == .linear ? 1 : 0
+        encoder.setFragmentBytes(&smooth, length: MemoryLayout<UInt32>.size, index: 1)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
     }
 

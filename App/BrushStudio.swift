@@ -131,6 +131,8 @@ struct BrushStudioView: View {
     @Bindable var session: CanvasSession
     @Environment(\.dismiss) private var dismiss
     @State private var draft: BrushSettings
+    /// Aperçu à taille fixe, calculé à côté (voir `previewSection`).
+    @State private var previewImage: CGImage?
     @State private var group: StudioGroup = .tip
     @State private var clearToken = 0
     @State private var importing: (asGrain: Bool, invert: Bool)?
@@ -776,8 +778,22 @@ struct BrushStudioView: View {
 
     private var previewSection: some View {
         StudioCard {
-            if let image = FlatBrushPainter.preview(draft, width: 300, height: 120, radiusPixels: 24) {
-                Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fit)
+            Group {
+                if let previewImage {
+                    Image(decorative: previewImage, scale: 1).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
+                } else {
+                    Color.clear.aspectRatio(2.5, contentMode: .fit)
+                }
+            }
+            // Net sur l'écran Retina, et calculé à côté juste après le dernier réglage : le curseur reste fluide.
+            .task(id: draft) {
+                try? await Task.sleep(for: .milliseconds(60))
+                guard !Task.isCancelled else { return }
+                let settings = draft
+                let made = await Task.detached(priority: .userInitiated) {
+                    FlatBrushPainter.preview(settings, width: 600, height: 240, radiusPixels: 48).map { PreviewImage(image: $0) }
+                }.value
+                if !Task.isCancelled, let made { previewImage = made.image }
             }
             Text("Aperçu à taille fixe ; la zone d'essai montre la taille réelle.")
                 .font(.caption).foregroundStyle(.white.opacity(0.5))

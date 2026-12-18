@@ -75,6 +75,34 @@ enum PanoramaShaders {
         return float2(atan2(d.x, -d.z) / (2.0 * PI) + 0.5, acos(clamp(d.y, -1.0, 1.0)) / PI);
     }
 
+    /// Lecture bicubique (Catmull-Rom) en gros plan : les bords du trait restent nets et lisses, sans marches d'escalier
+    /// ni flou bilinéaire. Cinq lectures bilinéaires (les quatre coins, de poids infime, sont laissés et le reste
+    /// renormalisé). Passe exactement par les texels ; dépassements bornés (alpha prémultiplié).
+    static float4 sampleBicubic(texture2d<float> tex, sampler s, float2 uv) {
+        float2 size = float2(tex.get_width(), tex.get_height());
+        float2 p = uv * size;
+        float2 t1 = floor(p - 0.5) + 0.5;
+        float2 f = p - t1;
+        float2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+        float2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+        float2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+        float2 w3 = f * f * (-0.5 + 0.5 * f);
+        float2 w12 = w1 + w2;
+        float2 t0 = (t1 - 1.0) / size;
+        float2 t3 = (t1 + 2.0) / size;
+        float2 t12 = (t1 + w2 / w12) / size;
+        float a = w12.x * w0.y, b = w0.x * w12.y, c = w12.x * w12.y, d = w3.x * w12.y, e = w12.x * w3.y;
+        float4 r = tex.sample(s, float2(t12.x, t0.y), level(0.0)) * a
+                 + tex.sample(s, float2(t0.x, t12.y), level(0.0)) * b
+                 + tex.sample(s, t12, level(0.0)) * c
+                 + tex.sample(s, float2(t3.x, t12.y), level(0.0)) * d
+                 + tex.sample(s, float2(t12.x, t3.y), level(0.0)) * e;
+        r /= (a + b + c + d + e);
+        r.a = clamp(r.a, 0.0, 1.0);
+        r.rgb = max(r.rgb, float3(0.0));
+        return r;
+    }
+
     static float3 agxContrast(float3 x) {
         float3 x2 = x * x;
         float3 x4 = x2 * x2;
@@ -301,7 +329,8 @@ enum PanoramaShaders {
                                      texture2d<float> floatingTex [[texture(4)]],
                                      texture2d<float> onionTex [[texture(5)]],
                                      sampler s [[sampler(0)]],
-                                     sampler nearestS [[sampler(1)]]) {
+                                     sampler nearestS [[sampler(1)]],
+                                     constant uint& smoothFilter [[buffer(1)]]) {
         float morph = u.unfolded.w;
         float2 flatUV = unfoldedUV(in.ndc, u);
         float2 uv;
@@ -359,15 +388,16 @@ enum PanoramaShaders {
         }
         bool perceptual = u.layer.w < 0.5;
         // Dessous (papier et calques inférieurs déjà composés), puis calque actif avec son mode, puis dessus (tout en Normal).
-        // Très près (un pixel de la toile couvre au moins 3 pixels de l'écran) : pixels nets, sans lissage.
-        bool crisp = pixelAngle * 3.0 < texelAngle;
-        float4 c = crisp ? pano.sample(nearestS, uv) : pano.sample(s, uv, level(lod));
+        // Toile agrandie (un texel couvre plus d'un pixel de l'écran) : lecture bicubique, lisse et nette. Le filtrage au
+        // plus proche (tests au pixel près) garde la lecture simple.
+        bool magnified = smoothFilter != 0u && pixelAngle < texelAngle;
+        float4 c = magnified ? sampleBicubic(pano, s, uv) : pano.sample(s, uv, level(lod));
         if (u.layer.x > 0.0) {
-            float4 a = crisp ? active.sample(nearestS, activeUV) : active.sample(s, activeUV, level(lod));
+            float4 a = magnified ? sampleBicubic(active, s, activeUV) : active.sample(s, activeUV, level(lod));
             c = compositeLayer(c, a, int(u.layer.y), u.layer.x, perceptual);
         }
         if (u.layer.z > 0.5) {
-            c = compositeLayer(c, crisp ? above.sample(nearestS, uv) : above.sample(s, uv, level(lod)), 0, 1.0, perceptual);
+            c = compositeLayer(c, magnified ? sampleBicubic(above, s, uv) : above.sample(s, uv, level(lod)), 0, 1.0, perceptual);
         }
         // Arrière-plan : sa couleur, ou un damier gris quand il est caché (alpha nul).
         // Sortie brute (aperçu d'éclairage, mesures) : radiance linéaire, papier compris, sans exposition ni courbe.

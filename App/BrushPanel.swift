@@ -7,8 +7,9 @@ import SwiftUI
 @MainActor
 enum StrokePreview {
     private static var cache: [String: CGImage] = [:]
-    static let width = 280
-    static let height = 52
+    /// À la taille de la case sur l'écran Retina (deux colonnes dans un panneau de 560 points) : ni flou ni pixels.
+    static let width = 600
+    static let height = 112
 
     static func image(id: String, settings: BrushSettings) -> CGImage? {
         if let cached = cache[id] { return cached }
@@ -25,10 +26,12 @@ enum StrokePreview {
         cache["mes/\(url.lastPathComponent)"] = nil
     }
 
-    /// Même calcul que la toile (`FlatBrushPainter`), rayon de 15 pixels (22 pour un tampon).
+    /// Même calcul que la toile (`FlatBrushPainter`), rayon de 32 pixels (46 pour un tampon).
     static func render(_ s: BrushSettings) -> CGImage? {
-        FlatBrushPainter.preview(s, width: width, height: height, radiusPixels: s.spacing >= 10 ? 22 : 15)
+        FlatBrushPainter.preview(s, width: width, height: height, radiusPixels: radiusPixels(s))
     }
+
+    static func radiusPixels(_ s: BrushSettings) -> Double { s.spacing >= 10 ? 46 : 32 }
 }
 
 /// Aperçu d'un trait, dessiné hors du fil principal (une case grise le temps du calcul).
@@ -40,7 +43,7 @@ struct BrushStrokePreview: View {
     var body: some View {
         Group {
             if let image {
-                Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fit)
+                Image(decorative: image, scale: 1).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
             } else {
                 RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.06))
                     .aspectRatio(CGFloat(StrokePreview.width) / CGFloat(StrokePreview.height), contentMode: .fit)

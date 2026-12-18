@@ -62,10 +62,10 @@ struct FlatBrushPainter {
         var style = settings.strokeStyle(color: .one, mode: .paint, seed: seed)
         // Aperçu plus petit que la toile : le grain du papier reste visible (au moins deux pixels et demi).
         if let water = style.watercolor { style.watercolor?.paper = max(water.paper, Float(2.5 / pixelsPerRadian)) }
-        // De même pour la toile tissée (trois pixels et demi) et le grain du papier à dessin.
+        // De même pour la toile tissée (quatre pixels) et le grain du papier à dessin (deux pixels et demi), comme sur la toile.
         if let medium = style.medium {
-            style.medium?.canvas = max(medium.canvas, Float(3.5 / pixelsPerRadian))
-            style.medium?.tooth = max(medium.tooth, Float(1.6 / pixelsPerRadian))
+            style.medium?.canvas = max(medium.canvas, Float(4 / pixelsPerRadian))
+            style.medium?.tooth = max(medium.tooth, Float(2.5 / pixelsPerRadian))
         }
         return style
     }

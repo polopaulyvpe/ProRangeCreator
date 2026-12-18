@@ -36,7 +36,7 @@ gh run view --log-failed
 | `PaintDynamicsTests` | Couleur par texel du masque (texel vierge exact, glacis plein recouvert selon la force du tampon) ; dynamique de couleur (neutre, couleur secondaire par la pression, assombrir, demi-tour de teinte) ; mélange humide (sans dilution rien ne se passe ; le tirage prend la couleur de la toile, toile vide sans effet, dilution et charge) ; azimut, rondeur, bavure, dégradé ; azimut interpolé par le plus court chemin |
 
 | `FileFormatTests` (PRImaging) | DDS : BC1 (couleurs, trous), BC7 et BC6H unis, pixels simples, cubemap en demi-flottants, fichier coupé ou format inconnu refusés ; cubemap de jeu retourné ; Radiance : orientations et ancienne compression ; PFM |
-| `PaintMediaTests` (PRCore) | Bleu + jaune = vert (mélange pigmentaire), extrémités, gris neutre et HDR gardés ; sillons des poils, pinceau vide qui se casse, une touffe par texel au plus ; aquarelle mélangée par masse ; tache étalée seulement sur papier mouillé, en franges ; séchage ; mine dure plus claire et saturation du graphite, grain du papier ; peinture épaisse couvrante, mélange au frais seulement ; coulures vers le bas, déterministes ; pinceaux livrés à médium |
+| `PaintMediaTests` (PRCore) | Bleu + jaune = vert (mélange pigmentaire), extrémités, gris neutre et HDR gardés ; sillons des poils, pinceau vide qui se casse, une touffe pour 2,2 texels au plus ; aquarelle mélangée par masse ; tache étalée seulement sur papier mouillé, en franges ; séchage ; mine dure plus claire et saturation du graphite, grain du papier ; peinture épaisse couvrante, mélange au frais seulement ; coulures vers le bas, déterministes ; pinceaux livrés à médium |
 | `WetMapTests` (PRStorage) | Le trait mouille la carte puis sèche ; un trait récent prolonge, un ancien ne raccourcit pas ; annuler sèche ; la gomme ne mouille pas ; huile qui reprend le rouge frais dessous et couvre le sec |
 | `MediumGPUTests` (PREngine) | **Aquarelle sur papier mouillé (étalement, auréoles, masse de pigment), huile à poils, peinture ronde et graphite : GPU contre CPU** |
 | `WatercolorTests` (PRCore) | Bord plus foncé que l'intérieur, motif qui ne se répète pas, un tirage par trait sur le même papier ; scènes d'exemple sans trou ni valeur impossible |
@@ -55,7 +55,7 @@ Animation et performances (PRCore) : `AnimationTests` (ligne de temps et plage, 
 
 | Suite | Vérifie |
 |---|---|
-| `PanoramaRendererTests` | Compilation du shader ; vue dépliée identique à la texture au pixel près ; vue sphère conforme aux directions CPU, couture comprise (moins de 2 % d'écarts d'un texel aux frontières) ; valeurs affichées dans [0, 1] pour les quatre courbes à +6 EV |
+| `PanoramaRendererTests` | Compilation du shader ; vue dépliée identique à la texture au pixel près ; gros plan lisse, sans marches (lecture bicubique) ; vue sphère conforme aux directions CPU, couture comprise (moins de 2 % d'écarts d'un texel aux frontières) ; valeurs affichées dans [0, 1] pour les quatre courbes à +6 EV |
 | `SelectionDisplayTests` | Hors sélection assombri dans le shader ; aperçu du contenu flottant déplacé |
 | `WarpAndGuidesTests` | Rotation GPU contre référence CPU, puis annulation exacte ; guides (horizon tracé, rien entre les lignes) ; aperçu de rotation dans le shader |
 | `DisplayTextureTests` | Réduction 2×, calque brut sans fond |

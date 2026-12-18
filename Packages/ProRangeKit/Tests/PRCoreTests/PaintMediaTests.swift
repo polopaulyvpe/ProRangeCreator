@@ -57,7 +57,7 @@ final class PaintMediaTests: XCTestCase {
         }
         XCTAssertLessThan(total.empty, total.full * 0.7, "un pinceau vide se casse")
         XCTAssertNil(full.texel(x: 0, y: 1.2), "hors du pinceau")
-        XCTAssertEqual(full.resolved(radiusTexels: 4).count, 3.6, accuracy: 1e-5, "pas plus d'une touffe par texel")
+        XCTAssertEqual(full.resolved(radiusTexels: 10).count, 4.5, accuracy: 1e-5, "pas plus d'une touffe pour 2,2 texels")
     }
 
     private func watercolorDab(_ color: SIMD3<Float>, spread: Float = 0, clock: Float = 0) -> SphericalDab {

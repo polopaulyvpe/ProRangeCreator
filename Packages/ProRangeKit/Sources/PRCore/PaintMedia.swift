@@ -88,11 +88,11 @@ public struct BristleTip: Sendable, Equatable {
         self.strength = strength
     }
 
-    /// Pas plus d'une touffe pour 1,1 texel : plus fins, les sillons scintilleraient. Calculé une fois sur le CPU, pour
-    /// le CPU comme pour le GPU.
+    /// Pas plus d'une touffe pour 2,2 texels : plus fins, les sillons crénelaient le trait (effet pixelisé). Calculé une
+    /// fois sur le CPU, pour le CPU comme pour le GPU.
     public func resolved(radiusTexels: Double) -> BristleTip {
         var tip = self
-        tip.count = max(2, min(count, Float(radiusTexels * 0.9)))
+        tip.count = max(2, min(count, Float(radiusTexels * 0.45)))
         return tip
     }
 
@@ -324,9 +324,11 @@ public struct MediumStyle: Sendable, Equatable {
     /// Opacité du graphite déposé sur `before`. Masque : x = frottement accumulé, y = pression la plus forte.
     /// La mine accroche les crêtes du papier ; plus on appuie, plus elle descend dans les creux. Repasser fonce jusqu'à
     /// la noirceur de la mine, sans la dépasser (le papier est saturé, la mine glisse).
-    public func graphite(before: SIMD4<Float>, mask m: SIMD4<Float>, color c: SIMD3<Float>, at d: SIMD3<Float>) -> (alpha: Float, sheen: Float) {
+    /// `pixel` : taille d'un texel ; le grain n'est jamais plus fin que deux texels et demi (sinon il crénèle).
+    public func graphite(before: SIMD4<Float>, mask m: SIMD4<Float>, color c: SIMD3<Float>, at d: SIMD3<Float>,
+                         pixel: Float = 0) -> (alpha: Float, sheen: Float) {
         let soft = min(1, max(0, grade))
-        let height = PaintSurface.tooth(d, scale: tooth)
+        let height = PaintSurface.tooth(d, scale: max(tooth, 2.5 * pixel))
         let a0 = before.w
         var same: Float = 0
         if a0 > 0.01 {
@@ -352,9 +354,11 @@ public struct MediumStyle: Sendable, Equatable {
                       pixel: Float, canvasHeight: Float? = nil) -> (color: SIMD3<Float>, alpha: Float) {
         let thick = m.x * body
         guard m.x > 0.002 else { return (c, 0) }
-        let height = canvasHeight ?? PaintSurface.canvas(d, pitch: canvas)
+        // Fils de la toile jamais plus fins que quatre texels : plus fins, ils crénelaient le trait.
+        let pitch = max(canvas, 4 * pixel)
+        let height = canvasHeight ?? PaintSurface.canvas(d, pitch: pitch)
         // Pression irrégulière du pinceau : la toile ne ressort pas partout pareil.
-        let patchScale = 3 * canvas
+        let patchScale = 3 * pitch
         let patch = SpaceNoise.fbm(d / patchScale, scale: 1, offset: 71, octaves: 3, cell: pixel / patchScale)
         let level = 1 - 1.2 * thick + 0.3 * patch
         // La peinture accroche la toile et les crêtes des poils : un pinceau qui se vide laisse des traînées dans le sens
@@ -503,7 +507,7 @@ extension StrokeMask {
             let laid = medium.paint(before: before, mask: m, color: rgb, at: d, wetness: wetness, pixel: pixel)
             return composite(before, alpha: laid.alpha, style: style, space: space, alphaLock: alphaLock, color: laid.color)
         case .graphite:
-            let laid = medium.graphite(before: before, mask: m, color: rgb, at: d)
+            let laid = medium.graphite(before: before, mask: m, color: rgb, at: d, pixel: pixel)
             return composite(before, alpha: laid.alpha, style: style, space: space, alphaLock: alphaLock, color: rgb * laid.sheen)
         }
     }

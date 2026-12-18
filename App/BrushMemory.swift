@@ -107,8 +107,8 @@ struct PreviewImage: @unchecked Sendable {
 
 extension StrokePreview {
     private static var diskFolder: URL {
-        // « v4 » : à changer quand le moteur dessine autrement (les anciens aperçus sont alors refaits). v4 : toile des médiums.
-        let url = URL.cachesDirectory.appendingPathComponent("Aperçus des pinceaux/v4", isDirectory: true)
+        // « v5 » : à changer quand le moteur dessine autrement (les anciens aperçus sont alors refaits). v5 : aperçus nets.
+        let url = URL.cachesDirectory.appendingPathComponent("Aperçus des pinceaux/v5", isDirectory: true)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
     }
@@ -123,14 +123,14 @@ extension StrokePreview {
         if let cached = cached(id) { return cached }
         let stable = !id.hasPrefix("mes/")
         let url = diskURL(id)
-        let width = StrokePreview.width, height = StrokePreview.height
+        let width = StrokePreview.width, height = StrokePreview.height, radius = StrokePreview.radiusPixels(settings)
         let made: PreviewImage? = await Task.detached(priority: .userInitiated) {
             if stable, let source = CGImageSourceCreateWithURL(url as CFURL, nil),
                let image = CGImageSourceCreateImageAtIndex(source, 0, nil) {
                 return PreviewImage(image: image)
             }
             guard let image = FlatBrushPainter.preview(settings, width: width, height: height,
-                                                       radiusPixels: settings.spacing >= 10 ? 22 : 15) else { return nil }
+                                                       radiusPixels: radius) else { return nil }
             if stable, let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) {
                 CGImageDestinationAddImage(destination, image, nil)
                 CGImageDestinationFinalize(destination)

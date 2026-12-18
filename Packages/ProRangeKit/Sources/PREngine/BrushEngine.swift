@@ -799,7 +799,7 @@ public final class BrushEngine {
     /// Graphite : opacité (x) et reflet (y), voir `MediumStyle.graphite`.
     static float2 graphiteDeposit(constant Stroke& stroke, float4 before, float4 m, float3 c, float3 d) {
         float soft = clamp(stroke.medium2.y, 0.0, 1.0);
-        float height = paperTooth(d, stroke.medium2.z);
+        float height = paperTooth(d, max(stroke.medium2.z, 2.5 * stroke.medium2.w));
         float a0 = before.w;
         float same = 0.0;
         if (a0 > 0.01) { same = clamp(1.0 - 4.0 * length(before.rgb / a0 - c), 0.0, 1.0); }
@@ -819,7 +819,7 @@ public final class BrushEngine {
     static float4 paintDeposit(constant Stroke& stroke, float4 before, float4 m, float3 c, float3 d, float wet) {
         if (m.x <= 0.002) { return float4(c, 0.0); }
         float thick = m.x * stroke.medium0.z;
-        float pitch = stroke.medium1.w;
+        float pitch = max(stroke.medium1.w, 4.0 * stroke.medium2.w);
         float height = canvasHeight(d, pitch);
         float patchScale = 3.0 * pitch;
         float patch = waterFbm(d / patchScale, 1.0, 71.0, 3, stroke.medium2.w / patchScale);
