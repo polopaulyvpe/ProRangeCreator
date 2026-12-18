@@ -46,7 +46,9 @@ enum SmokeTest {
         try? await Task.sleep(for: .seconds(1))
         // Vignettes de la galerie : enregistrées, puis relues comme le fait la galerie.
         say("rendu de la vignette : \(session.renderUnfoldedHalves(width: 64, height: 32) == nil ? "impossible" : "possible")")
+        say("modifications non enregistrées : \(session.hasUnsavedChanges), projet : \(session.projectURL?.lastPathComponent ?? "aucun")")
         session.returnToGallery()
+        say("enregistrement : \(session.fileMessage ?? "aucun message"), projet : \(session.projectURL?.lastPathComponent ?? "aucun")")
         try? await Task.sleep(for: .seconds(3))
         let projects = session.listProjects()
         guard !projects.isEmpty else {
@@ -56,6 +58,8 @@ enum SmokeTest {
         for project in projects {
             let url = project.url.appendingPathComponent(ProjectLibrary.thumbnailName)
             let exists = FileManager.default.fileExists(atPath: url.path)
+            let contents = (try? FileManager.default.contentsOfDirectory(atPath: project.url.path)) ?? []
+            say("projet \(project.url.lastPathComponent) : \(contents.sorted().joined(separator: ", "))")
             let image = await ProjectCard.load(url, size: 900)
             say("vignette \(project.name) : fichier \(exists ? "présent" : "absent"), image \(image.map { "\($0.width) × \($0.height)" } ?? "illisible")")
             guard image != nil else {

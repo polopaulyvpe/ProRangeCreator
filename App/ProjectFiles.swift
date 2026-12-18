@@ -120,11 +120,16 @@ extension CanvasSession {
             }
             try ProjectPackage.save(stack: stack, to: url, createdAt: projectCreatedAt, bookmarks: bookmarks, perspective: perspective,
                                      timeline: timeline)
-            // Le timelapse vit à côté du paquet : déplacé au premier enregistrement, jamais recopié ensuite.
-            try timelapseRecorder?.relocate(to: library.timelapseDirectory(for: url))
             // Vignette de la galerie, rendue à l'enregistrement seulement (pas après chaque opération).
             writeThumbnail(for: url, now: inBackground)
             projectURL = url
+            // Le timelapse vit à côté du paquet : déplacé au premier enregistrement, jamais recopié ensuite. Un échec ici
+            // n'empêche ni la vignette ni la suite de l'enregistrement.
+            do {
+                try timelapseRecorder?.relocate(to: library.timelapseDirectory(for: url))
+            } catch {
+                Self.trace("timelapse non déplacé : \(error)")
+            }
             projectName = url.deletingPathExtension().lastPathComponent
             hasUnsavedChanges = false
             UserDefaults.standard.set(url.lastPathComponent, forKey: Self.lastProjectKey)
@@ -138,7 +143,10 @@ extension CanvasSession {
     /// l'écriture se font à côté, pour ne pas retarder un trait.
     func writeThumbnail(for project: URL, now: Bool = false) {
         let width = Self.thumbnailWidth, height = Self.thumbnailWidth / 2
-        guard let halves = renderUnfoldedHalves(width: width, height: height) else { return }
+        guard let halves = renderUnfoldedHalves(width: width, height: height) else {
+            Self.trace("vignette : rendu impossible")
+            return
+        }
         let url = project.appendingPathComponent(ProjectLibrary.thumbnailName)
         if now {
             TimelapseRecorder.writeJPEG(Self.encoded(halves), width: width, height: height, to: url)
@@ -148,8 +156,19 @@ extension CanvasSession {
             await Task.detached(priority: .utility) {
                 TimelapseRecorder.writeJPEG(Self.encoded(halves), width: width, height: height, to: url)
             }.value
+            Self.trace("vignette \(FileManager.default.fileExists(atPath: url.path) ? "écrite" : "NON écrite") : \(url.path)")
             self?.thumbnailRevision += 1
         }
+    }
+
+    /// Trace de l'essai en simulateur (CI) ; rien en dehors.
+    static func trace(_ text: String) {
+        #if DEBUG
+        if SmokeTest.isRequested {
+            print("SMOKE \(text)")
+            fflush(nil)
+        }
+        #endif
     }
 
     static var thumbnailWidth: Int { 2048 }
