@@ -9,3 +9,5 @@ build/
 Payload/
 Models/
 *.ipa
+# Images de l'essai en simulateur téléchargées depuis la CI
+smoke/
