@@ -300,6 +300,8 @@ struct FlatBrushPainter {
         let y0 = max(0, Int(center.y - reach)), y1 = min(height - 1, Int(center.y + reach))
         guard x0 <= x1, y0 <= y1 else { return }
         let r = Float(dab.radius), o = dab.color.w, flow = dab.flow
+        // Bord net, comme sur la toile (un pixel et demi).
+        let soft = BristleTip.edge(radius: r, pixel: Float(pixelAngle))
         for py in y0...y1 {
             for px in x0...x1 {
                 let p = SIMD2<Double>((Double(px) + 0.5 - center.x) * pixelAngle, -(Double(py) + 0.5 - center.y) * pixelAngle)
@@ -317,7 +319,7 @@ struct FlatBrushPainter {
                 case .paint:
                     let t: BristleTip.Texel
                     if let tip = medium.bristles {
-                        guard let texel = tip.texel(x: Float(p.x) / r, y: Float(p.y) / r) else { continue }
+                        guard let texel = tip.texel(x: Float(p.x) / r, y: Float(p.y) / r, soft: soft) else { continue }
                         t = texel
                     } else {
                         let a = MediumStamp.round(distance: distance, radius: r, hardness: Float(dab.hardness), pixel: Float(pixelAngle))

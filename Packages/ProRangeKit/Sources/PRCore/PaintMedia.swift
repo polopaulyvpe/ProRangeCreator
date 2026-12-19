@@ -99,6 +99,13 @@ public struct BristleTip: Sendable, Equatable {
     /// Épaisseur relative du pinceau dans le sens du trait (une brosse plate est mince).
     public var depth: Float { flat ? 0.32 : 0.75 }
 
+    /// Largeur du bord du tampon, en rayons : un texel et demi quelle que soit la taille (bord net, sans flou), entre 0,02
+    /// et 0,14 (petit pinceau : bord d'origine). Même calcul que `stampMedium`.
+    @inline(__always)
+    public static func edge(radius: Float, pixel: Float) -> Float {
+        min(0.14, max(0.02, 1.5 * pixel / max(radius, 1e-9)))
+    }
+
     /// Ce qu'un tampon dépose en un point du plan tangent (`x`, `y` en rayons).
     public struct Texel: Sendable, Equatable {
         /// Couverture (touffes et charge comprises).
@@ -157,18 +164,19 @@ public struct BristleTip: Sendable, Equatable {
         return a + (b - a) * Self.smooth(f)
     }
 
-    public func texel(x: Float, y: Float) -> Texel? {
+    /// `soft` : largeur du bord en rayons (voir `edge(radius:pixel:)`).
+    public func texel(x: Float, y: Float, soft: Float = 0.14) -> Texel? {
         let c = Float(cos(rotation)), s = Float(sin(rotation))
         let u = x * c + y * s
         let v = -x * s + y * c
         let footprint: Float
         if flat {
             if abs(v) >= 1 || abs(u) >= depth { return nil }
-            footprint = Self.step(1, 0.86, abs(v)) * Self.step(depth, depth * 0.55, abs(u))
+            footprint = Self.step(1, 1 - soft, abs(v)) * Self.step(depth, depth - min(soft, depth * 0.45), abs(u))
         } else {
             let e = ((u / depth) * (u / depth) + v * v).squareRoot()
             if e >= 1 { return nil }
-            footprint = Self.step(1, 0.8, e)
+            footprint = Self.step(1, 1 - 1.4 * soft, e)
         }
         guard footprint > 0 else { return nil }
         let amount = min(1, max(0, (load + 0.35 - (1 - charge(v)) * 0.6 * strength) * 2.2))
@@ -473,7 +481,8 @@ public struct MediumStamp: Sendable {
         case .paint:
             let t: BristleTip.Texel
             if let tip = medium.bristles {
-                guard let texel = tip.texel(x: Float(p.x) / r, y: Float(p.y) / r) else { return false }
+                guard let texel = tip.texel(x: Float(p.x) / r, y: Float(p.y) / r, soft: BristleTip.edge(radius: r, pixel: pixel))
+                else { return false }
                 t = texel
             } else {
                 let a = Self.round(distance: distance, radius: r, hardness: Float(dab.hardness), pixel: pixel)

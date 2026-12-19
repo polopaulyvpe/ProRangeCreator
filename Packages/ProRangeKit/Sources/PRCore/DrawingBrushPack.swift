@@ -26,7 +26,8 @@ extension BuiltInBrushes {
 
     /// Crayon graphite (voir `MediumStyle.graphite`) : `grade` de 0 (mine dure) à 1 (mine tendre).
     private static func graphite(_ name: String, grade: Double, radius: Double) -> BuiltInBrush {
-        BuiltInBrush(category: "Dessin", name: name, settings: preset(radius: radius, hardness: 0.75, spacing: 0.05, opacity: 1) { s in
+        // Trait franc : la mine laisse un bord net, que le grain du papier casse (jamais flou).
+        BuiltInBrush(category: "Dessin", name: name, settings: preset(radius: radius, hardness: 0.85, spacing: 0.05, opacity: 1) { s in
             s.name = name
             s.paintMedium = .graphite
             s.graphiteGrade = grade

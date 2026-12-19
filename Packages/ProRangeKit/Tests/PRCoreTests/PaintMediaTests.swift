@@ -51,6 +51,19 @@ final class PaintMediaTests: XCTestCase {
         XCTAssertLessThan(abs(try XCTUnwrap(dry.texel(x: 0, y: 0.79)).shade), abs(left), "pinceau presque vide : petit bourrelet")
     }
 
+    /// Bord net : sur un gros pinceau, le bord tient en un texel et demi au lieu de 14 % du rayon (bord flou) ; un petit
+    /// pinceau garde son bord d'origine.
+    func testLargeBrushHasACrispEdge() throws {
+        let tip = BristleTip(rotation: 0, count: 20, load: 1, seed: 5, strength: 0)
+        let soft = BristleTip.edge(radius: 0.05, pixel: 0.05 / 100) // 100 texels de rayon
+        XCTAssertEqual(soft, 0.02, accuracy: 1e-6)
+        let center = try XCTUnwrap(tip.texel(x: 0, y: 0, soft: soft)).contact
+        let nearEdge = try XCTUnwrap(tip.texel(x: 0, y: 0.95, soft: soft)).contact
+        XCTAssertEqual(nearEdge, center, accuracy: 1e-5, "plein jusqu'au bord")
+        XCTAssertLessThan(try XCTUnwrap(tip.texel(x: 0, y: 0.95)).contact, center * 0.5, "ancien bord : flou sur 14 % du rayon")
+        XCTAssertEqual(BristleTip.edge(radius: 0.05, pixel: 0.05 / 4), 0.14, accuracy: 1e-6, "petit pinceau : bord d'origine")
+    }
+
     func testBristlesLeaveGroovesAndRunDry() {
         let full = BristleTip(rotation: 0, count: 20, load: 1, seed: 5)
         var across: [Float] = []

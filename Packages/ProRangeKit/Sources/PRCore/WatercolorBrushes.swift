@@ -34,11 +34,11 @@ extension BuiltInBrushes {
         return [
             // Couche d'eau posée sur papier sec : bord net et foncé.
             watercolor("Lavis", radius: 4, strength: 0.5) { _ in },
-            // Papier déjà mouillé : la couleur fuse, aucun bord.
+            // Papier déjà mouillé : la couleur fuse en doigts irréguliers ; bord doux mais net, jamais flou (demande de Paul).
             watercolor("Mouillé sur mouillé", radius: 6, strength: 0.5) { s in
-                s.hardness = 0.2
+                s.hardness = 0.5
                 s.waterSpread = 1
-                s.waterSoftness = 0.9
+                s.waterSoftness = 0.2
                 s.waterWobble = 0.9
                 s.waterEdge = 0.1
                 s.waterFlow = 1

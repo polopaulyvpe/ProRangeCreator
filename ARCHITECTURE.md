@@ -498,7 +498,8 @@ Méthode validée au point de contrôle :
   `BristleTip.texel` / `bristleTexel` (lumière du nord-ouest, plus marqué pinceau chargé) ; opacité de la peinture
   `1 − exp(−3,5 × épaisseur)` (mince, elle reste un peu transparente) ; aquarelle : voile pâle et effiloché au-delà d'un bord
   franc (`WatercolorStyle.deposit` / `waterDeposit`, bruit de fibres, 0,22 × force du pigment au plus) ; lavis calmes : marbrures du
-  pigment promené réduites à `1 + flow × 0,5 × drift`.
+  pigment promené réduites à `1 + flow × 0,5 × drift`. Bord des poils net : `BristleTip.edge(radius:pixel:)` (1,5 texel,
+  entre 0,02 et 0,14 rayon) passé à `BristleTip.texel(x:y:soft:)` et à `bristleTexel` (même calcul dans `stampMedium`).
 - **Latence du Pencil** : `App/LowLatencyInk.swift` (`UIUpdateLink`, iPadOS 18) dessine la vue pendant le trait ; `strokePredicted`
   montre aussi la fin du trait que le lissage retient encore. L'action du lien est ajoutée avant `requiresContinuousUpdates`, sinon UIKit
   arrête l'app. Un fichier témoin, posé pendant le premier trait, coupe la fonction au lancement suivant si l'app s'y est arrêtée.

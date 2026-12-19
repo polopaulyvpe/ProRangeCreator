@@ -725,7 +725,7 @@ public final class BrushEngine {
 
     /// Tampon à poils au point (x, y) du plan tangent, en rayons (voir `BristleTip.texel`). Faux hors du tampon.
     /// b0 = cos, sin de l'angle, nombre de touffes, charge ; b1 = distance parcourue, tirage, brosse plate, marque.
-    static bool bristleTexel(float x, float y, float4 b0, float4 b1, thread float& coverage, thread float& contact,
+    static bool bristleTexel(float x, float y, float4 b0, float4 b1, float soft, thread float& coverage, thread float& contact,
                              thread float& ridge, thread float& shade, thread float& weight) {
         float c = b0.x, s = b0.y, count = b0.z, load = b0.w;
         float u = x * c + y * s;
@@ -735,11 +735,11 @@ public final class BrushEngine {
         float footprint;
         if (flat) {
             if (abs(v) >= 1.0 || abs(u) >= depth) { return false; }
-            footprint = waterStep(1.0, 0.86, abs(v)) * waterStep(depth, depth * 0.55, abs(u));
+            footprint = waterStep(1.0, 1.0 - soft, abs(v)) * waterStep(depth, depth - min(soft, depth * 0.45), abs(u));
         } else {
             float e = sqrt((u / depth) * (u / depth) + v * v);
             if (e >= 1.0) { return false; }
-            footprint = waterStep(1.0, 0.8, e);
+            footprint = waterStep(1.0, 1.0 - 1.4 * soft, e);
         }
         if (footprint <= 0.0) { return false; }
         int seed = int(b1.y);
@@ -1181,7 +1181,9 @@ public final class BrushEngine {
             float k = sinA > 1e-7 ? distance / sinA : 1.0;
             float px = dot(tangent, east) * k;
             float py = dot(tangent, north) * k;
-            if (!bristleTexel(px / r, py / r, dab.medium1, dab.medium2, cov, contact, ridge, shade, weight)) { return; }
+            // Bord net : un texel et demi quelle que soit la taille (voir `BristleTip.edge`).
+            float soft = min(0.14, max(0.02, 1.5 * pixel / max(r, 1e-9)));
+            if (!bristleTexel(px / r, py / r, dab.medium1, dab.medium2, soft, cov, contact, ridge, shade, weight)) { return; }
         } else {
             float a = coverage(distance, r, dab.params.x, pixel);
             if (a <= 0.0) { return; }
