@@ -170,7 +170,8 @@ public struct WatercolorStyle: Sendable, Equatable {
         let bend = SpaceNoise.fbm(p, scale: 1.4, offset: 151, octaves: 2, cell: cell)
         let carried = p + SIMD3<Float>(0.5, -0.4, 0.35) * bend
         let drift = SpaceNoise.fbm(carried, scale: 0.75, offset: 211, octaves: 4, cell: cell)
-        var density = Self.lerp(0.55, 1.05, filled) * (1 + flow * 1.3 * drift) * (1 - 0.35 * edge) + edge * 0.95 * ring
+        // Lavis calme (vidéo de Paul) : le pigment promené ne fait que de légères marbrures, le ton reste uni.
+        var density = Self.lerp(0.55, 1.05, filled) * (1 + flow * 0.5 * drift) * (1 - 0.35 * edge) + edge * 0.95 * ring
 
         // Eau neuve sur un lavis à moitié sec : elle repousse le pigment jusqu'à un front en chou-fleur, plus foncé.
         if bloom > 0.01 {

@@ -638,7 +638,7 @@ public final class BrushEngine {
         float bend = waterFbm(p, 1.4, 151.0, 2, cell);
         float3 carried = p + float3(0.5, -0.4, 0.35) * bend;
         float drift = waterFbm(carried, 0.75, 211.0, 4, cell);
-        float density = mix(0.55, 1.05, filled) * (1.0 + flow * 1.3 * drift) * (1.0 - 0.35 * edge) + edge * 0.95 * ring;
+        float density = mix(0.55, 1.05, filled) * (1.0 + flow * 0.5 * drift) * (1.0 - 0.35 * edge) + edge * 0.95 * ring;
 
         if (bloom > 0.01) {
             float g = bloom * (1.0 + 0.8 * waterFbm(p, 1.3, 401.0, 5, cell));
