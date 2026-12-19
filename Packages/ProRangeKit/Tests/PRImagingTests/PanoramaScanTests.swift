@@ -394,14 +394,35 @@ final class PanoramaScanTests: XCTestCase {
         var coverage = ScanCoverage()
         XCTAssertEqual(coverage.fraction, 0)
         let front: Vec3 = [0, 0, -1]
+        // Une photo seule n'efface rien : le cercle du milieu de l'écran doit passer dessus.
         coverage.add(ScanPose(looking: front), halfWidth: 0.7, halfHeight: 0.5)
+        XCTAssertEqual(coverage.count, 0)
+        coverage.sweep(forward: front)
         XCTAssertGreaterThan(coverage.count, 10)
         XCTAssertLessThan(coverage.fraction, 0.2)
         let gap = try XCTUnwrap(coverage.nearestGap(to: front))
         XCTAssertGreaterThan(Sphere.angle(gap, front), 0.2, "le milieu est déjà vu")
-        for d in ScanCoverage.points { coverage.add(ScanPose(looking: d), halfWidth: 0.7, halfHeight: 0.5) }
+        for d in ScanCoverage.points {
+            coverage.add(ScanPose(looking: d), halfWidth: 0.7, halfHeight: 0.5)
+            coverage.sweep(forward: d)
+        }
         XCTAssertEqual(coverage.fraction, 1)
         XCTAssertNil(coverage.nearestGap(to: front))
+    }
+
+    /// Le cercle efface au fil du geste, mais seulement ce qu'une photo voit : sans photo, rien ne s'efface.
+    func testSweepErasesOnlyUnderTheCircleWhatAPhotoSees() {
+        var coverage = ScanCoverage()
+        let front: Vec3 = [0, 0, -1]
+        coverage.sweep(forward: front)
+        XCTAssertEqual(coverage.count, 0, "aucune photo : rien ne s'efface")
+        coverage.add(ScanPose(looking: front), halfWidth: 0.7, halfHeight: 0.5)
+        XCTAssertGreaterThan(coverage.count, 30)
+        for (i, d) in ScanCoverage.points.enumerated() where coverage.isDone(i) {
+            XCTAssertLessThan(Sphere.angle(d, front), ScanCoverage.brush + 1e-9)
+        }
+        // Points serrés : moins de 4° entre voisins.
+        XCTAssertGreaterThan(ScanCoverage.points.count, 3000)
     }
 
     func testStoppingReturnsNothing() {

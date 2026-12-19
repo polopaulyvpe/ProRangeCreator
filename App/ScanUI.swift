@@ -152,8 +152,14 @@ final class ScanController {
     enum Stage { case asking, denied, unsupported, ready, scanning, stitching, failed }
 
     private(set) var stage: Stage = .asking
-    /// Points de la pièce pas encore vus, à l'écran : balayer les efface.
+    /// Points de la pièce pas encore balayés, à l'écran : le cercle du milieu les efface.
     private(set) var dots: [CGPoint] = []
+    /// Points balayés qu'aucune photo ne voit encore assez bien : ils s'effacent dès qu'elle est prise.
+    private(set) var waiting: [CGPoint] = []
+    /// Cercle qui efface, à l'écran.
+    private(set) var brush: CGRect = .zero
+    /// Flou montré quand le geste va trop vite pour une photo nette (0…1).
+    private(set) var motionBlur = 0.0
     /// Angle (radians, 0 à droite, sens horaire) vers l'endroit vide le plus proche quand tout est vu à l'écran.
     private(set) var arrow: Double?
     private(set) var hint = ""
@@ -185,8 +191,15 @@ final class ScanController {
     @ObservationIgnored private var speed = 0.0
     /// Rotation en cours (axe × vitesse, rad/s) dans le repère du panorama : sert à prévoir où l'iPad regardera.
     @ObservationIgnored private var spin = Vec3.zero
-    /// Exposition (durée × sensibilité) gardée pour tout le scan : sans elle, la lumière change d'une photo à l'autre.
-    @ObservationIgnored private var locked: Double?
+    /// Exposition (durée × sensibilité) choisie en ce moment : elle suit la lumière (`meter`), et chaque photo garde la
+    /// sienne pour l'assemblage.
+    @ObservationIgnored private var chosen: Double?
+    @ObservationIgnored private var meter = ScanMeter()
+    @ObservationIgnored private var lastMeter: TimeInterval = 0
+    /// Distance typique des murs (mètres), lissée : les points sont posés à cette distance du centre du scan.
+    @ObservationIgnored private var distance = 2.0
+    @ObservationIgnored private var ticks = 0
+    @ObservationIgnored private var blurLevel = 0.0
     /// Points de la pièce déjà repérés par ARKit, dans son repère.
     @ObservationIgnored private var landmarks: [UInt64: SIMD3<Float>] = [:]
     /// Expositions encore à prendre pour la dernière photo.
@@ -256,6 +269,8 @@ final class ScanController {
         coverage = ScanCoverage()
         aims = []
         landmarks = [:]
+        meter = ScanMeter()
+        distance = 2
         lockCamera()
         stage = .scanning
     }
@@ -275,6 +290,8 @@ final class ScanController {
         releaseCamera()
         view.session.pause()
         dots = []
+        waiting = []
+        motionBlur = 0
         arrow = nil
         progress = 0
         stage = .stitching
@@ -295,7 +312,9 @@ final class ScanController {
         let camera = frame.camera
         guard case .normal = camera.trackingState else {
             say(Self.message(camera.trackingState), warning: true)
+            if case .limited(.excessiveMotion) = camera.trackingState { showBlur(1) }
             dots = []
+            waiting = []
             arrow = nil
             return
         }
@@ -322,26 +341,37 @@ final class ScanController {
         }
 
         let place3 = ScanPose.recentre(position - origin.position, onLongitude: origin.longitude)
-        updateGuides(frame: frame, pose: turned, origin: origin.longitude)
-        if !brackets.isEmpty { advanceBrackets(frame: frame, pose: turned, position: place3) }
-
+        ticks += 1
+        if ticks % 10 == 1 { distance = exp(0.7 * log(distance) + 0.3 * log(typicalDistance(frame))) }
         let drift = simd_distance(position, origin.position)
+        // Flou de cette image : vitesse × durée de pose. Au-delà de ce qu'une photo nette permet, l'écran se brouille.
+        let blur = speed * camera.exposureDuration
+        showBlur(Swift.min(1, Swift.max(0, (blur / Self.maxBlur - 1) / 3)))
+        // À la bonne vitesse, le cercle du milieu de l'écran efface les points qu'il survole.
+        if blur <= Self.maxBlur, drift < Self.driftWarning {
+            coverage.sweep(forward: turned.forward, offset: place3, distance: distance)
+            covered = coverage.fraction
+        }
+        updateGuides(frame: frame, pose: turned, origin: origin, offset: place3)
+        let reading = brackets.isEmpty ? Self.read(frame.capturedImage) : nil
+        if let reading { adjustExposure(frame, reading) } else { advanceBrackets(frame: frame, pose: turned, position: place3) }
+
         guard drift < Self.driftLimit else {
             say(returnHint(frame, to: origin.position), warning: true)
             return
         }
-        // Flou de cette image : vitesse × durée de pose.
-        let blur = speed * camera.exposureDuration
         if blur > 2 * Self.hurriedBlur {
             say(tr("Plus doucement"), warning: true)
             return
         }
-        if drift > Self.driftWarning {
+        if motionBlur > 0.25 {
+            say(tr("Plus doucement"), warning: true)
+        } else if drift > Self.driftWarning {
             say(returnHint(frame, to: origin.position), warning: false)
         } else if covered > 0.985 {
             say(tr("Tout est pris : touche Terminer"), warning: false)
         } else {
-            say(arrow == nil ? tr("Balaye la pièce : les points s'effacent") : tr("Suis la flèche"), warning: false)
+            say(arrow == nil ? tr("Passe le cercle sur les points, sans te presser") : tr("Suis la flèche"), warning: false)
         }
         guard brackets.isEmpty, pending < 5, aims.count < Self.maxPhotos, isNew(turned.forward) else { return }
         // Le geste est prévu : tant qu'il reste du vide devant, on attend une image nette (le geste ralentit en changeant
@@ -350,8 +380,23 @@ final class ScanController {
             guard blur <= Self.hurriedBlur, !isNew(predicted(turned.forward)) else { return }
         }
         // L'exposition gardée doit être revenue après une photo plus sombre.
-        guard locked.map({ matches(frame, $0) }) ?? true else { return }
-        take(frame: frame, pose: turned, position: place3)
+        guard chosen.map({ matches(frame, $0) }) ?? true else { return }
+        take(frame: frame, pose: turned, position: place3, reading: reading)
+    }
+
+    /// Lissé dans le temps ; l'écran n'est redessiné que pour un vrai changement.
+    private func showBlur(_ value: Double) {
+        blurLevel = blurLevel * 0.5 + value * 0.5
+        if blurLevel < 0.02 { blurLevel = 0 }
+        if abs(blurLevel - motionBlur) > 0.04 || (blurLevel == 0 && motionBlur != 0) { motionBlur = blurLevel }
+    }
+
+    /// Exposition automatique : suit la lumière de ce que filme l'iPad, une fois l'exposition précédente reçue par la caméra.
+    private func adjustExposure(_ frame: ARFrame, _ reading: ScanMeter.Reading) {
+        guard let current = chosen, frame.timestamp - lastMeter > 0.15, matches(frame, current) else { return }
+        guard let wanted = meter.next(exposure: Self.exposure(of: frame), reading: reading) else { return }
+        lastMeter = frame.timestamp
+        if let accepted = setExposure(wanted) { chosen = accepted }
     }
 
     private func say(_ text: String, warning: Bool) {
@@ -375,7 +420,7 @@ final class ScanController {
 
     // MARK: Photos
 
-    private func take(frame: ARFrame, pose: ScanPose, position: Vec3) {
+    private func take(frame: ARFrame, pose: ScanPose, position: Vec3, reading: ScanMeter.Reading?) {
         keep(frame, pose: pose, position: position, sameAim: false)
         aims.append(pose.forward)
         photoCount = aims.count
@@ -384,20 +429,19 @@ final class ScanController {
         coverage.add(pose, halfWidth: Double(size.width) / 2 / Double(k.columns.0.x), halfHeight: Double(size.height) / 2 / Double(k.columns.1.y),
                      offset: position, distance: typicalDistance(frame))
         covered = coverage.fraction
-        guard locked != nil else { return }
+        guard chosen != nil, let reading else { return }
         // D'autres expositions seulement là où la photo en a besoin.
-        let (burnt, blocked) = Self.extremes(frame.capturedImage)
-        if burnt > 0.002 { brackets.append(Bracket(aim: pose.forward, factor: Self.darkFactor)) }
-        if blocked > 0.08, speed < Self.slowSpeed { brackets.append(Bracket(aim: pose.forward, factor: Self.brightFactor)) }
+        if reading.burnt > 0.002 { brackets.append(Bracket(aim: pose.forward, factor: Self.darkFactor)) }
+        if reading.blocked > 0.08, speed < Self.slowSpeed { brackets.append(Bracket(aim: pose.forward, factor: Self.brightFactor)) }
     }
 
     /// Demande l'exposition suivante, puis attend la première image qui l'a vraiment reçue.
     private func advanceBrackets(frame: ARFrame, pose: ScanPose, position: Vec3) {
-        guard let locked, let current = brackets.first else { return }
+        guard let chosen, let current = brackets.first else { return }
         guard let requested = current.requested else {
-            let accepted = setExposure(locked * current.factor) ?? locked
+            let accepted = setExposure(chosen * current.factor) ?? chosen
             // La caméra ne peut pas aller plus loin que l'exposition gardée : photo inutile.
-            if abs(log2(accepted / locked)) < 0.7 { dropBracket() } else { brackets[0].requested = (frame.timestamp, accepted) }
+            if abs(log2(accepted / chosen)) < 0.7 { dropBracket() } else { brackets[0].requested = (frame.timestamp, accepted) }
             return
         }
         let elapsed = frame.timestamp - requested.time
@@ -412,27 +456,23 @@ final class ScanController {
 
     private func dropBracket() {
         brackets.removeFirst()
-        if brackets.isEmpty, let locked { setExposure(locked) }
+        if brackets.isEmpty, let chosen { setExposure(chosen) }
     }
 
-    /// Part des points brûlés et des points presque noirs de l'image (plan de luminance, un point sur 16 dans chaque sens).
-    private static func extremes(_ buffer: CVPixelBuffer) -> (burnt: Double, blocked: Double) {
+    /// Lumière de l'image : plan de luminance, un point sur 16 dans chaque sens.
+    private static func read(_ buffer: CVPixelBuffer) -> ScanMeter.Reading {
         CVPixelBufferLockBaseAddress(buffer, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
-        guard let base = CVPixelBufferGetBaseAddressOfPlane(buffer, 0) else { return (0, 0) }
+        guard let base = CVPixelBufferGetBaseAddressOfPlane(buffer, 0) else { return ScanMeter.read([UInt8]()) }
         let width = CVPixelBufferGetWidthOfPlane(buffer, 0), height = CVPixelBufferGetHeightOfPlane(buffer, 0)
         let rowBytes = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
         let bytes = base.assumingMemoryBound(to: UInt8.self)
-        var high = 0, low = 0, count = 0
+        var samples: [UInt8] = []
+        samples.reserveCapacity((width / 16 + 1) * (height / 16 + 1))
         for y in stride(from: 8, to: height, by: 16) {
-            for x in stride(from: 8, to: width, by: 16) {
-                let value = bytes[y * rowBytes + x]
-                if value > 238 { high += 1 } else if value < 34 { low += 1 }
-                count += 1
-            }
+            for x in stride(from: 8, to: width, by: 16) { samples.append(bytes[y * rowBytes + x]) }
         }
-        guard count > 0 else { return (0, 0) }
-        return (Double(high) / Double(count), Double(low) / Double(count))
+        return ScanMeter.read(samples)
     }
 
     private func keep(_ frame: ARFrame, pose: ScanPose, position: Vec3, sameAim: Bool) {
@@ -500,7 +540,8 @@ final class ScanController {
         abs(log2(Swift.max(1e-9, Self.exposure(of: frame)) / Swift.max(1e-9, expected))) < 0.4
     }
 
-    /// Rien ne doit changer d'une photo à l'autre : exposition, couleurs et courbe de contraste sont figées sur le premier regard.
+    /// Couleurs et courbe de contraste sont figées sur le premier regard ; l'exposition part de celle de la caméra, puis
+    /// suit la lumière (`adjustExposure`).
     private func lockCamera() {
         guard let device = Self.device, (try? device.lockForConfiguration()) != nil else { return }
         // Sans cela, iPadOS éclaircit ou assombrit chaque zone de l'image à sa façon.
@@ -508,7 +549,7 @@ final class ScanController {
         if device.isWhiteBalanceModeSupported(.locked) { device.whiteBalanceMode = .locked }
         device.unlockForConfiguration()
         guard device.isExposureModeSupported(.custom) else { return }
-        locked = setExposure(device.exposureDuration.seconds * Double(device.iso))
+        chosen = setExposure(device.exposureDuration.seconds * Double(device.iso))
     }
 
     /// Répartit l'exposition entre durée et sensibilité : pose très courte (1/250 s) si la lumière le permet, puis 1/120 s
@@ -536,8 +577,8 @@ final class ScanController {
 
     private func releaseCamera() {
         brackets = []
-        guard locked != nil else { return }
-        locked = nil
+        guard chosen != nil else { return }
+        chosen = nil
         guard let device = Self.device, (try? device.lockForConfiguration()) != nil else { return }
         if device.isExposureModeSupported(.continuousAutoExposure) { device.exposureMode = .continuousAutoExposure }
         if device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) { device.whiteBalanceMode = .continuousAutoWhiteBalance }
@@ -560,34 +601,47 @@ final class ScanController {
 
     // MARK: Guides
 
-    private func updateGuides(frame: ARFrame, pose: ScanPose, origin: Double) {
+    /// `offset` : place de l'iPad par rapport au départ, dans le repère du panorama.
+    private func updateGuides(frame: ARFrame, pose: ScanPose, origin: (longitude: Double, position: Vec3), offset: Vec3) {
         let size = view.bounds.size
         guard size.width > 1, size.height > 1 else { return }
         let orientation = self.orientation
-        let place = frame.camera.transform.columns.3
+        let camera = frame.camera
+        let place = camera.transform.columns.3
         let eye = SIMD3<Float>(place.x, place.y, place.z)
-        let c = cos(origin), s = sin(origin)
-        func project(_ d: Vec3) -> CGPoint {
-            // Du repère du panorama à celui d'ARKit.
-            let world = SIMD3<Float>(Float(d.x * c - d.z * s), Float(d.y), Float(d.z * c + d.x * s))
-            return frame.camera.projectPoint(eye + world * 3, orientation: orientation, viewportSize: size)
-        }
+        let start = SIMD3<Float>(Float(origin.position.x), Float(origin.position.y), Float(origin.position.z))
+        let c = cos(origin.longitude), s = sin(origin.longitude)
+        // Du repère du panorama à celui d'ARKit.
+        func world(_ d: Vec3) -> SIMD3<Float> { SIMD3<Float>(Float(d.x * c - d.z * s), Float(d.y), Float(d.z * c + d.x * s)) }
+        func ahead(_ d: Vec3) -> CGPoint { camera.projectPoint(eye + world(d) * 3, orientation: orientation, viewportSize: size) }
+        // Les points sont posés sur les murs, autour du centre du scan : ils restent en place quand l'iPad se déplace,
+        // comme ce qu'ils représentent dans le panorama.
+        let reach = Float(distance)
+        let shift = ScanCoverage.shift(offset: offset, distance: distance)
         let frameRect = CGRect(origin: .zero, size: size)
-        var visible: [CGPoint] = []
-        for (i, d) in ScanCoverage.points.enumerated() where !coverage.seen[i] && simd_dot(d, pose.forward) > 0.6 {
-            let point = project(d)
-            if frameRect.contains(point) { visible.append(point) }
+        var open: [CGPoint] = [], passed: [CGPoint] = []
+        for i in ScanCoverage.points.indices where !coverage.isDone(i) {
+            guard simd_dot(ScanCoverage.direction(i, shift: shift), pose.forward) > 0.6 else { continue }
+            let point = camera.projectPoint(start + world(ScanCoverage.points[i]) * reach, orientation: orientation, viewportSize: size)
+            guard frameRect.contains(point) else { continue }
+            if coverage.swept[i] { passed.append(point) } else { open.append(point) }
         }
-        dots = visible
-        guard visible.isEmpty, let gap = coverage.nearestGap(to: pose.forward) else {
+        dots = open
+        waiting = passed
+        // Le cercle qui efface : ce que l'écran montre à `brush` de son milieu.
+        let middle = ahead(pose.forward)
+        let rim = ahead(pose.forward * cos(ScanCoverage.brush) + pose.up * sin(ScanCoverage.brush))
+        let radius = hypot(rim.x - middle.x, rim.y - middle.y)
+        let circle = CGRect(x: middle.x - radius, y: middle.y - radius, width: 2 * radius, height: 2 * radius)
+        if abs(circle.minX - brush.minX) + abs(circle.minY - brush.minY) + abs(circle.width - brush.width) > 3 { brush = circle }
+        guard open.isEmpty, passed.isEmpty, let gap = coverage.nearestGap(to: pose.forward) else {
             arrow = nil
             return
         }
         // Tout est vu à l'écran : un petit pas vers l'endroit vide donne l'angle de la flèche.
         let aside: Vec3 = gap - pose.forward * simd_dot(gap, pose.forward)
         guard simd_length(aside) > 1e-6 else { return }
-        let hinted = project(simd_normalize(pose.forward + simd_normalize(aside) * 0.1))
-        let middle = project(pose.forward)
+        let hinted = ahead(simd_normalize(pose.forward + simd_normalize(aside) * 0.1))
         arrow = atan2(Double(hinted.y - middle.y), Double(hinted.x - middle.x))
     }
 
@@ -639,6 +693,12 @@ struct ScanScreen: View {
             case .ready, .scanning:
                 ScanCameraView(view: scan.view).ignoresSafeArea()
                 if scan.stage == .scanning {
+                    // Trop vite : l'image se brouille, comme la photo le serait.
+                    Rectangle().fill(.ultraThinMaterial)
+                        .opacity(scan.motionBlur)
+                        .animation(.linear(duration: 0.12), value: scan.motionBlur)
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
                     guides.ignoresSafeArea().allowsHitTesting(false)
                     status
                 } else {
@@ -678,9 +738,9 @@ struct ScanScreen: View {
     private var introduction: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Scanner autour de soi").font(.system(size: 22, weight: .semibold))
-            Text("Balaye lentement toute la pièce avec la caméra, comme pour la filmer : tout autour, puis vers le haut, puis vers le bas. Les points blancs s'effacent là où c'est pris.")
+            Text("Balaye lentement toute la pièce avec la caméra, comme pour la filmer : tout autour, puis vers le haut, puis vers le bas. Les points blancs s'effacent quand le cercle du milieu de l'écran passe dessus à la bonne vitesse ; trop vite, l'image devient floue et rien ne s'efface.")
                 .fixedSize(horizontal: false, vertical: true)
-            Text("Filme naturellement en restant à ta place : penche l'iPad vers le sol et le plafond sans t'occuper de sa hauteur, l'app suit ton geste. Commence par ce que tu veux au centre, avec une lumière moyenne. Les personnes présentes ne doivent pas bouger.")
+            Text("Filme naturellement en restant à ta place : penche l'iPad vers le sol et le plafond sans t'occuper de sa hauteur, l'app suit ton geste. L'exposition s'adapte toute seule, des coins sombres aux fenêtres. Commence par ce que tu veux au centre. Les personnes présentes ne doivent pas bouger.")
                 .fixedSize(horizontal: false, vertical: true)
             Text("Tu peux t'arrêter quand tu veux : ce qui n'est pas scanné reste vide, à toi de le peindre.")
                 .foregroundStyle(.white.opacity(0.75))
@@ -702,16 +762,25 @@ struct ScanScreen: View {
         .background(RoundedRectangle(cornerRadius: 22).fill(DockStyle.background))
     }
 
-    /// Points qui restent à balayer, flèche vers l'endroit vide le plus proche.
+    /// Cercle qui efface, points qui restent à balayer, flèche vers l'endroit vide le plus proche.
     private var guides: some View {
         GeometryReader { geo in
             let middle = CGPoint(x: geo.size.width / 2, y: geo.size.height / 2)
             ZStack {
                 Canvas { context, _ in
+                    if scan.brush.width > 1 {
+                        let ring = Path(ellipseIn: scan.brush)
+                        context.stroke(ring, with: .color(.black.opacity(0.25)), lineWidth: 4)
+                        context.stroke(ring, with: .color(.white.opacity(0.55)), lineWidth: 2)
+                    }
+                    for point in scan.waiting {
+                        context.fill(Path(ellipseIn: CGRect(x: point.x - 2.5, y: point.y - 2.5, width: 5, height: 5)),
+                                     with: .color(.white.opacity(0.45)))
+                    }
                     for point in scan.dots {
-                        let dot = Path(ellipseIn: CGRect(x: point.x - 6, y: point.y - 6, width: 12, height: 12))
-                        context.fill(dot, with: .color(.white.opacity(0.85)))
-                        context.stroke(dot, with: .color(.black.opacity(0.35)), lineWidth: 1.5)
+                        let dot = Path(ellipseIn: CGRect(x: point.x - 4.5, y: point.y - 4.5, width: 9, height: 9))
+                        context.fill(dot, with: .color(.white.opacity(0.9)))
+                        context.stroke(dot, with: .color(.black.opacity(0.35)), lineWidth: 1.2)
                     }
                 }
                 if let arrow = scan.arrow {

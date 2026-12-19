@@ -1097,22 +1097,22 @@
         }
       }
     },
-    "Balaye la pièce : les points s'effacent" : {
+    "Passe le cercle sur les points, sans te presser" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sweep the room: the dots disappear"
+            "value" : "Move the circle over the dots, without rushing"
           }
         }
       }
     },
-    "Balaye lentement toute la pièce avec la caméra, comme pour la filmer : tout autour, puis vers le haut, puis vers le bas. Les points blancs s'effacent là où c'est pris." : {
+    "Balaye lentement toute la pièce avec la caméra, comme pour la filmer : tout autour, puis vers le haut, puis vers le bas. Les points blancs s'effacent quand le cercle du milieu de l'écran passe dessus à la bonne vitesse ; trop vite, l'image devient floue et rien ne s'efface." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Slowly sweep the whole room with the camera, as if filming it: all around, then up, then down. The white dots disappear where it has been captured."
+            "value" : "Slowly sweep the whole room with the camera, as if filming it: all around, then up, then down. The white dots disappear when the circle in the middle of the screen passes over them at the right speed; too fast, the image gets blurry and nothing disappears."
           }
         }
       }
@@ -9217,12 +9217,12 @@
         }
       }
     },
-    "Filme naturellement en restant à ta place : penche l'iPad vers le sol et le plafond sans t'occuper de sa hauteur, l'app suit ton geste. Commence par ce que tu veux au centre, avec une lumière moyenne. Les personnes présentes ne doivent pas bouger." : {
+    "Filme naturellement en restant à ta place : penche l'iPad vers le sol et le plafond sans t'occuper de sa hauteur, l'app suit ton geste. L'exposition s'adapte toute seule, des coins sombres aux fenêtres. Commence par ce que tu veux au centre. Les personnes présentes ne doivent pas bouger." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Film naturally while staying where you are: tilt the iPad towards the floor and the ceiling without worrying about its height, the app follows your movement. Start with what you want in the centre, in average light. People in the room should stay still."
+            "value" : "Film naturally while staying where you are: tilt the iPad towards the floor and the ceiling without worrying about its height, the app follows your movement. Exposure adapts by itself, from dark corners to windows. Start with what you want in the centre. People in the room should stay still."
           }
         }
       }

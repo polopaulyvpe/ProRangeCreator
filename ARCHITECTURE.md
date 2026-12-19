@@ -458,6 +458,8 @@ Méthode validée au point de contrôle :
 - **Scan de l'environnement** : `App/ScanUI.swift` (`ScanController` suit `ARSession` 30 fois par seconde sur le fil principal,
   `ScanStore` garde les photos en JPEG et les assemble hors de ce fil, `insertScan` les pose sur la toile) ;
   `PRImaging/PanoramaScan.swift` (`ScanPose`, `ScanPhoto`, `PanoramaAccumulator` : aperçu, `ScanCoverage` : ce que le balayage a vu) ;
+  `PRImaging/ScanMeter.swift` (exposition automatique : moyenne géométrique de la luminance visée au gris moyen, pas de 0,5 EV
+  au plus, rien sous 0,4 EV d'écart, hautes lumières protégées) ;
   `PRImaging/PanoramaAssembler.swift` (fusion des expositions d'une même photo, rendu photo par photo en pleine taille) ;
   `PRImaging/ScanDepth.swift` (profondeur d'une photo : estimation mise à l'échelle par les points d'ARKit, bords francs) ;
   `PRImaging/ScanAnalysis.swift` (sur un panorama de 1024 : relief de chaque photo revu du centre commun, lumière par moindres carrés,
@@ -469,6 +471,12 @@ Méthode validée au point de contrôle :
   de la pièce avec un doute maximal (elles bouchent les trous sans gagner ailleurs) ; au bord d'un objet, le rendu garde la
   distance que la profondeur fine de la photo confirme (`ScanGrid.edge`, `ScanCamera.expectedInverse`) ; après
   l'assemblage, la part jamais vue est annoncée.
+  Depuis le 2026-12-20 : 3 600 points posés sur les murs (à la distance lissée des points ARKit, autour du centre du scan) ;
+  un point s'efface quand le cercle de 17° du milieu de l'écran l'a survolé à la bonne vitesse (`ScanCoverage.sweep`) **et**
+  qu'une photo gardée le voit (`add`) ; survolé sans photo, il reste en petit point pâle. Trop vite (flou de bougé au-delà
+  de 0,15° pendant la pose), un voile flou (`ultraThinMaterial`) couvre la caméra et rien ne s'efface. L'exposition n'est
+  plus figée : `ScanMeter` la règle à chaque image une fois la précédente reçue, la balance des blancs et la courbe restent
+  figées, chaque photo garde son exposition et les fourchettes (−4 EV, +2 EV) partent de l'exposition du moment.
   Le recalage se fait sur un panorama de 512. `App/DepthEstimator.swift` fait tourner Depth Anything V2 Small (Core ML, moteur
   neuronal) sur chaque photo pendant le balayage ; le modèle n'est pas dans le dépôt : `scripts/depth-model.sh` le télécharge
   (version et sommes SHA-256 figées) et le compile dans `Models/`. Sans lui, la pièce est une sphère à distance commune choisie parmi six.

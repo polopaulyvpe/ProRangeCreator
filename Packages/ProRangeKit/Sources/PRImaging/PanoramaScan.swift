@@ -227,10 +227,13 @@ private struct UncheckedBuffer: @unchecked Sendable {
 }
 
 /// Ce que le balayage a déjà vu : la sphère est semée de points, effacés quand une photo les voit nettement.
+/// Ce que le balayage a vu. Un point s'efface quand le cercle du milieu de l'écran l'a survolé à la bonne vitesse
+/// (`sweep`) et qu'une photo gardée le voit bien (`add`) : l'effacement suit le geste, et 100 % veut dire que
+/// l'assemblage a de quoi remplir tout le tour.
 public struct ScanCoverage: Sendable {
-    /// Points répartis régulièrement (spirale de Fibonacci), environ 7° entre voisins.
+    /// Points répartis régulièrement (spirale de Fibonacci), environ 3,4° entre voisins.
     public static let points: [Vec3] = {
-        let count = 900
+        let count = 3600
         let golden = Double.pi * (3 - 5.0.squareRoot())
         return (0..<count).map { i in
             let y = 1 - 2 * (Double(i) + 0.5) / Double(count)
@@ -240,12 +243,43 @@ public struct ScanCoverage: Sendable {
         }
     }()
 
+    /// Rayon du cercle qui efface, au milieu de l'écran (radians).
+    public static let brush = 17 * Double.pi / 180
+
+    /// Vu par une photo gardée.
     public private(set) var seen = [Bool](repeating: false, count: ScanCoverage.points.count)
+    /// Survolé par le cercle du milieu de l'écran, à la bonne vitesse.
+    public private(set) var swept = [Bool](repeating: false, count: ScanCoverage.points.count)
+    /// Points effacés : vus et survolés.
     public private(set) var count = 0
 
     public init() {}
 
     public var fraction: Double { Double(count) / Double(Self.points.count) }
+
+    /// Ce point est effacé.
+    public func isDone(_ i: Int) -> Bool { seen[i] && swept[i] }
+
+    /// Décalage des directions vues par un iPad placé à `offset` du centre, devant des surfaces à `distance`.
+    public static func shift(offset: Vec3, distance: Double) -> Vec3 {
+        distance.isFinite && distance > 0.1 ? offset / distance : .zero
+    }
+
+    /// Direction, vue de l'iPad, du point `i` (posé sur les murs à `distance` du centre).
+    @inline(__always)
+    public static func direction(_ i: Int, shift: Vec3) -> Vec3 {
+        simd_normalize(points[i] - shift)
+    }
+
+    /// Le milieu de l'écran (direction `forward`) passe à la bonne vitesse : les points sous le cercle sont survolés.
+    public mutating func sweep(forward: Vec3, offset: Vec3 = .zero, distance: Double = .infinity) {
+        let shift = Self.shift(offset: offset, distance: distance)
+        let limit = cos(Self.brush)
+        for i in Self.points.indices where !swept[i] && simd_dot(Self.direction(i, shift: shift), forward) > limit {
+            swept[i] = true
+            if seen[i] { count += 1 }
+        }
+    }
 
     /// `halfWidth` et `halfHeight` : tangentes des demi-angles de la photo. Le bord de la photo ne compte pas : l'assemblage a
     /// besoin que les photos se recouvrent.
@@ -253,21 +287,21 @@ public struct ScanCoverage: Sendable {
     /// sont des directions vues du centre, comme dans le panorama : un iPad déplacé ne voit pas les mêmes points d'un mur proche.
     public mutating func add(_ pose: ScanPose, halfWidth: Double, halfHeight: Double, offset: Vec3 = .zero,
                              distance: Double = .infinity) {
-        let shift: Vec3 = distance.isFinite && distance > 0.1 ? offset / distance : .zero
+        let shift = Self.shift(offset: offset, distance: distance)
         for (i, point) in Self.points.enumerated() where !seen[i] {
             let d = point - shift
             let depth = -simd_dot(d, pose.back)
             guard depth > 0.1, abs(simd_dot(d, pose.right)) < depth * halfWidth * 0.7,
                   abs(simd_dot(d, pose.up)) < depth * halfHeight * 0.7 else { continue }
             seen[i] = true
-            count += 1
+            if swept[i] { count += 1 }
         }
     }
 
     /// Point encore vide le plus proche de la direction visée.
     public func nearestGap(to forward: Vec3) -> Vec3? {
         var best: (dot: Double, point: Vec3)?
-        for (i, d) in Self.points.enumerated() where !seen[i] {
+        for (i, d) in Self.points.enumerated() where !isDone(i) {
             let dot = simd_dot(d, forward)
             if dot > (best?.dot ?? -2) { best = (dot, d) }
         }
