@@ -631,9 +631,13 @@ final class ScanController {
         // Le cercle qui efface : ce que l'écran montre à `brush` de son milieu.
         let middle = ahead(pose.forward)
         let rim = ahead(pose.forward * cos(ScanCoverage.brush) + pose.up * sin(ScanCoverage.brush))
-        let radius = hypot(rim.x - middle.x, rim.y - middle.y)
+        let dx: CGFloat = rim.x - middle.x
+        let dy: CGFloat = rim.y - middle.y
+        let radius: CGFloat = (dx * dx + dy * dy).squareRoot()
         let circle = CGRect(x: middle.x - radius, y: middle.y - radius, width: 2 * radius, height: 2 * radius)
-        if abs(circle.minX - brush.minX) + abs(circle.minY - brush.minY) + abs(circle.width - brush.width) > 3 { brush = circle }
+        let moved: CGFloat = abs(circle.minX - brush.minX) + abs(circle.minY - brush.minY)
+        let grown: CGFloat = abs(circle.width - brush.width)
+        if moved + grown > 3 { brush = circle }
         guard open.isEmpty, passed.isEmpty, let gap = coverage.nearestGap(to: pose.forward) else {
             arrow = nil
             return
