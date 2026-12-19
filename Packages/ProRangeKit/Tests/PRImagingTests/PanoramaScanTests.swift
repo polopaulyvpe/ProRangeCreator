@@ -418,4 +418,34 @@ final class PanoramaScanTests: XCTestCase {
         // Toujours un repère direct.
         XCTAssertEqual(simd_dot(simd_cross(turned.right, turned.up), turned.back), 1, accuracy: 1e-9)
     }
+
+    /// Couverture comptée depuis le centre du scan : un iPad décalé à droite devant un mur proche ne voit pas, vu du centre,
+    /// ce qu'un iPad au centre verrait (le 100 % ne doit pas mentir).
+    func testCoverageIsCountedFromTheScanCentre() {
+        let pose = ScanPose(looking: [0, 0, -1])
+        let half = tan(30 * Double.pi / 180)
+        func covers(_ d: Vec3, offset: Vec3) -> Bool {
+            var coverage = ScanCoverage()
+            coverage.add(pose, halfWidth: half, halfHeight: half, offset: offset, distance: 1)
+            let points = ScanCoverage.points
+            let i = points.indices.max { simd_dot(points[$0], d) < simd_dot(points[$1], d) }!
+            return coverage.seen[i]
+        }
+        let ahead = Vec3(0, 0, -1), right = simd_normalize(Vec3(0.5, 0, -1))
+        XCTAssertTrue(covers(ahead, offset: .zero))
+        XCTAssertFalse(covers(ahead, offset: [0.5, 0, 0]), "vu du centre, l'iPad décalé regarde plus à droite")
+        XCTAssertTrue(covers(right, offset: [0.5, 0, 0]))
+    }
+
+    /// Au bord d'un objet, la grille rend les deux distances (objet, fond) ; ailleurs, rien.
+    func testEdgeOfAnObjectGivesBothDistances() throws {
+        let width = 8
+        var map = [Float](repeating: 0.5, count: width * width / 2)
+        map[1 * width + 4] = 2
+        map[2 * width + 3] = -1
+        let pair = try XCTUnwrap(ScanGrid.edge(map, width, 4.0 / 8, 1.5 / 4))
+        XCTAssertEqual(pair.near, 2)
+        XCTAssertEqual(pair.far, 0.5)
+        XCTAssertNil(ScanGrid.edge(map, width, 0.5 / 8 + 0.0625, 3.0 / 4), "fond uni : pas de bord")
+    }
 }

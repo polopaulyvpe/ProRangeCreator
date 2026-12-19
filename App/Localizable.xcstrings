@@ -4197,6 +4197,16 @@
         }
       }
     },
+    "%.0f %% du tour n'a été vu par aucune photo (zones transparentes)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%.0f %% of the view was not seen by any photo (transparent areas)"
+          }
+        }
+      }
+    },
     "Gouache" : {
       "localizations" : {
         "en" : {

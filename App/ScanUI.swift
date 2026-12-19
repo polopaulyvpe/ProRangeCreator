@@ -381,7 +381,8 @@ final class ScanController {
         photoCount = aims.count
         let k = frame.camera.intrinsics
         let size = frame.camera.imageResolution
-        coverage.add(pose, halfWidth: Double(size.width) / 2 / Double(k.columns.0.x), halfHeight: Double(size.height) / 2 / Double(k.columns.1.y))
+        coverage.add(pose, halfWidth: Double(size.width) / 2 / Double(k.columns.0.x), halfHeight: Double(size.height) / 2 / Double(k.columns.1.y),
+                     offset: position, distance: typicalDistance(frame))
         covered = coverage.fraction
         guard locked != nil else { return }
         // D'autres expositions seulement là où la photo en a besoin.
@@ -452,6 +453,13 @@ final class ScanController {
     }
 
     // MARK: Points de la pièce
+
+    /// Distance typique de ce que voit la photo (médiane des points suivis par ARKit), bornée ; 2 m sans points.
+    private func typicalDistance(_ frame: ARFrame) -> Double {
+        let distances = visibleLandmarks(frame).map { 1 / $0.z }.sorted()
+        guard distances.count >= 8 else { return 2 }
+        return Swift.min(6, Swift.max(0.6, distances[distances.count / 2]))
+    }
 
     private static let maxLandmarks = 40_000
 
@@ -739,7 +747,21 @@ struct ScanScreen: View {
                 Text(scan.covered, format: .percent.precision(.fractionLength(0))).font(.system(size: 17, weight: .medium)).monospacedDigit()
                 Button {
                     let width = session.scanWidth
-                    scan.finish(width: width) { image in session.insertScan(image) }
+                    scan.finish(width: width) { image in
+                        session.insertScan(image)
+                        // Ce qu'aucune photo n'a vu reste transparent : on le dit plutôt que de laisser croire que tout est pris.
+                        let step = 16
+                        var empty = 0, total = 0
+                        for i in stride(from: 0, to: image.pixels.count, by: step) {
+                            total += 1
+                            if image.pixels[i].w < 0.5 { empty += 1 }
+                        }
+                        let share = total > 0 ? Double(empty) / Double(total) : 0
+                        if share > 0.005 {
+                            session.showToast(String(format: tr("%.0f %% du tour n'a été vu par aucune photo (zones transparentes)"),
+                                                     share * 100))
+                        }
+                    }
                 } label: {
                     Label("Terminer", systemImage: "checkmark")
                         .font(.system(size: 16, weight: .semibold))

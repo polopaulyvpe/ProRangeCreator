@@ -185,6 +185,7 @@ public enum PanoramaAssembler {
         let height = width / 2
         let camera = ScanCamera(photo, origin: analysis.origin)
         let image = photo.image
+        let depth = photo.depth
         let inverse = part.inverse
         let light = part.light
         let columns = (0..<width).map { x -> SIMD2<Double> in
@@ -204,8 +205,24 @@ public enum PanoramaAssembler {
                             let weight = ScanGrid.sample(part.feather, size, u, v)
                             guard weight > 1e-4 else { continue }
                             let d: Vec3 = [cosPhi * columns[x].x, sinPhi, -cosPhi * columns[x].y]
-                            guard let q = ScanGrid.known(inverse, size, u, v),
-                                  let p = camera.project(d, Double(q), margin: 0.04) else { continue }
+                            guard let q = ScanGrid.known(inverse, size, u, v) else { continue }
+                            var projected = camera.project(d, Double(q), margin: 0.04)
+                            // Au bord d'un objet, la grille ne dit pas de quel côté tombe ce point : on garde la distance
+                            // (l'objet ou le fond) que la profondeur fine de la photo confirme là où elle le voit. Le bord
+                            // suit alors l'objet au lieu des marches de la grille.
+                            if let depth, let pair = ScanGrid.edge(inverse, size, u, v) {
+                                var best = Double.infinity
+                                for candidate in [pair.near, pair.far] {
+                                    guard let seen = camera.project(d, Double(candidate), margin: 0.04) else { continue }
+                                    let measured = Double(depth.sample(seen.x / camera.width, seen.y / camera.height))
+                                    let gap = abs(measured - camera.expectedInverse(d, Double(candidate)))
+                                    if gap < best {
+                                        best = gap
+                                        projected = seen
+                                    }
+                                }
+                            }
+                            guard let p = projected else { continue }
                             let c = image.sample(p.x, p.y, wrap: false)
                             let slow = ScanGrid.sample(part.correction, size, u, v)
                             let ev = light.correction(camera.radiusSquared(p)) + SIMD3<Float>(slow.x, slow.y, slow.z)
@@ -313,6 +330,14 @@ struct ScanCamera: Sendable {
         return [Swift.min(width - 0.5, Swift.max(0.5, x)), Swift.min(height - 0.5, Swift.max(0.5, y))]
     }
 
+    /// Inverse de la profondeur, le long de l'axe de la photo, du point situé dans la direction `d` à la distance 1/`q` du
+    /// centre du panorama (ce que la carte de profondeur de la photo devrait dire en ce point).
+    @inline(__always)
+    func expectedInverse(_ d: Vec3, _ q: Double) -> Double {
+        let along: Vec3 = d - offset * q
+        return q / Swift.max(0.05, -simd_dot(along, back))
+    }
+
     /// Carré de la distance au centre : 0 au milieu, 1 dans les coins.
     @inline(__always)
     func radiusSquared(_ p: SIMD2<Double>) -> Float {
@@ -379,6 +404,21 @@ enum ScanGrid {
         }
         if high - low > edgeGap * high { return values[nearest] }
         return (values * weights).sum() / total
+    }
+
+    /// Au bord d'un objet (écart d'au moins `edgeGap` entre les voisins connus), l'inverse de distance du plus proche et du plus
+    /// lointain ; nil ailleurs.
+    @inline(__always)
+    static func edge(_ map: [Float], _ width: Int, _ u: Double, _ v: Double) -> (near: Float, far: Float)? {
+        let (a, b, c, d, _, _) = cells(width, u, v)
+        let values = SIMD4<Float>(map[a], map[b], map[c], map[d])
+        var high: Float = -1, low = Float.infinity
+        for k in 0..<4 where values[k] >= 0 {
+            high = Swift.max(high, values[k])
+            low = Swift.min(low, values[k])
+        }
+        guard high >= 0, high - low > edgeGap * high else { return nil }
+        return (high, low)
     }
 
     /// Écart d'inverse de distance qui sépare un objet de ce qui est derrière, en part du plus proche.

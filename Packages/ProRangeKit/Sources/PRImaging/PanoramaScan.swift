@@ -249,11 +249,16 @@ public struct ScanCoverage: Sendable {
 
     /// `halfWidth` et `halfHeight` : tangentes des demi-angles de la photo. Le bord de la photo ne compte pas : l'assemblage a
     /// besoin que les photos se recouvrent.
-    public mutating func add(_ pose: ScanPose, halfWidth: Double, halfHeight: Double) {
-        for (i, d) in Self.points.enumerated() where !seen[i] {
+    /// `offset` : place de l'iPad par rapport au centre du scan ; `distance` : distance typique de ce qu'il voit. Les points
+    /// sont des directions vues du centre, comme dans le panorama : un iPad déplacé ne voit pas les mêmes points d'un mur proche.
+    public mutating func add(_ pose: ScanPose, halfWidth: Double, halfHeight: Double, offset: Vec3 = .zero,
+                             distance: Double = .infinity) {
+        let shift: Vec3 = distance.isFinite && distance > 0.1 ? offset / distance : .zero
+        for (i, point) in Self.points.enumerated() where !seen[i] {
+            let d = point - shift
             let depth = -simd_dot(d, pose.back)
-            guard depth > 0.1, abs(simd_dot(d, pose.right)) < depth * halfWidth * 0.8,
-                  abs(simd_dot(d, pose.up)) < depth * halfHeight * 0.8 else { continue }
+            guard depth > 0.1, abs(simd_dot(d, pose.right)) < depth * halfWidth * 0.7,
+                  abs(simd_dot(d, pose.up)) < depth * halfHeight * 0.7 else { continue }
             seen[i] = true
             count += 1
         }

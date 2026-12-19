@@ -213,6 +213,14 @@ final class ScanAnalysis {
         layer.doubt = [UInt8](repeating: 0, count: count)
         layer.inverse = [Float](repeating: depth == nil ? scene : -1, count: count)
         if let depth { project(photo, depth, offset: camera.offset, size: size, into: &layer) }
+        // Cases que les points de la photo n'ont pas atteintes (relief mal estimé, objet très proche) : la photo les voit
+        // peut-être quand même. Elles prennent la distance de la pièce, avec un doute maximal : elles ne servent que là où
+        // aucune autre photo ne voit (sinon, trou blanc alors que la caméra y était).
+        var guessed: [Bool] = []
+        if depth != nil {
+            guessed = layer.inverse.map { $0 < 0 }
+            for i in layer.inverse.indices where guessed[i] { layer.inverse[i] = scene }
+        }
         let perRadian = Double(size) / (2 * .pi)
         for row in 0..<layer.height {
             let y = row + layer.y0
@@ -228,7 +236,7 @@ final class ScanAnalysis {
                     let along: Vec3 = d - camera.offset * q
                     let expected = q / Swift.max(0.05, -simd_dot(along, camera.back))
                     let gap = abs(Double(depth.sample(p.x / w, p.y / h)) - expected) * distance * perRadian
-                    layer.doubt[i] = UInt8(Swift.min(255, gap / 2 * 255))
+                    layer.doubt[i] = guessed[i] ? 255 : UInt8(Swift.min(255, gap / 2 * 255))
                 }
                 let c = photo.image.sample(p.x, p.y, wrap: false)
                 layer.color[i] = SIMD4<Float>(log2(Swift.max(0, c.x) * scale + floorValue), log2(Swift.max(0, c.y) * scale + floorValue),

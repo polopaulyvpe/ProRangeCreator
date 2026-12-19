@@ -464,6 +464,11 @@ Méthode validée au point de contrôle :
   recalage de chaque photo sur la moyenne des autres, coupes par `MinCut`, teinte de fond commune). Chaque photo est lue deux
   fois (analyse, rendu) pour ne jamais les avoir toutes en mémoire. Le repère d'ARKit
   (Y en haut, la caméra regarde −Z) est celui de l'app ; le cap de départ devient le centre du panorama.
+  Depuis le 2026-12-19 : couverture comptée depuis le centre du scan (`ScanCoverage.add(offset:distance:)`, distance médiane
+  des points ARKit de la photo, 70 % central du cadre) ; cases d'une photo que ses points n'atteignent pas prises à la distance
+  de la pièce avec un doute maximal (elles bouchent les trous sans gagner ailleurs) ; au bord d'un objet, le rendu garde la
+  distance que la profondeur fine de la photo confirme (`ScanGrid.edge`, `ScanCamera.expectedInverse`) ; après
+  l'assemblage, la part jamais vue est annoncée.
   Le recalage se fait sur un panorama de 512. `App/DepthEstimator.swift` fait tourner Depth Anything V2 Small (Core ML, moteur
   neuronal) sur chaque photo pendant le balayage ; le modèle n'est pas dans le dépôt : `scripts/depth-model.sh` le télécharge
   (version et sommes SHA-256 figées) et le compile dans `Models/`. Sans lui, la pièce est une sphère à distance commune choisie parmi six.
