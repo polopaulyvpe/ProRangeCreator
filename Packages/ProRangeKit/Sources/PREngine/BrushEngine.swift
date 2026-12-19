@@ -624,7 +624,12 @@ public final class BrushEngine {
         float low = 0.2 * (1.0 - 0.9 * softness);
         float high = low + max(mix(0.035, 0.75, softness), 2.0 * cell);
         float wet = waterStep(low, high, level);
-        if (wet <= 0.0) { return float2(0.0, 1.0); }
+        float halo = 0.0;
+        if (softness < 1.0 && level < high) {
+            float fibers = waterFbm(p, 7.0, 487.0, 2, cell);
+            halo = (1.0 - softness) * waterStep(low * 0.3, low, level) * clamp(0.5 + 1.2 * fibers, 0.0, 1.0);
+        }
+        if (wet <= 0.0 && halo <= 0.0) { return float2(0.0, 1.0); }
 
         float inward = max(0.0, level - high);
         float uneven = clamp(0.75 + 1.1 * waterFbm(p, 1.6, 97.0, 2, cell), 0.1, 1.8);
@@ -666,7 +671,8 @@ public final class BrushEngine {
         }
         density = max(0.0, density);
         float left = pow(1.0 - clamp(strength, 0.0, 0.97), density);
-        return float2(cover * (1.0 - left), clamp(0.7 + 0.35 * density, 0.6, 1.7));
+        float veil = halo * 0.22 * clamp(strength, 0.0, 0.97) * (1.0 - min(1.0, dryness * 1.5));
+        return float2(max(cover * (1.0 - left), veil), clamp(0.7 + 0.35 * density, 0.6, 1.7));
     }
 
     // Médiums : humidité, poils, supports (voir PaintMedia.swift).
@@ -742,7 +748,9 @@ public final class BrushEngine {
         if (amount <= 0.0) { return false; }
         float crest = bristleRidge(v, count, seed, strength);
         float e = 0.6 / count;
-        float slope = (bristleRidge(v + e, count, seed, strength) - bristleRidge(v - e, count, seed, strength)) / (2.0 * e) / count;
+        float q = (abs(v) - 0.84) / 0.1;
+        float lip = 0.035 * min(1.0, load * 1.5) * (-2.0 * q) * exp(-q * q) / 0.1 * (v < 0.0 ? -1.0 : 1.0);
+        float slope = (bristleRidge(v + e, count, seed, strength) - bristleRidge(v - e, count, seed, strength)) / (2.0 * e) / count + lip;
         shade = clamp(-slope * (0.62 * s + 0.78 * c) * 2.2, -1.0, 1.0);
         coverage = footprint * amount * (0.6 + 0.4 * crest);
         contact = footprint;
@@ -830,7 +838,7 @@ public final class BrushEngine {
         float level = 1.0 - 1.2 * thick + 0.3 * patch;
         float surface = 0.5 + (height - 0.5) * stroke.medium2.x * 0.55 + 0.7 * (m.z - 0.72);
         float cover = waterStep(level - 0.3, level + 0.3, surface) * m.y;
-        float alpha = clamp(cover * min(1.0, thick * 3.0), 0.0, 1.0) * stroke.medium0.w;
+        float alpha = clamp(cover * (1.0 - exp(-3.5 * thick)), 0.0, 1.0) * stroke.medium0.w;
         float3 color = c;
         float pickup = stroke.medium1.x;
         float a0 = before.w;

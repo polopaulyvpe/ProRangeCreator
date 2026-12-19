@@ -10777,6 +10777,16 @@
         }
       }
     },
+    "Gouache" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gouache"
+          }
+        }
+      }
+    },
     "Brosse sèche" : {
       "localizations" : {
         "en" : {

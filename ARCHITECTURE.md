@@ -493,7 +493,11 @@ Méthode validée au point de contrôle :
 - **Coulures** : `DripPlanner` (PRCore) ; `CanvasSession.planDrips` / `advanceDrips` les posent pendant 1,4 s après le lever, le trait
   restant ouvert ; `finishDrips` termine tout de suite (nouveau trait, annuler, galerie, arrière-plan).
 - **Huile** : `PaintReservoir` par copie de symétrie, salie par la peinture fraîche (`LayerSampler` × humidité) dans `pickPaint`.
-- **Pinceaux** : `PRCore/PaintBrushPack.swift` (Huile, Acrylique), graphite dans `DrawingBrushPack.swift` ; Atelier : section « Médium ».
+- **Pinceaux** : `PRCore/PaintBrushPack.swift` (Huile, Acrylique avec Gouache), graphite dans `DrawingBrushPack.swift` ; Atelier : section « Médium ».
+- **Relief et voile** (2026-12-19) : bourrelet de peinture le long des bords du trait, ajouté à la pente des poils dans
+  `BristleTip.texel` / `bristleTexel` (lumière du nord-ouest, plus marqué pinceau chargé) ; opacité de la peinture
+  `1 − exp(−3,5 × épaisseur)` (mince, elle reste un peu transparente) ; aquarelle : voile pâle et effiloché au-delà d'un bord
+  franc (`WatercolorStyle.deposit` / `waterDeposit`, bruit de fibres, 0,22 × force du pigment au plus).
 - **Latence du Pencil** : `App/LowLatencyInk.swift` (`UIUpdateLink`, iPadOS 18) dessine la vue pendant le trait ; `strokePredicted`
   montre aussi la fin du trait que le lissage retient encore. L'action du lien est ajoutée avant `requiresContinuousUpdates`, sinon UIKit
   arrête l'app. Un fichier témoin, posé pendant le premier trait, coupe la fonction au lancement suivant si l'app s'y est arrêtée.

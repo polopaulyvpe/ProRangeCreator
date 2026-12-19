@@ -151,7 +151,14 @@ public struct WatercolorStyle: Sendable, Equatable {
         let low: Float = 0.2 * (1 - 0.9 * softness)
         let high = low + max(Self.lerp(0.035, 0.75, softness), 2 * cell)
         let wet = Self.step(low, high, level)
-        guard wet > 0 else { return (0, 1) }
+        // Halo : au-delà du bord net, l'eau gagne un peu les fibres du papier et y laisse un voile pâle, effiloché
+        // (bords francs seulement : un lavis flou n'en a pas besoin).
+        var halo: Float = 0
+        if softness < 1, level < high {
+            let fibers = SpaceNoise.fbm(p, scale: 7, offset: 487, octaves: 2, cell: cell)
+            halo = (1 - softness) * Self.step(low * 0.3, low, level) * min(1, max(0, 0.5 + 1.2 * fibers))
+        }
+        guard wet > 0 || halo > 0 else { return (0, 1) }
 
         // Bord foncé : le pigment s'est accumulé sur un liseré, inégal le long du contour.
         let inward = max(0, level - high)
@@ -203,7 +210,8 @@ public struct WatercolorStyle: Sendable, Equatable {
         density = max(0, density)
         let left: Float = pow(1 - min(0.97, max(0, strength)), density)
         let tone = min(1.7, max(0.6, 0.7 + 0.35 * density))
-        return (cover * (1 - left), tone)
+        let veil = halo * 0.22 * min(0.97, max(0, strength)) * (1 - min(1, dryness * 1.5))
+        return (max(cover * (1 - left), veil), tone)
     }
 
     /// Couleur d'une couche plus ou moins épaisse : mince, elle s'éclaircit ; épaisse, elle se sature. La part HDR (au-delà

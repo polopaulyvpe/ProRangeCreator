@@ -175,7 +175,12 @@ public struct BristleTip: Sendable, Equatable {
         guard amount > 0 else { return nil }
         let crest = ridge(v)
         let e: Float = 0.6 / count
-        let slope = (ridge(v + e) - ridge(v - e)) / (2 * e) / count
+        // Bourrelet : la peinture chassée sur les côtés du pinceau forme une crête le long du bord du trait, éclairée
+        // d'un côté et dans l'ombre de l'autre (plus marquée quand le pinceau est chargé, même sans poils visibles).
+        let q = (abs(v) - 0.84) / 0.1
+        let side: Float = v < 0 ? -1 : 1
+        let lip = 0.035 * min(1, load * 1.5) * (-2 * q) * exp(-q * q) / 0.1 * side
+        let slope = (ridge(v + e) - ridge(v - e)) / (2 * e) / count + lip
         // Pente en travers, vue par une lumière venant du nord-ouest du plan tangent.
         let shade = min(1, max(-1, -slope * (0.62 * s + 0.78 * c) * 2.2))
         return Texel(coverage: footprint * amount * (0.6 + 0.4 * crest), contact: footprint, ridge: crest * amount,
@@ -370,7 +375,8 @@ public struct MediumStyle: Sendable, Equatable {
         // du geste, cassées par le tissage.
         let surface = 0.5 + (height - 0.5) * canvasDepth * 0.55 + 0.7 * (m.z - 0.72)
         let cover = Self.step(level - 0.3, level + 0.3, surface) * m.y
-        let alpha = min(1, max(0, cover * min(1, thick * 3))) * opacity
+        // Mince, la peinture reste un peu transparente ; le ton suit l'épaisseur posée (traînées, fins de trait).
+        let alpha = min(1, max(0, cover * (1 - exp(-3.5 * thick)))) * opacity
         var color = c
         let a0 = before.w
         if pickup > 0, a0 > 0.01, wetness > 0 {

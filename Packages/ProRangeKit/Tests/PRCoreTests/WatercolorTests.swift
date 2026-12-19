@@ -25,6 +25,24 @@ final class WatercolorTests: XCTestCase {
         XCTAssertGreaterThan(mean(0.26), mean(0.8) * 1.15)
     }
 
+    /// Bord franc : un voile pâle et effiloché déborde un peu au-delà (l'eau gagne les fibres du papier).
+    func testCrispEdgeHasAPaleFibrousHalo() {
+        var style = WatercolorStyle(radius: 0.1, granulation: 0, blooms: 0)
+        style.wobble = 0
+        style.softness = 0
+        func alphas(_ water: Float) -> [Float] {
+            (0..<400).map { i in
+                let a = Float(i) * 0.0157
+                return style.deposit(water: water, load: water * 0.6, at: SIMD3<Float>(sin(a), 0, -cos(a)), pixel: 0.001).alpha
+            }
+        }
+        let halo = alphas(0.14), inside = alphas(0.8)
+        let mean = halo.reduce(0, +) / 400, insideMean = inside.reduce(0, +) / 400
+        XCTAssertGreaterThan(mean, 0.005, "voile au-delà du bord")
+        XCTAssertLessThan(mean, insideMean * 0.3, "voile pâle")
+        XCTAssertGreaterThan(halo.max()! - halo.min()!, mean * 0.5, "voile effiloché, pas uniforme")
+    }
+
     func testPatternNeverRepeats() {
         // Le même décalage partout ne redonne jamais la même suite de valeurs.
         let style = WatercolorStyle(radius: 0.05)

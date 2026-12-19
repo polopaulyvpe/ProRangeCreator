@@ -98,6 +98,21 @@ extension BuiltInBrushes {
                 s.paintLoadLength = 30
                 s.pressureSizeAmount = 0.2
             },
+            // Gouache : mate et couvrante, un ton qui suit la pression, des bords doux aux poils fins, sans brillance.
+            paint(acrylicCategory, "Gouache", medium: .acrylic, radius: 2.5) { s in
+                s.paintFlatBrush = false
+                s.paintBristles = 36
+                s.paintBristleStrength = 0.45
+                s.paintBody = 1.1
+                s.paintRelief = 0.12
+                s.paintGloss = 0
+                s.paintCanvasDepth = 0.35
+                s.paintPickup = 0.15
+                s.paintDryTime = 25
+                s.paintLoadLength = 22
+                s.hardness = 0.6
+                s.pressureFlowAmount = 0.8
+            },
         ]
     }
 }

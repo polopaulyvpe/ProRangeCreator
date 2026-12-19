@@ -37,6 +37,20 @@ final class PaintMediaTests: XCTestCase {
         XCTAssertFalse(PigmentMix.metalSource.isEmpty)
     }
 
+    /// Bourrelet : sur les côtés du trait, la peinture chassée fait une crête, éclairée d'un côté et dans l'ombre de
+    /// l'autre ; rien au milieu (pinceau sans poils visibles, pour ne voir qu'elle).
+    func testPaintPushedAsideMakesALipAlongTheEdges() throws {
+        let tip = BristleTip(rotation: 0, count: 20, load: 1, seed: 5, strength: 0)
+        let left = try XCTUnwrap(tip.texel(x: 0, y: 0.79)).shade
+        let right = try XCTUnwrap(tip.texel(x: 0, y: -0.79)).shade
+        let middle = try XCTUnwrap(tip.texel(x: 0, y: 0)).shade
+        XCTAssertLessThan(left, -0.2)
+        XCTAssertGreaterThan(right, 0.2)
+        XCTAssertEqual(middle, 0, accuracy: 0.01)
+        let dry = BristleTip(rotation: 0, count: 20, load: 0.1, seed: 5, strength: 0)
+        XCTAssertLessThan(abs(try XCTUnwrap(dry.texel(x: 0, y: 0.79)).shade), abs(left), "pinceau presque vide : petit bourrelet")
+    }
+
     func testBristlesLeaveGroovesAndRunDry() {
         let full = BristleTip(rotation: 0, count: 20, load: 1, seed: 5)
         var across: [Float] = []
