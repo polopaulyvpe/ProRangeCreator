@@ -477,6 +477,12 @@ Méthode validée au point de contrôle :
   de 0,15° pendant la pose), un voile flou (`ultraThinMaterial`) couvre la caméra et rien ne s'efface. L'exposition n'est
   plus figée : `ScanMeter` la règle à chaque image une fois la précédente reçue, la balance des blancs et la courbe restent
   figées, chaque photo garde son exposition et les fourchettes (−4 EV, +2 EV) partent de l'exposition du moment.
+  Bugs du scan de Paul du 2026-12-20 : au bord d'un objet, le rendu prend l'objet si la profondeur de la photo, là où il
+  tombe, est plus proche que la moyenne géométrique des deux attendues, sinon le fond (l'écart le plus petit tirait au
+  hasard : marches et bords pointillés) ; le rendu lit la profondeur remise à l'échelle par l'analyse ; `findHardness` rend
+  la coupe franche là où les deux photos voisines diffèrent (écart moyen log2 > 0,25 → 0,5), pour ne plus doubler les
+  contours ; une zone brûlée de plus de 1 % ajoute une photo à −8 EV, et `merged` prend pour chaque point brûlé la moins
+  sombre qui ne l'est pas.
   Le recalage se fait sur un panorama de 512. `App/DepthEstimator.swift` fait tourner Depth Anything V2 Small (Core ML, moteur
   neuronal) sur chaque photo pendant le balayage ; le modèle n'est pas dans le dépôt : `scripts/depth-model.sh` le télécharge
   (version et sommes SHA-256 figées) et le compile dans `Models/`. Sans lui, la pièce est une sphère à distance commune choisie parmi six.

@@ -229,6 +229,8 @@ final class ScanController {
     /// 4 EV de moins : une fenêtre ou une lampe n'est plus brûlée. 2 EV de plus : un coin sombre n'est plus bouché.
     private static let darkFactor = 1.0 / 16
     private static let brightFactor = 4.0
+    /// 8 EV de moins quand une grande zone est brûlée : une ampoule nue garde sa forme et sa force.
+    private static let darkestFactor = 1.0 / 256
     /// Écart à la place de départ (mètres). En penchant l'iPad vers le sol ou le plafond, le bras le déplace de 30 à 60 cm :
     /// c'est prévu (la profondeur de chaque photo corrige le décalage). Seul un vrai déplacement dans la pièce est signalé.
     private static let driftWarning = 1.2
@@ -432,6 +434,7 @@ final class ScanController {
         guard chosen != nil, let reading else { return }
         // D'autres expositions seulement là où la photo en a besoin.
         if reading.burnt > 0.002 { brackets.append(Bracket(aim: pose.forward, factor: Self.darkFactor)) }
+        if reading.burnt > 0.01 { brackets.append(Bracket(aim: pose.forward, factor: Self.darkestFactor)) }
         if reading.blocked > 0.08, speed < Self.slowSpeed { brackets.append(Bracket(aim: pose.forward, factor: Self.brightFactor)) }
     }
 

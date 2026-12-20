@@ -213,6 +213,18 @@ final class PanoramaScanTests: XCTestCase {
         return kept.reduce(Float(0)) { $0 + $1.y } / Float(Swift.max(1, kept.count))
     }
 
+    /// Ampoule nue : −2 EV ne suffit pas (encore brûlée), −5 EV la retrouve. Chaque point brûlé prend la moins sombre qui ne
+    /// l'est pas, dans quelque ordre que les photos arrivent.
+    func testBareBulbIsRecoveredFromTheDarkestShotThatIsNotBurnt() {
+        let pose = ScanPose(looking: simd_normalize(Vec3(0.3, 0.2, -1)))
+        let main = photo(pose, exposure: 1)
+        XCTAssertEqual(main.image.pixels[75 * 200 + 100].x, 1, "ampoule brûlée")
+        let merged = main.merged(with: [photo(pose, exposure: 1.0 / 32), photo(pose, exposure: 0.25)])
+        let bulb = merged.image.pixels[75 * 200 + 100]
+        XCTAssertEqual(bulb.x, 12, accuracy: 0.6)
+        XCTAssertEqual(bulb.w, 1, "valeur fiable")
+    }
+
     func testBrighterShotFillsDarkAreasWithoutWhiteSpots() {
         let pose = ScanPose(looking: [0, 0, -1])
         let dark = photo(pose, exposure: 0.1)
@@ -321,6 +333,33 @@ final class PanoramaScanTests: XCTestCase {
         print("SCAN écart avec profondeur \(deep), sans \(flat)")
         XCTAssertLessThan(deep, 0.06)
         XCTAssertLessThan(deep, flat * 0.8, "la profondeur sert")
+    }
+
+    /// Bords du meuble sur une grille d'analyse grossière (une case = 4 pixels) : le bord suit la profondeur fine de chaque
+    /// photo, pas les marches de la grille (lit, chaise et sac de frappe en escalier sur le scan de Paul du 2026-12-20).
+    func testObjectEdgesFollowTheFineDepthNotTheGrid() throws {
+        let (shots, truth) = sweep(withDepth: true)
+        let width = 512, height = 256
+        let result = try assemble(shots, width: width, analysisWidth: 128)
+        func value(_ x: Int, _ y: Int) -> Float {
+            truth(Equirect.direction(x: (x + width) % width, y: y, width: width, height: height))
+        }
+        var wrong = 0, total = 0
+        for y in 4..<(height - 4) {
+            for x in 0..<width {
+                let here = value(x, y)
+                // Bande de quelques pixels de part et d'autre du bord (le meuble est 0,3 plus clair que les murs).
+                let isEdge = [(-3, 0), (3, 0), (0, -2), (0, 2)].contains { abs(value(x + $0.0, y + $0.1) - here) > 0.15 }
+                guard isEdge else { continue }
+                total += 1
+                let p = result.pixels[y * width + x]
+                if p.w == 0 || abs(p.x - here) / here > 0.2 { wrong += 1 }
+            }
+        }
+        let share = Double(wrong) / Double(Swift.max(1, total))
+        print("SCAN bord du meuble : \(wrong) pixels faux sur \(total) (\(share))")
+        XCTAssertGreaterThan(total, 100)
+        XCTAssertLessThan(share, 0.3)
     }
 
     func testDepthIsScaledByMeasuredPoints() {

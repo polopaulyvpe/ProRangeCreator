@@ -100,6 +100,8 @@ final class ScanAnalysis {
     /// Inverse de la distance de la scène (1/m), pour les photos dont on ne connaît pas la profondeur.
     private(set) var inverseDistance: Float
     private(set) var labels: [Int16]
+    /// 1 là où deux photos voisines dans la coupe ne montrent pas la même chose : le passage de l'une à l'autre y est franc.
+    private var hardness: [Float] = []
     private(set) var lights: [Light]
     private(set) var layers: [Layer] = []
     /// Éloignement de chaque photo au centre du panorama, en mètres.
@@ -170,6 +172,7 @@ final class ScanAnalysis {
         }
         applyLights()
         findSeams()
+        findHardness()
         blendTints()
         return progress(1)
     }
@@ -624,6 +627,32 @@ final class ScanAnalysis {
         }
     }
 
+    /// Là où la coupe passe d'une photo à une autre qui ne montre pas la même chose (objet proche mal placé par l'une des deux),
+    /// un fondu superposerait les deux images : contours doublés, pieds de lampe en deux morceaux. Le passage y devient franc ;
+    /// ailleurs, le fondu doux cache les petites différences de lumière.
+    private func findHardness() {
+        let rows = width / 2
+        var result = [Float](repeating: 0, count: labels.count)
+        for y in 0..<rows {
+            for x in 0..<width {
+                let a = Int(labels[y * width + x])
+                guard a >= 0 else { continue }
+                var worst = 0.0
+                for dy in -2...2 {
+                    let yy = y + dy
+                    guard yy >= 0, yy < rows else { continue }
+                    for dx in -2...2 {
+                        let b = Int(labels[yy * width + (x + dx + width) % width])
+                        guard b >= 0, b != a else { continue }
+                        worst = Swift.max(worst, mismatch(a, b, x, y))
+                    }
+                }
+                result[y * width + x] = Float(Swift.min(1, Swift.max(0, (worst - 0.25) / 0.25)))
+            }
+        }
+        hardness = ScanGrid.blur(result, width, 1)
+    }
+
     /// Agrandit au mieux la part de la photo `a`.
     private func expand(_ a: Int, lowest: [Double], reach: Double) {
         let layer = layers[a]
@@ -706,7 +735,10 @@ final class ScanAnalysis {
             isUsed = true
         }
         guard isUsed else { return nil }
-        let feather = ScanGrid.blur(mask, width, 1)
+        var feather = ScanGrid.blur(mask, width, 1)
+        if hardness.count == feather.count {
+            for k in feather.indices where hardness[k] > 0 { feather[k] += (mask[k] - feather[k]) * hardness[k] }
+        }
         // Cases non nulles, élargies d'une case pour l'interpolation.
         var active = [Bool](repeating: false, count: labels.count)
         for y in 0..<height {

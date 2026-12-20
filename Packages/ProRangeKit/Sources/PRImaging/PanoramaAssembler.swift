@@ -29,8 +29,9 @@ func parallelMap<T: Sendable>(_ count: Int, _ body: @Sendable (Int) -> T) -> [T]
 // MARK: - Plusieurs expositions au même endroit
 
 extension ScanPhoto {
-    /// Complète la photo avec celles prises juste après au même endroit : les zones brûlées viennent de la plus sombre, les
-    /// zones bouchées de la plus claire. Les valeurs gardent l'échelle de cette photo et peuvent dépasser 1.
+    /// Complète la photo avec celles prises juste après au même endroit : chaque point brûlé vient de la moins sombre qui ne
+    /// l'est pas (une ampoule nue demande −8 EV, le plafond qu'elle éclaire −4 EV suffit et garde plus de détail), les zones
+    /// bouchées de la plus claire. Les valeurs gardent l'échelle de cette photo et peuvent dépasser 1.
     /// Alpha : 1 si la valeur est fiable, 0 si elle reste brûlée.
     public func merged(with others: [ScanPhoto]) -> ScanPhoto {
         struct Source: Sendable {
@@ -43,7 +44,7 @@ extension ScanPhoto {
             guard let other, let ratio = measuredRatio(to: other) else { return nil }
             return Source(photo: other, scale: Float(exposure / other.exposure) * ratio)
         }
-        let dark = source(others.filter { $0.exposure < exposure }.min { $0.exposure < $1.exposure })
+        let darks = others.filter { $0.exposure < exposure }.sorted { $0.exposure > $1.exposure }.compactMap { source($0) }
         let bright = source(others.filter { $0.exposure > exposure }.max { $0.exposure < $1.exposure })
         let main = self
         let width = image.width
@@ -55,9 +56,23 @@ extension ScanPhoto {
                 c.w = high >= HDRMerge.saturation ? 0 : 1
                 let burnt = Swift.min(1, Swift.max(0, (high - 0.6) / 0.28))
                 let blocked = Swift.min(1, Swift.max(0, (0.05 - high) / 0.035))
-                if let used = burnt > 0 ? dark : (blocked > 0 ? bright : nil),
-                   let p = used.photo.project(main.direction(Double(x) + 0.5, Double(y) + 0.5)) {
-                    var o = used.photo.image.sample(p.x, p.y, wrap: false)
+                var pick: (source: Source, value: SIMD4<Float>)?
+                if burnt > 0 || blocked > 0 {
+                    let direction = main.direction(Double(x) + 0.5, Double(y) + 0.5)
+                    if burnt > 0 {
+                        for candidate in darks {
+                            guard let p = candidate.photo.project(direction) else { continue }
+                            let sampled = candidate.photo.image.sample(p.x, p.y, wrap: false)
+                            pick = (candidate, sampled)
+                            if Swift.max(sampled.x, Swift.max(sampled.y, sampled.z)) < HDRMerge.saturation { break }
+                        }
+                    } else if let bright, let p = bright.photo.project(direction) {
+                        pick = (bright, bright.photo.image.sample(p.x, p.y, wrap: false))
+                    }
+                }
+                if let pick {
+                    let used = pick.source
+                    var o = pick.value
                     let peak = Swift.max(o.x, Swift.max(o.y, o.z))
                     let clipped = peak >= HDRMerge.saturation
                     o *= used.scale
@@ -165,6 +180,8 @@ public enum PanoramaAssembler {
             autoreleasepool {
                 guard var photo = load(i) else { return }
                 photo.pose = analysis.photos[n].pose
+                // Même profondeur que l'analyse (celle d'une photo sans mesure y est remise à l'échelle des autres).
+                photo.depth = analysis.photos[n].depth
                 render(reduced(photo, forWidth: width), part: part, analysis: analysis, into: &sums, width: width)
             }
         }
@@ -207,19 +224,18 @@ public enum PanoramaAssembler {
                             let d: Vec3 = [cosPhi * columns[x].x, sinPhi, -cosPhi * columns[x].y]
                             guard let q = ScanGrid.known(inverse, size, u, v) else { continue }
                             var projected = camera.project(d, Double(q), margin: 0.04)
-                            // Au bord d'un objet, la grille ne dit pas de quel côté tombe ce point : on garde la distance
-                            // (l'objet ou le fond) que la profondeur fine de la photo confirme là où elle le voit. Le bord
-                            // suit alors l'objet au lieu des marches de la grille.
+                            // Au bord d'un objet, la grille ne dit pas de quel côté tombe ce point. Le centre voit la surface
+                            // la plus proche : l'objet, si la profondeur fine de la photo le montre bien là où ce point tombe ;
+                            // sinon le fond. Le bord suit alors l'objet au lieu des marches de la grille. (Choisir l'écart le
+                            // plus petit ne marche pas : le fond, vu de côté par la photo, paraît souvent tout aussi juste.)
                             if let depth, let pair = ScanGrid.edge(inverse, size, u, v) {
-                                var best = Double.infinity
-                                for candidate in [pair.near, pair.far] {
-                                    guard let seen = camera.project(d, Double(candidate), margin: 0.04) else { continue }
-                                    let measured = Double(depth.sample(seen.x / camera.width, seen.y / camera.height))
-                                    let gap = abs(measured - camera.expectedInverse(d, Double(candidate)))
-                                    if gap < best {
-                                        best = gap
-                                        projected = seen
-                                    }
+                                let near = Double(pair.near), far = Double(pair.far)
+                                let threshold = (camera.expectedInverse(d, near) * camera.expectedInverse(d, far)).squareRoot()
+                                if let seen = camera.project(d, near, margin: 0.04),
+                                   Double(depth.sample(seen.x / camera.width, seen.y / camera.height)) > threshold {
+                                    projected = seen
+                                } else {
+                                    projected = camera.project(d, far, margin: 0.04)
                                 }
                             }
                             guard let p = projected else { continue }
