@@ -181,14 +181,16 @@ public struct ScanDepth: Sendable {
         }
     }
 
-    /// Bords francs : près d'un contour, chaque point rejoint l'objet de devant ou le fond, jamais l'entre-deux.
+    /// Bords francs : près d'un contour, chaque point rejoint l'objet de devant ou le fond, jamais l'entre-deux. La fenêtre
+    /// (7 × 7) couvre la pente que l'estimation laisse au bord des objets : sinon des points restent entre les deux et le rendu
+    /// les étire en traînées (vélo du scan de Paul du 2026-12-20).
     private static func separated(_ map: [Float], _ width: Int, _ height: Int) -> [Float] {
         var result = map
         for y in 0..<height {
             for x in 0..<width {
                 var low = Float.infinity, high = -Float.infinity
-                for v in Swift.max(0, y - 2)...Swift.min(height - 1, y + 2) {
-                    for u in Swift.max(0, x - 2)...Swift.min(width - 1, x + 2) {
+                for v in Swift.max(0, y - 3)...Swift.min(height - 1, y + 3) {
+                    for u in Swift.max(0, x - 3)...Swift.min(width - 1, x + 3) {
                         let value = map[v * width + u]
                         low = Swift.min(low, value)
                         high = Swift.max(high, value)

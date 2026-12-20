@@ -226,16 +226,16 @@ public enum PanoramaAssembler {
                             var projected = camera.project(d, Double(q), margin: 0.04)
                             // Au bord d'un objet, la grille ne dit pas de quel côté tombe ce point. Le centre voit la surface
                             // la plus proche : l'objet, si la profondeur fine de la photo le montre bien là où ce point tombe ;
-                            // sinon le fond. Le bord suit alors l'objet au lieu des marches de la grille. (Choisir l'écart le
-                            // plus petit ne marche pas : le fond, vu de côté par la photo, paraît souvent tout aussi juste.)
+                            // sinon le fond, s'il y est bien. Le bord suit alors l'objet au lieu des marches de la grille. Si la
+                            // photo ne confirme ni l'un ni l'autre (caché par autre chose), la case la plus proche décide.
+                            // (Choisir l'écart le plus petit ne marche pas : le fond, vu de côté, paraît souvent aussi juste.)
                             if let depth, let pair = ScanGrid.edge(inverse, size, u, v) {
                                 let near = Double(pair.near), far = Double(pair.far)
-                                let threshold = (camera.expectedInverse(d, near) * camera.expectedInverse(d, far)).squareRoot()
-                                if let seen = camera.project(d, near, margin: 0.04),
-                                   Double(depth.sample(seen.x / camera.width, seen.y / camera.height)) > threshold {
+                                let ratio: Double = camera.expectedInverse(d, near) / camera.expectedInverse(d, far)
+                                let tolerance: Double = 0.5 * log(ratio)
+                                if tolerance > 0,
+                                   let seen = confirmed(camera, depth, d, near, tolerance) ?? confirmed(camera, depth, d, far, tolerance) {
                                     projected = seen
-                                } else {
-                                    projected = camera.project(d, far, margin: 0.04)
                                 }
                             }
                             guard let p = projected else { continue }
@@ -249,6 +249,18 @@ public enum PanoramaAssembler {
                 }
             }
         }
+    }
+
+    /// Point de la photo où tombe la direction `d` à l'inverse de distance `q`, si la profondeur fine de la photo y dit la
+    /// même distance (à `tolerance` près, en logarithme) ; nil sinon.
+    @inline(__always)
+    private static func confirmed(_ camera: ScanCamera, _ depth: ScanDepth, _ d: Vec3, _ q: Double,
+                                  _ tolerance: Double) -> SIMD2<Double>? {
+        guard let seen = camera.project(d, q, margin: 0.04) else { return nil }
+        let measured: Double = Double(depth.sample(seen.x / camera.width, seen.y / camera.height))
+        let expected: Double = camera.expectedInverse(d, q)
+        let gap: Double = abs(log(Swift.max(1e-4, measured) / expected))
+        return gap < tolerance ? seen : nil
     }
 
     /// Divise par les poids, puis bouche les points qu'une coupe attribuait à une photo qui ne les voit pas, et les petits trous
