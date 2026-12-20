@@ -44,6 +44,24 @@ final class SelectionMaskTests: XCTestCase {
         XCTAssertTrue(mask.isEmpty)
     }
 
+    /// Lasso qui fait le tour de la pièce (tracé en tournant la vue) : toute la bande est sélectionnée, sans coupure.
+    func testLassoAroundTheWholeRoomIsNotCutInTheMiddle() throws {
+        func ring(_ latitude: Double, _ a: Double, _ b: Double) -> [Vec3] {
+            (0...360).map { i in Equirect.direction(latitude: latitude, longitude: a + (b - a) * Double(i) / 360) }
+        }
+        let lasso = try XCTUnwrap(SphericalLasso(ring(0.3, -.pi, .pi) + ring(-0.4, .pi, -.pi)))
+        let mask = SelectionMask(width: width, height: height)
+        mask.apply(lasso, mode: .replace)
+        for k in 0..<16 {
+            let longitude = -.pi + 0.05 + Double(k) * (2 * .pi - 0.1) / 15
+            XCTAssertEqual(value(mask, latitude: 0, longitude: longitude), 1, "longitude \(longitude)")
+            XCTAssertEqual(value(mask, latitude: 0.25, longitude: longitude), 1)
+            XCTAssertEqual(value(mask, latitude: 0.5, longitude: longitude), 0)
+            XCTAssertEqual(value(mask, latitude: -0.6, longitude: longitude), 0)
+        }
+        XCTAssertEqual(value(mask, latitude: 1.5, longitude: 0), 0, "plafond")
+    }
+
     func testFeatherSoftensEdges() {
         let mask = SelectionMask(width: width, height: height)
         mask.apply(.rectangle([-0.5, -0.5], [0.5, 0.5]), in: frontView, mode: .replace)

@@ -253,7 +253,8 @@ public struct BrushSettings: Equatable, Sendable {
             style.dryTime = Float(max(0, paintDryTime))
         case .graphite:
             style.medium = MediumStyle(kind: .graphite, grade: unit(graphiteGrade),
-                                       tooth: Float(max(0.005, graphiteToothDegrees) * .pi / 180))
+                                       tooth: Float(max(0.005, graphiteToothDegrees) * .pi / 180),
+                                       lead: Float(max(0, radiusDegrees) * .pi / 180))
         case .none:
             break
         }

@@ -141,8 +141,11 @@ final class CanvasSession {
     private(set) var fovDegrees = 90.0
     /// Champ de vision affiché, au dixième de degré sous 10° (zoom jusqu'au pixel près).
     var fovLabel: String { fovDegrees < 10 ? String(format: tr("%.1f°"), fovDegrees) : "\(Int(fovDegrees))°" }
-    private(set) var canUndo = false
-    private(set) var canRedo = false
+    private(set) var historyCanUndo = false
+    private(set) var historyCanRedo = false
+    /// Un lasso pas encore fermé s'annule morceau par morceau, avant l'historique.
+    var canUndo: Bool { historyCanUndo || (tool == .select && !lassoPoints.isEmpty) }
+    var canRedo: Bool { historyCanRedo || (tool == .select && !lassoRedo.isEmpty) }
     var recentColors: [SIMD3<Double>] = []
     private(set) var blendSpace: BlendSpace = .perceptual
     var tool: PaintTool = .brush {
@@ -300,6 +303,9 @@ final class CanvasSession {
     var selectionDrag: [SIMD2<Double>] = []
     /// Tracé à main levée en cours, sur la sphère : il reste ouvert entre deux touchers jusqu'à ce qu'on le ferme.
     var lassoPoints: [Vec3] = []
+    /// Début de chaque toucher du tracé ouvert (annuler retire le dernier morceau) et morceaux annulés (rétablir les remet).
+    @ObservationIgnored var lassoTouches: [Int] = []
+    var lassoRedo: [[Vec3]] = []
     @ObservationIgnored var lassoTouchStart = 0
     @ObservationIgnored var lassoClosing = false
     /// Un doigt ou le Pencil trace la sélection en ce moment.
@@ -1100,6 +1106,7 @@ final class CanvasSession {
 
     func undo() {
         strokeCancelled()
+        if undoLassoPiece() { return }
         cancelTransform()
         if let entry = try? history.undo(in: historyTarget) {
             invalidate(entry)
@@ -1114,6 +1121,7 @@ final class CanvasSession {
 
     func redo() {
         strokeCancelled()
+        if redoLassoPiece() { return }
         cancelTransform()
         if let entry = try? history.redo(in: historyTarget) {
             invalidate(entry)
@@ -1143,7 +1151,7 @@ final class CanvasSession {
     func replaceStack(_ newStack: LayerStack) {
         strokeCancelled()
         discardTransform()
-        lassoPoints = []
+        discardLasso()
         savedSelections = []
         layerSelection = []
         if let copied = copiedLayer, copied.width != newStack.width || copied.height != newStack.height { copiedLayer = nil }
@@ -1216,8 +1224,8 @@ final class CanvasSession {
     }
 
     func refreshHistory() {
-        canUndo = history.canUndo
-        canRedo = history.canRedo
+        historyCanUndo = history.canUndo
+        historyCanRedo = history.canRedo
         // Timelapse activé : une image par opération (et par annulation), capturée à la prochaine image affichée.
         timelapseCaptureRequested = timelapseEnabled
         historyRevision += 1

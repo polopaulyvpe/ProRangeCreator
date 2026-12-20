@@ -60,7 +60,8 @@ final class MediumGPUTests: XCTestCase {
         let roundDabs = dabs { _ in DabMedium(kind: .paint) }
 
         var graphite = StrokeStyle(color: [0.04, 0.04, 0.05])
-        graphite.medium = MediumStyle(kind: .graphite, grade: 0.7, tooth: 0.012)
+        // Rayon du trait proche du grain : le grain est en partie atténué (branche à vérifier aussi sur GPU).
+        graphite.medium = MediumStyle(kind: .graphite, grade: 0.7, tooth: 0.012, lead: 0.03)
         let pencilDabs = dabs { _ in nil }
 
         let cases: [(String, StrokeStyle, [SphericalDab], BlendSpace)] = [

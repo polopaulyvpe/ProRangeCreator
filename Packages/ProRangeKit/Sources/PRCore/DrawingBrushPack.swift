@@ -33,15 +33,17 @@ extension BuiltInBrushes {
             s.graphiteGrade = grade
             // Grain du papier nettement plus fin que le trait : sinon le trait devient une ligne de points.
             s.graphiteToothDegrees = 0.06 + 0.04 * grade
+            // La pression fonce le trait (la mine descend dans le grain) ; la largeur bouge à peine : une mine est rigide.
             s.pressureAffectsOpacity = true
-            s.pressureOpacityAmount = 0.75
-            s.pressureSizeAmount = 0.3
-            s.minimumSize = 0.5
+            s.pressureOpacityAmount = 0.6
+            s.pressureSizeAmount = 0.15
+            s.minimumSize = 0.6
             s.flow = 0.3 + 0.25 * grade
-            // Crayon couché : la mine s'élargit et appuie moins.
-            s.tiltSize = 2.5
-            s.tiltOpacity = 0.35
-            s.tiltAngleDegrees = 35
+            // Crayon couché pour ombrer : la mine s'élargit et appuie moins. Seulement au-delà de 55° depuis la verticale :
+            // la main tient le Pencil entre 30 et 50°, et le trait changeait de largeur sans qu'on le veuille.
+            s.tiltSize = 2
+            s.tiltOpacity = 0.45
+            s.tiltAngleDegrees = 55
             s.pressureCurve = PressureCurve(points: [[0, 0], [0.35, 0.5], [1, 1]])
         })
     }

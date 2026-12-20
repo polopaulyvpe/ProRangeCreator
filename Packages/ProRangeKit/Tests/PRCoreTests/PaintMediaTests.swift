@@ -175,6 +175,32 @@ final class PaintMediaTests: XCTestCase {
         XCTAssertTrue(touched > 10 && touched < 360, "grain du papier visible : \(touched) / 400")
     }
 
+    /// Retour de Paul (2026-12-20) sur le toucher des crayons : à pression ordinaire, une mine tendre donne un ton franc ;
+    /// un grain aussi gros que le trait ne le casse plus en taches.
+    func testGraphiteGivesAClearToneAtOrdinaryPressureAndStaysWhole() {
+        func samples(_ style: MediumStyle, mask: SIMD4<Float>) -> [Float] {
+            (0..<400).map { i in
+                let d = Equirect.direction(latitude: 0.001 * Double(i / 20), longitude: 0.001 * Double(i % 20))
+                return style.graphite(before: .zero, mask: mask, color: [0.05, 0.05, 0.06], at: float(d)).alpha
+            }
+        }
+        func mean(_ values: [Float]) -> Float { values.reduce(0, +) / Float(values.count) }
+        let ordinary = SIMD4<Float>(1, 0.7, 0, 0)
+        let soft = mean(samples(MediumStyle(kind: .graphite, grade: 0.68, tooth: 0.002), mask: ordinary))
+        let hard = mean(samples(MediumStyle(kind: .graphite, grade: 0.1, tooth: 0.002), mask: ordinary))
+        XCTAssertGreaterThan(soft, 0.4, "4B à pression ordinaire : \(soft)")
+        XCTAssertLessThan(hard, 0.6 * soft, "2H à pression ordinaire : \(hard)")
+
+        let coarse = MediumStyle(kind: .graphite, grade: 0.4, tooth: 0.004, lead: 0.004)
+        let unknown = MediumStyle(kind: .graphite, grade: 0.4, tooth: 0.004)
+        let medium = SIMD4<Float>(1, 0.5, 0, 0)
+        let holes = samples(coarse, mask: medium).filter { $0 < 0.05 }.count
+        let rawHoles = samples(unknown, mask: medium).filter { $0 < 0.05 }.count
+        XCTAssertEqual(holes, 0, "grain aussi gros que le trait : plus de trous")
+        XCTAssertGreaterThan(rawHoles, 20, "sans le rayon du trait, le grain reste entier : \(rawHoles)")
+        XCTAssertEqual(mean(samples(coarse, mask: medium)), mean(samples(unknown, mask: medium)), accuracy: 0.12, "même ton moyen")
+    }
+
     func testThickPaintCoversAndPicksUpWetColor() {
         let style = MediumStyle(kind: .paint, body: 1.2, pickup: 1, relief: 0, canvas: 0.003, canvasDepth: 0.8)
         func cover(_ thickness: Float) -> Float {

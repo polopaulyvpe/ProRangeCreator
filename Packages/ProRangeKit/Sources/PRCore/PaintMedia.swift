@@ -310,9 +310,12 @@ public struct MediumStyle: Sendable, Equatable {
     public var grade: Float
     /// Graphite : taille du grain du papier, en radians.
     public var tooth: Float
+    /// Graphite : rayon du trait, en radians (0 = inconnu). Un grain qui n'est pas nettement plus fin que le trait est
+    /// atténué : sinon le trait se casse en taches.
+    public var lead: Float
 
     public init(kind: Kind, body: Float = 1.2, opacity: Float = 1, pickup: Float = 0.6, relief: Float = 0.6, gloss: Float = 0.5,
-                canvas: Float = 0.0078, canvasDepth: Float = 0.8, grade: Float = 0.4, tooth: Float = 0.0037) {
+                canvas: Float = 0.0078, canvasDepth: Float = 0.8, grade: Float = 0.4, tooth: Float = 0.0037, lead: Float = 0) {
         self.kind = kind
         self.body = body
         self.opacity = opacity
@@ -323,6 +326,7 @@ public struct MediumStyle: Sendable, Equatable {
         self.canvasDepth = canvasDepth
         self.grade = grade
         self.tooth = max(1e-5, tooth)
+        self.lead = max(0, lead)
     }
 
     /// Noirceur maximale de la mine (un 2H ne fonce jamais comme un 8B).
@@ -338,10 +342,15 @@ public struct MediumStyle: Sendable, Equatable {
     /// La mine accroche les crêtes du papier ; plus on appuie, plus elle descend dans les creux. Repasser fonce jusqu'à
     /// la noirceur de la mine, sans la dépasser (le papier est saturé, la mine glisse).
     /// `pixel` : taille d'un texel ; le grain n'est jamais plus fin que deux texels et demi (sinon il crénèle).
+    ///
+    /// Comme une vraie mine (Paul, 2026-12-20 : « je n'aime pas du tout le feeling des crayons ») : une pression ordinaire
+    /// donne déjà un ton franc (une mine tendre fonce vite), le grain ne domine qu'en effleurant, et un grain aussi gros que
+    /// le trait (petit trait, toile peu définie) est atténué au profit du ton moyen qu'il aurait donné.
     public func graphite(before: SIMD4<Float>, mask m: SIMD4<Float>, color c: SIMD3<Float>, at d: SIMD3<Float>,
                          pixel: Float = 0) -> (alpha: Float, sheen: Float) {
         let soft = min(1, max(0, grade))
-        let height = PaintSurface.tooth(d, scale: max(tooth, 2.5 * pixel))
+        let scale = max(tooth, 2.5 * pixel)
+        let height = PaintSurface.tooth(d, scale: scale)
         let a0 = before.w
         var same: Float = 0
         if a0 > 0.01 {
@@ -349,8 +358,12 @@ public struct MediumStyle: Sendable, Equatable {
             same = min(1, max(0, 1 - 4 * simd_length(u - c)))
         }
         let held = a0 * same
-        let level = 1 - m.y * (0.45 + 0.45 * soft) - 0.35 * held
-        let peaks = Self.step(level - 0.22, level + 0.22, height)
+        let level = 0.92 - m.y * (0.5 + 0.4 * soft) - 0.35 * held
+        let grained = Self.step(level - 0.22, level + 0.22, height)
+        // Part du grain que le même niveau couvrirait en moyenne.
+        let even = Self.step(level - 0.4, level + 0.4, 0.5)
+        let contrast: Float = lead > 0 ? 0.3 + 0.7 * Self.step(1.5, 4, lead / scale) : 1
+        let peaks = even + (grained - even) * contrast
         let valley = 0.1 * soft * m.y
         let rub = 1 - exp(-m.x * (2.2 + 2.8 * soft))
         let cover = (peaks + valley * (1 - peaks)) * rub * (0.7 + 0.25 * soft)

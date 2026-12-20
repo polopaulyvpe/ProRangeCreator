@@ -345,7 +345,8 @@ Méthode validée au point de contrôle :
 - **Sélection** (`SelectionMask`) :
   - c'est un calque tuilé de valeurs dans [0, 1] : rien de sélectionné ne coûte rien, une tuile entièrement sélectionnée ne coûte qu'un pixel ;
   - ses changements s'enregistrent dans l'historique comme ceux d'un calque (`SessionHistoryTarget`).
-- **Formes** (rectangle, ellipse, main levée) : tracées à l'écran en NDC, puis évaluées sur la sphère en projetant chaque direction dans la vue du tracé (`ProjectionParameters.ndc(of:)`, inverse exact de la projection). On sélectionne ce qu'on voit, quelle que soit la vue (sphère, fenêtre plane ou dépliée). Rien n'est sélectionné derrière la caméra.
+- **Formes** (rectangle, ellipse) : tracées à l'écran en NDC, puis évaluées sur la sphère en projetant chaque direction dans la vue du tracé (`ProjectionParameters.ndc(of:)`, inverse exact de la projection). On sélectionne ce qu'on voit, quelle que soit la vue (sphère, fenêtre plane ou dépliée). Rien n'est sélectionné derrière la caméra.
+- **Lasso** (main levée, 2026-12-20) : ses points sont sur la sphère et il reste ouvert entre deux touchers, on peut tourner la vue pendant qu'on le trace. Le côté entre deux touchers est droit à l'écran si ses deux bouts sont visibles, sinon un arc de grand cercle. Fermé, il est rempli sur la sphère (`PRCore/SphericalLasso.swift`) : axe dont les pôles sont le plus loin du tracé, tracé déroulé en longitude continue et latitude autour de cet axe, polygone pair-impair (une bande qui fait le tour revient à sa longitude de départ : 2π de large) ; s'il tourne autour d'un pôle, fermeture par le pôle de la plus petite zone. `SelectionMask.apply(_: SphericalLasso, mode:)` ne teste qu'une fois les tuiles loin du contour. Annuler pendant le tracé retire son dernier morceau (`CanvasSession.undoLassoPiece`) ; rétablir le remet.
 - **Automatique** : propagation sur le calque cible, avec un seuil, la couture et les pôles (même code que le remplissage).
 - **Combinaison** : remplacer, ajouter (max) ou retirer (min avec 1 − nouveau). Il y a aussi inverser, tout sélectionner, désélectionner.
 - **Adoucir** : trois passes de flou boîte séparables. Le rayon horizontal vaut r / cos(latitude), pour que le rayon reste constant en angle sur la sphère.
@@ -501,6 +502,9 @@ Méthode validée au point de contrôle :
   (`PaintSurface.tooth`, au moins 2,5 texels), touffes de poils d'au moins 2,2 texels. Canaux du masque : aquarelle x = pigment, y = eau,
   z = auréole, w = somme des flux, couleur rgb mélangée par masse (`PigmentMix`, Kubelka-Munk porté de spectral.js), a = masse ;
   peinture x = épaisseur, y = contact, z = crête des poils, w = éclairage du relief ; graphite : masque ordinaire.
+  Graphite (2026-12-20) : niveau de la mine 0,92 − pression × (0,5 + 0,4 × tendreté), ton franc à pression ordinaire ; un grain
+  qui n'est pas au moins quatre fois plus fin que le rayon du trait (`MediumStyle.lead`, `medium1.x` sur GPU) est atténué
+  vers le ton moyen qu'il aurait donné (30 % de grain au moins).
   `PigmentMix.metalSource` est inséré dans la source Metal (`// @PIGMENT_MIX@`).
 - **Humidité** : `PRStorage/WetMap.swift` (demi-résolution, instant de séchage par texel), mouillée à la fin de chaque trait d'après
   ses tampons, copiée tuile par tuile dans une texture r32Float (`BrushEngine.makeWetTexture`, `upload`, texture 5 des kernels).

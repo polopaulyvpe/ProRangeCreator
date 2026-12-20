@@ -121,6 +121,10 @@ extension CanvasSession {
                 return
             }
             lassoClosing = false
+            lassoRedo = []
+            lassoTouches.append(lassoPoints.count)
+            // Depuis le point précédent (toucher d'avant, peut-être dans une autre vue) : un côté droit à l'écran.
+            if let last = lassoPoints.last { lassoPoints += lassoSegment(from: last, to: d) }
             lassoPoints.append(d)
         case .rectangle, .ellipse:
             selectionDrag = [ndc]
@@ -178,22 +182,71 @@ extension CanvasSession {
     func selectionCancelled() {
         selectionTouchActive = false
         if lassoTouchStart <= lassoPoints.count { lassoPoints.removeLast(lassoPoints.count - lassoTouchStart) }
+        while let last = lassoTouches.last, last >= lassoPoints.count { lassoTouches.removeLast() }
         lassoClosing = false
         selectionDrag = []
         automaticStart = nil
     }
 
-    /// Ferme le tracé à main levée et l'ajoute à la sélection (ou l'en retire).
+    /// Ferme le tracé à main levée et l'ajoute à la sélection (ou l'en retire). Il est rempli sur la sphère, pas dans la vue
+    /// où on le ferme : il peut faire le tour complet (voir `SphericalLasso`).
     func closeLasso() {
-        let points = lassoPoints
-        lassoPoints = []
-        lassoTouchStart = 0
-        let projection = currentParameters
-        let polygon = points.compactMap { projection.ndc(of: $0) }
-        guard polygon.count >= 3 else { return }
+        var points = lassoPoints
+        if let first = points.first, let last = points.last { points += lassoSegment(from: last, to: first) }
+        discardLasso()
+        guard let lasso = SphericalLasso(points) else { return }
         let mode = selectionCombine
-        recordSelection("Sélection") { $0.apply(.polygon(polygon), in: projection, mode: mode) }
+        recordSelection("Sélection") { $0.apply(lasso, mode: mode) }
         afterSelectionShape()
+    }
+
+    /// Oublie le tracé en cours et ses morceaux annulés.
+    func discardLasso() {
+        lassoPoints = []
+        lassoTouches = []
+        lassoRedo = []
+        lassoTouchStart = 0
+        lassoClosing = false
+    }
+
+    /// Annuler pendant un tracé au lasso pas encore fermé : retire son dernier morceau (un toucher), au lieu du dernier
+    /// trait de pinceau. Un tracé fermé est une sélection, que l'historique annule comme le reste.
+    func undoLassoPiece() -> Bool {
+        guard tool == .select, !lassoPoints.isEmpty else { return false }
+        let start = min(lassoTouches.popLast() ?? 0, lassoPoints.count)
+        lassoRedo.append(Array(lassoPoints[start...]))
+        lassoPoints.removeSubrange(start...)
+        lassoClosing = false
+        showToast(lassoPoints.isEmpty ? "Annuler : lasso" : "Annuler : morceau du lasso")
+        return true
+    }
+
+    /// Rétablir un morceau du lasso annulé (tant qu'on n'a rien tracé depuis).
+    func redoLassoPiece() -> Bool {
+        guard tool == .select, selectionKind == .freehand, let piece = lassoRedo.popLast() else { return false }
+        lassoTouches.append(lassoPoints.count)
+        lassoPoints += piece
+        showToast("Rétablir : morceau du lasso")
+        return true
+    }
+
+    /// Points entre deux points du tracé, ni l'un ni l'autre compris : droits à l'écran si les deux sont visibles (on
+    /// sélectionne ce qu'on voit), sinon le long du grand cercle (plus court chemin sur la sphère).
+    private func lassoSegment(from a: Vec3, to b: Vec3) -> [Vec3] {
+        let p = currentParameters
+        if let pa = p.ndc(of: a), let pb = p.ndc(of: b), p.morph < 0.5 || abs(pb.x - pa.x) < 1 {
+            let dx: Double = (pb.x - pa.x) * Double(viewSize.width) / 2
+            let dy: Double = (pb.y - pa.y) * Double(viewSize.height) / 2
+            let n = Int((dx * dx + dy * dy).squareRoot() / 3)
+            guard n > 1 else { return [] }
+            return (1..<n).compactMap { k in
+                let t = Double(k) / Double(n)
+                return view.direction(atNDC: pa + (pb - pa) * t, aspect: lastAspect)
+            }
+        }
+        let n = Int(Sphere.angle(a, b) / (0.5 * .pi / 180))
+        guard n > 1 else { return [] }
+        return (1..<n).map { Sphere.slerp(a, b, Double($0) / Double(n)) }
     }
 
     private func afterSelectionShape() {
@@ -207,7 +260,7 @@ extension CanvasSession {
 
     /// Effacer : la sélection disparaît (le tracé en cours aussi).
     func clearSelection() {
-        lassoPoints = []
+        discardLasso()
         guard hasSelection else { return }
         recordSelection("Désélectionner") { $0.clear() }
     }
@@ -304,11 +357,21 @@ struct SelectionDragOverlay: View {
             GeometryReader { geo in
                 let _ = session.viewRevision
                 let parameters = session.view.parameters(aspect: Double(geo.size.width / max(geo.size.height, 1)))
-                let lasso = session.lassoPoints.compactMap { screenPoint(of: $0, parameters, geo.size) }
+                let lasso = session.lassoPoints.map { screenPoint(of: $0, parameters, geo.size) }
                 let drag = session.selectionDrag.map { CGPoint(x: ($0.x + 1) / 2 * geo.size.width, y: (1 - $0.y) / 2 * geo.size.height) }
                 let path = Path { path in
                     if session.selectionKind == .freehand {
-                        if lasso.count >= 2 { path.addLines(lasso) }
+                        // Coupé là où le tracé sort de la vue (derrière la caméra, ou de l'autre côté de la couture).
+                        let jump = max(geo.size.width, geo.size.height) / 2
+                        var previous: CGPoint?
+                        for point in lasso {
+                            if let point, let before = previous, hypot(point.x - before.x, point.y - before.y) < jump {
+                                path.addLine(to: point)
+                            } else if let point {
+                                path.move(to: point)
+                            }
+                            previous = point
+                        }
                     } else if drag.count == 2 {
                         let rect = CGRect(x: min(drag[0].x, drag[1].x), y: min(drag[0].y, drag[1].y),
                                           width: abs(drag[1].x - drag[0].x), height: abs(drag[1].y - drag[0].y))
@@ -318,7 +381,7 @@ struct SelectionDragOverlay: View {
                 ZStack {
                     path.stroke(.white.opacity(0.7), lineWidth: 2.5)
                     path.stroke(.black, style: StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
-                    if session.selectionKind == .freehand, let start = lasso.first {
+                    if session.selectionKind == .freehand, let first = lasso.first, let start = first {
                         Circle().fill(Color.white)
                             .frame(width: 18, height: 18)
                             .shadow(color: .black.opacity(0.25), radius: 1.5)
@@ -340,7 +403,7 @@ struct SelectionToolbar: View {
         HStack(spacing: 2) {
             ForEach(SelectionKind.allCases, id: \.self) { kind in
                 BarAction(kind.label, symbol: kind.symbol, highlighted: session.selectionKind == kind) {
-                    if session.selectionKind == .freehand, kind != .freehand { session.lassoPoints = [] }
+                    if session.selectionKind == .freehand, kind != .freehand { session.discardLasso() }
                     session.selectionKind = kind
                 }
             }

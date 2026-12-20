@@ -56,6 +56,37 @@ public final class SelectionMask {
         }
     }
 
+    /// Combine un tracé à main levée fermé, rempli sur la sphère (voir `SphericalLasso`), avec la sélection existante.
+    /// Une tuile loin du contour est tout entière dedans ou dehors : un seul test pour elle.
+    public func apply(_ lasso: SphericalLasso, mode: SelectionCombine) {
+        let geometry = layer.geometry
+        let w = width, h = height, side = TileSize.side
+        combine(mode) { coord in
+            let x0 = coord.x * side, y0 = coord.y * side
+            let x1 = Swift.min(w - 1, x0 + side - 1), y1 = Swift.min(h - 1, y0 + side - 1)
+            let center = geometry.direction(x: Swift.min(w - 1, x0 + side / 2), y: Swift.min(h - 1, y0 + side / 2))
+            var radius = 0.0
+            for corner in [(x0, y0), (x1, y0), (x0, y1), (x1, y1)] {
+                radius = Swift.max(radius, Sphere.angle(center, geometry.direction(x: corner.0, y: corner.1)))
+            }
+            radius += 2 * geometry.pixelAngle + lasso.step
+            if lasso.distance(to: center) > radius {
+                return lasso.contains(center) ? [Float](repeating: 1, count: TileSize.pixelCount) : nil
+            }
+            var values = [Float](repeating: 0, count: TileSize.pixelCount)
+            var any = false
+            for y in 0..<side where y0 + y < h {
+                for x in 0..<side where x0 + x < w {
+                    if lasso.contains(geometry.direction(x: x0 + x, y: y0 + y)) {
+                        values[y * side + x] = 1
+                        any = true
+                    }
+                }
+            }
+            return any ? values : nil
+        }
+    }
+
     /// Combine une zone de pixels (sélection automatique) avec la sélection existante.
     public func apply(_ mask: [Bool], mode: SelectionCombine) {
         let w = width

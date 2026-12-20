@@ -517,6 +517,26 @@
         }
       }
     },
+    "Annuler : lasso" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Undo: lasso"
+          }
+        }
+      }
+    },
+    "Annuler : morceau du lasso" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Undo: lasso segment"
+          }
+        }
+      }
+    },
     "Annuler l'export" : {
       "localizations" : {
         "en" : {
@@ -8193,6 +8213,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Redo"
+          }
+        }
+      }
+    },
+    "Rétablir : morceau du lasso" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Redo: lasso segment"
           }
         }
       }

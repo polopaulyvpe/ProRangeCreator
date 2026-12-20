@@ -48,7 +48,7 @@ public final class BrushEngine {
         var water3: SIMD4<Float> = .zero // tirage du trait
         // Peinture et graphite (voir `MediumStyle`)
         var medium0: SIMD4<Float> = .zero // genre (0 aucun, 2 peinture, 3 graphite), horloge, quantité, opacité
-        var medium1: SIMD4<Float> = .zero // mélange avec le frais, relief, brillance, pas de la toile
+        var medium1: SIMD4<Float> = .zero // mélange avec le frais, relief, brillance, pas de la toile (graphite : x = rayon du trait)
         var medium2: SIMD4<Float> = .zero // marque de la toile, dureté de la mine, grain du papier, taille d'un texel
     }
 
@@ -441,7 +441,8 @@ public final class BrushEngine {
         }
         if let medium = style.medium, style.mode == .paint {
             stroke.medium0 = SIMD4<Float>(Float(medium.kind.rawValue), style.clock, medium.body, medium.opacity)
-            stroke.medium1 = SIMD4<Float>(medium.pickup, medium.relief, medium.gloss, medium.canvas)
+            stroke.medium1 = medium.kind == .graphite ? SIMD4<Float>(medium.lead, 0, 0, 0)
+                                                      : SIMD4<Float>(medium.pickup, medium.relief, medium.gloss, medium.canvas)
             stroke.medium2 = SIMD4<Float>(medium.canvasDepth, medium.grade, medium.tooth, Float(Double.pi / Double(layer.height)))
         }
         let coords = tiles.map { SIMD2<Int32>(Int32($0.x), Int32($0.y)) }
@@ -807,13 +808,18 @@ public final class BrushEngine {
     /// Graphite : opacité (x) et reflet (y), voir `MediumStyle.graphite`.
     static float2 graphiteDeposit(constant Stroke& stroke, float4 before, float4 m, float3 c, float3 d) {
         float soft = clamp(stroke.medium2.y, 0.0, 1.0);
-        float height = paperTooth(d, max(stroke.medium2.z, 2.5 * stroke.medium2.w));
+        float scale = max(stroke.medium2.z, 2.5 * stroke.medium2.w);
+        float height = paperTooth(d, scale);
         float a0 = before.w;
         float same = 0.0;
         if (a0 > 0.01) { same = clamp(1.0 - 4.0 * length(before.rgb / a0 - c), 0.0, 1.0); }
         float held = a0 * same;
-        float level = 1.0 - m.y * (0.45 + 0.45 * soft) - 0.35 * held;
-        float peaks = waterStep(level - 0.22, level + 0.22, height);
+        float level = 0.92 - m.y * (0.5 + 0.4 * soft) - 0.35 * held;
+        float grained = waterStep(level - 0.22, level + 0.22, height);
+        float even = waterStep(level - 0.4, level + 0.4, 0.5);
+        float lead = stroke.medium1.x;
+        float contrast = lead > 0.0 ? 0.3 + 0.7 * waterStep(1.5, 4.0, lead / scale) : 1.0;
+        float peaks = even + (grained - even) * contrast;
         float valley = 0.1 * soft * m.y;
         float rub = 1.0 - exp(-m.x * (2.2 + 2.8 * soft));
         float cover = (peaks + valley * (1.0 - peaks)) * rub * (0.7 + 0.25 * soft);
