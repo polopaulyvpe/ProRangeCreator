@@ -77,7 +77,7 @@ public enum ImageDecoder {
     }
 
     /// Formats qu'ImageIO ne lit pas, ou mal ; nil si ce n'en est pas un.
-    private static func decodeOwn(_ data: Data) throws -> [ImportedImage]? {
+    static func decodeOwn(_ data: Data) throws -> [ImportedImage]? {
         if DDSReader.isDDS(data) { return try DDSReader.read(data) }
         if RadianceReader.isRadiance(data) {
             let image = try RadianceReader.read(data)

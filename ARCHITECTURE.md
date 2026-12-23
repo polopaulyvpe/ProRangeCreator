@@ -214,7 +214,11 @@ Fichier binaire en ajout seul, de la forme `[tag][longueur][JSON]` (trait, gomme
   - décodage par ImageIO dans un contexte flottant sRGB linéaire étendu prémultiplié : PNG, JPG, HEIC, TIFF, PSD aplati, et les EXR que notre lecteur ne connaît pas ;
   - Radiance et EXR (aucune compression, ZIP, ZIPS) par nos lecteurs ;
   - ImageIO lit l'alpha EXR comme droit et le prémultiplie une seconde fois : on le corrige ;
-  - image entière en mémoire, plafond 16K × 8K.
+  - image entière en mémoire, plafond 16K × 8K ;
+  - **conversion à l'import** (`ImportConversion`, 2026-12-23) : un Radiance (.hdr, .hdri), un DDS ou un PFM est converti en
+    PNG 8 bits sRGB puis relu comme un PNG. Avec du HDR (un pixel sur mille au-delà de 1,05, ou un au-delà de 4) : exposition
+    automatique (moyenne géométrique de la luminance → 18 %, ±6 EV au plus, commune aux six faces d'un cubemap) puis courbe
+    ACES ; sinon simple encodage. Les EXR restent en HDR ; `ImageDecoder` garde les valeurs telles quelles (pinceaux, tests).
 - Les trois modes, chacun sur un nouveau calque, en une entrée d'historique :
   - **A, panorama** : rééchantillonné à la taille du projet, avec moyenne de n × n points quand on réduit et bouclage horizontal. Si l'image n'est pas en 2:1 : recadrage, marges transparentes ou étirement. Rotation au choix.
   - **B, image plate** : `placeImage` (projection rectiligne face au centre de la vue), avec la largeur angulaire au choix.
@@ -527,7 +531,8 @@ Méthode validée au point de contrôle :
   montre aussi la fin du trait que le lissage retient encore. L'action du lien est ajoutée avant `requiresContinuousUpdates`, sinon UIKit
   arrête l'app. Un fichier témoin, posé pendant le premier trait, coupe la fonction au lancement suivant si l'app s'y est arrêtée.
 - **Essai automatique** : `App/SmokeTest.swift` (Debug, argument `-smokeTest`) trace avec chaque pinceau dans un simulateur d'iPad (CI, `scripts/smoke-test.sh`).
-- **Formats lus par l'app** : `PRImaging/DDS.swift` et `BlockDecoder.swift` (BC1 à BC7), `Radiance.swift`, PFM ; reconnus au contenu.
+- **Formats lus par l'app** : `PRImaging/DDS.swift` et `BlockDecoder.swift` (BC1 à BC7), `Radiance.swift`, PFM ; reconnus au contenu,
+  puis convertis en PNG à l'import sur la toile (`ImportConversion.swift`).
 - **Exemples** : `PRCore/ExampleScene.swift` (une formule par calque), `PRStorage/ExampleRasterizer.swift` (calques et aperçus).
 - **Animation** : pistes `pitch` et `roll` d'`ItemAnimation` (clé de cache `rotate`, `FrameEvaluator.rotatedCopy` en parallèle) ;
   `Timeline.exposure` et `Timeline.camera` (`CameraKey` : azimut, hauteur, champ vertical en degrés) ;

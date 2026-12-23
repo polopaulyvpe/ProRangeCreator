@@ -103,9 +103,15 @@ extension CanvasSession {
                 for file in files {
                     let access = file.url.startAccessingSecurityScopedResource()
                     defer { if access { file.url.stopAccessingSecurityScopedResource() } }
-                    let decoded = try ImageDecoder.decodeAll(file.url)
+                    // .hdr, .hdri, .dds et .pfm : convertis en PNG à l'import (voir `ImportConversion`).
+                    let decoded = try ImportConversion.decode(file.url)
                     // Un cubemap complet dans un seul fichier ; sinon une image par fichier.
-                    if files.count == 1 { images = decoded } else { images.append(decoded[0]) }
+                    if files.count == 1 { images = decoded.images } else { images.append(decoded.images[0]) }
+                    if let format = decoded.format {
+                        note = decoded.wasHDR
+                            ? String(format: tr("%@ converti en PNG à l'import (exposition automatique : %+.1f EV)"), format, decoded.exposure)
+                            : String(format: tr("%@ converti en PNG à l'import"), format)
+                    }
                 }
                 if bracket {
                     let merged = try HDRMerge.merge(images)
@@ -131,7 +137,7 @@ extension CanvasSession {
         guard !isDecodingImport else { return }
         isDecodingImport = true
         Task.detached(priority: .userInitiated) {
-            let result = Result { try PendingImport(name: name, images: [ImageDecoder.decode(data: data)]) }
+            let result = Result { try PendingImport(name: name, images: ImportConversion.decode(data: data).images) }
             await MainActor.run { self.finishDecoding(result) }
         }
     }

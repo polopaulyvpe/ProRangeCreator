@@ -1,6 +1,26 @@
 {
   "sourceLanguage" : "fr",
   "strings" : {
+    "%@ converti en PNG à l'import" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ converted to PNG on import"
+          }
+        }
+      }
+    },
+    "%@ converti en PNG à l'import (exposition automatique : %+.1f EV)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ converted to PNG on import (automatic exposure: %+.1f EV)"
+          }
+        }
+      }
+    },
     "%.0f i/s" : {
       "localizations" : {
         "en" : {
