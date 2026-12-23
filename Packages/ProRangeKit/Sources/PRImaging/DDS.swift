@@ -57,6 +57,17 @@ public enum DDSReader {
         var offset = 128
         /// Octets par ligne dans le fichier (quelques outils alignent les lignes).
         var pitch = 0
+
+        /// L'alpha n'est pas une transparence : un cubemap est un environnement, donc opaque, et une image flottante (HDR)
+        /// est une lumière. Unreal range dans l'alpha de ses captures l'inverse de l'opacité (0 sur tout ce qui est solide,
+        /// 1 sur le ciel) : le lire comme une transparence ne laissait que le ciel.
+        var ignoresAlpha: Bool {
+            if isCubemap { return true }
+            switch format {
+            case .half, .float, .bc6h: return true
+            default: return false
+            }
+        }
     }
 
     public static func isDDS(_ data: Data) -> Bool { data.prefix(4).elementsEqual([0x44, 0x44, 0x53, 0x20]) }
@@ -211,7 +222,7 @@ public enum DDSReader {
             }
         }
         // Certains outils laissent l'alpha à zéro partout : l'image serait invisible, on la prend opaque.
-        let transparent = !pixels.contains { $0.w > 0 }
+        let transparent = h.ignoresAlpha || !pixels.contains { $0.w > 0 }
         for i in pixels.indices {
             let p = pixels[i]
             if transparent {

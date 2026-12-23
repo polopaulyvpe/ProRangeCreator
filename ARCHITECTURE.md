@@ -223,6 +223,11 @@ Fichier binaire en ajout seul, de la forme `[tag][longueur][JSON]` (trait, gomme
   - **A, panorama** : rééchantillonné à la taille du projet, avec moyenne de n × n points quand on réduit et bouclage horizontal. Si l'image n'est pas en 2:1 : recadrage, marges transparentes ou étirement. Rotation au choix.
   - **B, image plate** : `placeImage` (projection rectiligne face au centre de la vue), avec la largeur angulaire au choix.
   - **C, cubemap** : six fichiers (ordre déduit des noms px/posx/right…), croix horizontale ou verticale, ou bande, détectée d'après les proportions ; reconversion par `CubemapFace.locate`.
+    Repère des faces (`CubemapConvention`) : OpenGL (l'app), DirectX (Unity, jeux : −Z inversé) ou Unreal Engine (Z en haut :
+    Y et Z échangés, comme Unreal quand il déplie un cubemap en .hdr). Il est deviné à la lecture : on compare la luminance
+    médiane du haut et du bas de la sphère (au-delà de 20° de l'horizon) en Y puis en Z en haut. Le choix reste modifiable
+    dans la feuille d'import. Un DDS cubemap ou flottant est lu opaque : Unreal range dans l'alpha de ses captures l'inverse
+    de l'opacité.
 - Sources d'import : fichier (sélection multiple pour six faces), Photos, presse-papiers, glisser-déposer sur la toile.
 
 ### Forme, grain et pinceaux importés (phase 7, lot C)

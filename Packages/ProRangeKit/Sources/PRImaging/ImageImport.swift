@@ -247,11 +247,17 @@ public enum PanoramaImport {
         }
     }
 
-    /// Mode C : six faces carrées (ordre +X −X +Y −Y +Z −Z, convention OpenGL, comme l'export) vers l'équirectangulaire.
+    /// Mode C : six faces carrées (ordre +X −X +Y −Y +Z −Z, comme l'export) vers l'équirectangulaire.
     /// `mirrored` : faces faites pour un repère de jeu (main gauche, +Z devant), comme dans la plupart des DDS ; sans cela,
     /// l'image arriverait inversée gauche-droite.
     @discardableResult
     public static func cubemap(_ faces: [ImportedImage], into layer: TiledLayer, mirrored: Bool = false) -> Set<TileCoord> {
+        cubemap(faces, into: layer, convention: mirrored ? .direct3D : .openGL)
+    }
+
+    /// Mode C, dans le repère `convention` (voir `CubemapConvention`).
+    @discardableResult
+    public static func cubemap(_ faces: [ImportedImage], into layer: TiledLayer, convention: CubemapConvention) -> Set<TileCoord> {
         precondition(faces.count == 6, "six faces attendues")
         let size = faces[0].width
         // Suréchantillonnage quand les faces sont plus fines que le calque.
@@ -265,8 +271,7 @@ public enum PanoramaImport {
                 for i in 0..<n {
                     let u = (Double(x) + (Double(i) + 0.5) / Double(n)) / layerWidth
                     let v = (Double(y) + (Double(j) + 0.5) / Double(n)) / layerHeight
-                    var direction = Equirect.direction(u: u, v: v)
-                    if mirrored { direction.z = -direction.z }
+                    let direction = convention.lookup(Equirect.direction(u: u, v: v))
                     let (face, a, b) = CubemapFace.locate(direction)
                     let image = faces[face.rawValue]
                     sum += image.sample((a + 1) / 2 * Double(image.width), (b + 1) / 2 * Double(image.height), wrap: false)
@@ -354,4 +359,67 @@ public enum PanoramaImport {
 private struct UncheckedBuffer<Element>: @unchecked Sendable {
     let base: UnsafeMutableBufferPointer<Element>
     init(_ base: UnsafeMutableBufferPointer<Element>) { self.base = base }
+}
+
+/// Repère dans lequel les six faces d'un cubemap ont été faites. Les faces sont toujours lues dans l'ordre +X −X +Y −Y +Z −Z
+/// avec l'adressage DirectX / OpenGL (`CubemapFace.locate`) ; seul change le vecteur avec lequel on les consulte.
+public enum CubemapConvention: String, CaseIterable, Sendable {
+    /// Main droite, Y en haut, −Z devant : le repère de l'app et de son export.
+    case openGL
+    /// Main gauche, Y en haut, +Z devant : DirectX, Unity, la plupart des DDS.
+    case direct3D
+    /// Unreal Engine : main gauche, Z en haut. Échange de Y et Z, comme Unreal quand il déplie un cubemap en .hdr
+    /// (ou replie un .hdr en cubemap) : le DDS arrive orienté comme le .hdr qu'Unreal exporterait de la même capture.
+    case unreal
+
+    /// Vecteur de consultation des faces pour une direction de l'app (Y en haut, −Z devant).
+    public func lookup(_ d: Vec3) -> Vec3 {
+        switch self {
+        case .openGL: d
+        case .direct3D: Vec3(d.x, d.y, -d.z)
+        case .unreal: Vec3(d.x, d.z, d.y)
+        }
+    }
+
+    /// Repère deviné d'après l'image : le ciel en haut. On compare, en Y en haut puis en Z en haut, la luminance médiane
+    /// de la calotte du haut à celle du bas (au-delà de 20° de l'horizon) ; Z en haut (Unreal) l'emporte s'il sépare
+    /// nettement mieux le clair du sombre, sinon `fallback`.
+    public static func guess(_ faces: [ImportedImage], fallback: CubemapConvention) -> CubemapConvention {
+        guard faces.count == 6, fallback != .unreal else { return fallback }
+        let yUp = skyContrast(faces, .openGL)
+        let zUp = skyContrast(faces, .unreal)
+        return zUp > yUp + 0.25 ? .unreal : fallback
+    }
+
+    /// log(médiane du haut / médiane du bas), en échantillonnant 128 × 64 directions à peu près réparties sur la sphère.
+    static func skyContrast(_ faces: [ImportedImage], _ convention: CubemapConvention) -> Double {
+        var upper: [Float] = []
+        var lower: [Float] = []
+        let rows = 64
+        let limit = Double.pi / 9
+        for row in 0..<rows {
+            let latitude = Double.pi * (0.5 - (Double(row) + 0.5) / Double(rows))
+            guard abs(latitude) > limit else { continue }
+            let c = cos(latitude)
+            let count = max(1, Int((128 * c).rounded()))
+            for column in 0..<count {
+                let longitude = 2 * Double.pi * ((Double(column) + 0.5) / Double(count) - 0.5)
+                let d = Vec3(c * sin(longitude), sin(latitude), -c * cos(longitude))
+                let (face, a, b) = CubemapFace.locate(convention.lookup(d))
+                let image = faces[face.rawValue]
+                let x = min(image.width - 1, max(0, Int((a + 1) / 2 * Double(image.width))))
+                let y = min(image.height - 1, max(0, Int((b + 1) / 2 * Double(image.height))))
+                let p = image.pixel(x, y)
+                let luminance = 0.2126 * p.x + 0.7152 * p.y + 0.0722 * p.z
+                if latitude > 0 { upper.append(luminance) } else { lower.append(luminance) }
+            }
+        }
+        func median(_ values: [Float]) -> Double {
+            guard !values.isEmpty else { return 1e-4 }
+            let sorted = values.sorted()
+            let middle = sorted[sorted.count / 2]
+            return Double(max(middle.isFinite ? middle : 0, 1e-4))
+        }
+        return log(median(upper) / median(lower))
+    }
 }

@@ -21,14 +21,26 @@ enum ImportMode: String, CaseIterable {
     }
 }
 
+extension CubemapConvention {
+    var label: String {
+        switch self {
+        case .openGL: tr("OpenGL, export de l'app (Y en haut)")
+        case .direct3D: tr("DirectX, Unity, jeux (Y en haut)")
+        case .unreal: tr("Unreal Engine (Z en haut)")
+        }
+    }
+}
+
 /// Image(s) décodée(s), en attente du choix du mode.
 struct PendingImport: Identifiable, Sendable {
     let id = UUID()
     let name: String
     /// Une image, ou six faces dans l'ordre +X −X +Y −Y +Z −Z.
     let images: [ImportedImage]
-    /// Cubemap fait pour un repère de jeu (main gauche) : le cas habituel des DDS.
-    var mirrored = false
+    /// Repère des six faces, deviné à la lecture (voir `CubemapConvention.guess`).
+    var convention: CubemapConvention = .openGL
+    /// Les six faces viennent d'un seul fichier (cubemap DDS).
+    var singleFile = false
     var cubemapLayout: CubemapSourceLayout? {
         images.count == 1 ? CubemapSourceLayout.detect(width: images[0].width, height: images[0].height) : nil
     }
@@ -118,7 +130,17 @@ extension CanvasSession {
                     note = String(format: tr("Fusion HDR de %d photos : %.1f EV d'écart"), images.count, merged.spanEV)
                     result = .success(PendingImport(name: "\(name) HDR", images: [merged.image]))
                 } else {
-                    result = .success(PendingImport(name: name, images: images, mirrored: files.count == 1 && images.count == 6))
+                    var pending = PendingImport(name: name, images: images)
+                    if images.count == 6 {
+                        // Un DDS seul est le plus souvent fait pour un jeu (main gauche) ; six fichiers, comme l'export de l'app.
+                        pending.singleFile = files.count == 1
+                        pending.convention = CubemapConvention.guess(images, fallback: files.count == 1 ? .direct3D : .openGL)
+                        if pending.convention == .unreal {
+                            let found = tr("Cubemap d'Unreal Engine reconnu (Z en haut)")
+                            note = note.map { "\($0) · \(found)" } ?? found
+                        }
+                    }
+                    result = .success(pending)
                 }
             } catch HDRMerge.Failure.sizeMismatch {
                 result = .failure(ImportFailure("Fusion HDR : les photos doivent avoir la même taille (même cadrage, sur pied)"))
@@ -183,7 +205,7 @@ extension CanvasSession {
 
     /// Pose l'import sur un nouveau calque au-dessus du calque actif (une seule entrée d'historique).
     func applyImport(_ pending: PendingImport, mode: ImportMode, fit: PanoramaFit, yawDegrees: Double, angularWidthDegrees: Double,
-                     mirrored: Bool = false) {
+                     convention: CubemapConvention = .openGL) {
         strokeCancelled()
         guard stack.canAddLayer else {
             fileMessage = "Nombre maximal de calques atteint"
@@ -202,10 +224,10 @@ extension CanvasSession {
                              angularWidth: angularWidthDegrees * .pi / 180)
         case .cubemap:
             if pending.isSixFaces {
-                PanoramaImport.cubemap(pending.images, into: layer, mirrored: mirrored)
+                PanoramaImport.cubemap(pending.images, into: layer, convention: convention)
             } else if let layout = pending.cubemapLayout {
                 PanoramaImport.cubemap(PanoramaImport.faces(from: pending.images[0], layout: layout), into: layer,
-                                       mirrored: mirrored)
+                                       convention: convention)
             }
         }
         let deltas = layer.endOperation()
@@ -250,7 +272,7 @@ struct ImportSheet: View {
     @State private var fit: PanoramaFit = .crop
     @State private var yaw = 0.0
     @State private var angularWidth = 60.0
-    @State private var mirrored = false
+    @State private var convention: CubemapConvention = .openGL
 
     private var first: ImportedImage { pending.images[0] }
     private var isPanoramic: Bool { first.width == first.height * 2 }
@@ -295,7 +317,7 @@ struct ImportSheet: View {
                     }
                 case .cubemap:
                     Section("Cubemap") {
-                        if pending.mirrored {
+                        if pending.singleFile {
                             Text("Six faces dans un seul fichier.")
                         } else if pending.isSixFaces {
                             Text("Six fichiers, ordre déduit des noms (px/nx…, posx/negx…, right/left…).")
@@ -305,15 +327,17 @@ struct ImportSheet: View {
                             Text("Proportions non reconnues : il faut une croix (4:3 ou 3:4), une bande (6:1 ou 1:6) ou six fichiers.")
                                 .foregroundStyle(.red)
                         }
-                        Toggle("Inverser gauche et droite", isOn: $mirrored)
-                        Text("À activer pour un cubemap venant d'un jeu ou d'un moteur 3D ; à couper pour un cubemap exporté par l'app.")
+                        Picker("Repère", selection: $convention) {
+                            ForEach(CubemapConvention.allCases, id: \.self) { Text($0.label).tag($0) }
+                        }
+                        Text("Deviné d'après l'image (le ciel en haut). À changer si le panorama arrive couché ou inversé gauche-droite.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 Section {
                     Button("Importer sur un nouveau calque", systemImage: "square.and.arrow.down") {
                         session.applyImport(pending, mode: mode, fit: fit, yawDegrees: yaw, angularWidthDegrees: angularWidth,
-                                            mirrored: mirrored)
+                                            convention: convention)
                         dismiss()
                     }
                     .disabled(mode == .cubemap && !canCubemap)
@@ -323,7 +347,7 @@ struct ImportSheet: View {
             .toolbar { Button("Annuler") { session.pendingImport = nil } }
             .onAppear {
                 mode = pending.suggestedMode
-                mirrored = pending.mirrored
+                convention = pending.convention
             }
         }
     }

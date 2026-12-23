@@ -21,6 +21,66 @@
         }
       }
     },
+    "Cubemap d'Unreal Engine reconnu (Z en haut)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unreal Engine cubemap detected (Z up)"
+          }
+        }
+      }
+    },
+    "Deviné d'après l'image (le ciel en haut). À changer si le panorama arrive couché ou inversé gauche-droite." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guessed from the image (sky at the top). Change it if the panorama comes in on its side or mirrored left to right."
+          }
+        }
+      }
+    },
+    "DirectX, Unity, jeux (Y en haut)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DirectX, Unity, games (Y up)"
+          }
+        }
+      }
+    },
+    "OpenGL, export de l'app (Y en haut)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenGL, this app's export (Y up)"
+          }
+        }
+      }
+    },
+    "Repère" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coordinate system"
+          }
+        }
+      }
+    },
+    "Unreal Engine (Z en haut)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unreal Engine (Z up)"
+          }
+        }
+      }
+    },
     "%.0f i/s" : {
       "localizations" : {
         "en" : {
