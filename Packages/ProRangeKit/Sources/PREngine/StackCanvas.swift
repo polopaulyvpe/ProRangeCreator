@@ -103,6 +103,9 @@ public final class StackCanvas {
     /// Calque (et version) que tient la texture *actif*, hors tuiles de `activeDirty` et hors trait GPU en cours ;
     /// nil : à renvoyer en entier au prochain rafraîchissement.
     private var activeUpload: (layer: ObjectIdentifier, version: Int)?
+    /// Tampon d'image où le calque actif a été envoyé (copies GPU peut-être pas encore exécutées) : à attendre avant que
+    /// le processeur ou une autre file de commandes n'écrive dans sa texture.
+    private var activeUploadCommands: (any MTLCommandBuffer)?
     /// Le trait en cours modifie le calque CPU (chemin CPU, ou outil qui lit les pixels).
     private var cpuStroke = false
     /// Le trait en cours est peint par le pinceau GPU dans la texture du calque actif.
@@ -219,6 +222,7 @@ public final class StackCanvas {
     public func beginStroke(style: StrokeStyle? = nil) {
         cancelStroke()
         if needsRefresh { refresh() }
+        settleActiveUpload()
         guard let target = paintTarget else { return }
         stroking = true
         strokeLayer = target
@@ -459,6 +463,7 @@ public final class StackCanvas {
     public func beginFilter() {
         cancelStroke()
         if needsRefresh { refresh() }
+        settleActiveUpload()
         guard let engine = filterEngine, let target = paintTarget, target.format == .rgba16Float else { return }
         activeUpload = nil
         filterOriginal = try? engine.upload(target)
@@ -504,6 +509,7 @@ public final class StackCanvas {
     /// Termine tout de suite la composition en cours (attend le GPU).
     public func settleNow() {
         guard let queue else { return }
+        settleActiveUpload()
         if !finalPending.isEmpty || !finalDirty.isEmpty { composeFinalNow() }
         while !belowStale.isEmpty {
             guard let commands = queue.makeCommandBuffer() else { break }
@@ -575,6 +581,13 @@ public final class StackCanvas {
 
     /// Termine le trait : renvoie le calque modifié et ses deltas (vides si rien n'a changé).
     public func endStroke() -> (layerID: UUID, deltas: [TileDelta])? {
+        endStrokeDeferred().map { ($0.layerID, $0.deltas.wait()) }
+    }
+
+    /// Comme `endStroke`, les deltas étant compressés hors du fil principal : lever le Pencil ne fait plus que relire
+    /// les tuiles du trait. `deltas.wait()` les donne (l'historique les attend au besoin, voir
+    /// `UndoRedoManager.record(_:layerID:deferred:)`).
+    public func endStrokeDeferred() -> (layerID: UUID, deltas: DeferredDeltas)? {
         guard stroking, let target = strokeLayer else { return nil }
         stroking = false
         strokeLayer = nil
@@ -592,7 +605,7 @@ public final class StackCanvas {
         guard gpuStroke, let active, let queue else {
             wash = nil
             penTiles = []
-            return (target.id, target.endOperation())
+            return (target.id, target.endOperationDeferred())
         }
 
         if let commands = queue.makeCommandBuffer() {
@@ -603,10 +616,13 @@ public final class StackCanvas {
             lastCommands = commands
         }
         waitForGPU()
-        target.beginOperation()
-        target.replaceTiles(penTiles.map { (coord: $0, bytes: active.readTile($0)) })
+        // Relues en parallèle ; compressées ensuite en arrière-plan.
+        let coords = Array(penTiles)
+        let pixels = active.readTiles(coords)
+        var updates: [(coord: TileCoord, bytes: [UInt8])] = []
+        for (coord, bytes) in zip(coords, pixels) { updates.append((coord, bytes)) }
+        let deltas = target.replaceTilesDeferred(updates)
         penTiles = []
-        let deltas = target.endOperation()
         // Les tuiles du trait viennent d'être relues : la texture tient de nouveau exactement le calque.
         if activeUpload?.layer == ObjectIdentifier(target) { activeUpload = (ObjectIdentifier(target), target.contentVersion) }
         // Aquarelle : le lavis reste ouvert tant qu'il est mouillé (ses tuiles gardent masque, couleur et original).
@@ -649,8 +665,9 @@ public final class StackCanvas {
 
     /// À appeler une fois par image : met les caches à jour, peint les dabs en attente, régénère les mipmaps.
     public func encodeFrame(into commands: any MTLCommandBuffer) {
-        if needsRefresh, !stroking { refresh() }
+        if needsRefresh, !stroking { refresh(into: commands) }
         if let active, !activeDirty.isEmpty, let layer = stack.item(activeID)?.layer {
+            settleActiveUpload()
             active.upload(layer, tiles: activeDirty)
             if composesAbove { finalDirty.formUnion(activeDirty) }
             activeDirty.removeAll()
@@ -829,6 +846,7 @@ public final class StackCanvas {
     /// Toute l'image finale en attente, par paquets de 48 (mémoire bornée), en attendant chaque paquet.
     private func composeFinalNow() {
         guard let queue else { return }
+        settleActiveUpload()
         waitForGPU()
         let tiles = Self.firstTiles(of: finalPending.union(finalDirty), count: Int.max)
         finalPending.removeAll()
@@ -919,7 +937,10 @@ public final class StackCanvas {
         return (0..<down).flatMap { ty in (0..<across).map { TileCoord(x: $0, y: ty) } }
     }
 
-    private func refresh() {
+    /// `frame` : tampon de l'image en cours d'encodage (même file que les images précédentes) ; le travail GPU du
+    /// rafraîchissement y est encodé quand l'image montrée est gardée, sans rien attendre. Sinon (premier affichage,
+    /// appel hors d'une image), il passe par un tampon à part, attendu.
+    private func refresh(into frame: (any MTLCommandBuffer)? = nil) {
         needsRefresh = false
         // Tuiles où l'image finale change depuis la dernière image montrée (nil : toutes).
         let changed = shownSignature.flatMap { Self.changedTiles(from: $0, to: currentSignature()) }
@@ -937,19 +958,33 @@ public final class StackCanvas {
         separateRequested = false
         // L'image montrée reste à l'écran (ramenée dans *dessus*) pendant que ce qui a changé se refait ; inutile quand
         // l'affichage séparé est demandé (aperçu du calque seul).
-        let kept = usesFastPath && (composesAbove || !requested) && keepShownImage()
+        let kept = usesFastPath && (composesAbove || !requested) && canKeepShownImage
+        // Image gardée dans une image en cours : tout dans son tampon. Sinon : tampon à part, après la fin des images
+        // précédentes (elles lisent encore ces textures), attendu avant de composer.
+        let inFrame = kept && frame != nil
+        var exactKeep = true
+        if !inFrame { settleActiveUpload(); waitForGPU() }
+        let own = inFrame ? nil : queue?.makeCommandBuffer()
+        if kept, let commands = own ?? frame { keepShownImage(into: commands) }
         if usesFastPath, let layer = stack.item(activeID)?.layer {
             // Même calque, même contenu, texture intacte depuis son dernier envoi : rien à renvoyer.
             let mark = (layer: ObjectIdentifier(layer), version: layer.contentVersion)
             if activeUpload?.layer != mark.layer || activeUpload?.version != mark.version {
-                uploadActive(layer)
+                // Recopié par le processeur (repli) pendant que l'image gardée lit encore la texture : image à refaire.
+                if !uploadActive(layer, into: own ?? frame) { exactKeep = false }
                 activeUpload = mark
+                if inFrame { activeUploadCommands = frame }
             } else if !dirtyActive.isEmpty {
                 // Même calque, même contenu : seules les tuiles en attente sont renvoyées.
+                settleActiveUpload()
                 active?.upload(layer, tiles: dirtyActive)
             }
             let index = rootIndexOfActive!
             aboveIsEmpty = !stack.children(of: nil).dropFirst(index + 1).contains { $0.isVisible }
+        }
+        if let own {
+            own.commit()
+            own.waitUntilCompleted()
         }
         // Rien au-dessus : image gardée jusqu'à ce que le dessous soit refait, puis affichage séparé.
         if usesFastPath, !composesAbove, aboveIsEmpty, kept, gpuCompositor != nil {
@@ -960,7 +995,7 @@ public final class StackCanvas {
             belowStale = Set(allTiles)
             // Image gardée : ce qui était en attente et les tuiles touchées par le changement (aucune pour un autre calque
             // choisi ou un calque vide ajouté), au fil des images. Rien à garder (premier affichage) : composée d'un coup.
-            finalPending = kept ? (changed.map { carried.union($0) } ?? Set(allTiles)) : Set(allTiles)
+            finalPending = kept && exactKeep ? (changed.map { carried.union($0) } ?? Set(allTiles)) : Set(allTiles)
             if !kept { composeFinalNow() }
         } else {
             recomposite(Set(allTiles))
@@ -968,57 +1003,61 @@ public final class StackCanvas {
         noteShownMode()
     }
 
-    /// Tout le calque actif dans sa texture : tuiles peintes recopiées depuis le CPU, tuiles vides effacées sur le GPU
-    /// (un calque 8K de quelques détails ne recopie plus 512 tuiles, soit 256 Mo, à chaque changement de calque).
-    private func uploadActive(_ layer: TiledLayer) {
-        guard let active else { return }
-        let tiles = allTiles
-        let empty = tiles.filter { !layer.isStored($0) }
-        guard active.isFullResolution, !empty.isEmpty, let gpu = gpuCompositor, let queue,
-              let commands = queue.makeCommandBuffer() else {
-            active.uploadAll(layer)
-            return
+    /// Tout le calque actif dans sa texture, sur le GPU (`GPUCompositor.encodeLayerUpload` : copies depuis le cache de
+    /// tuiles, tuiles vides ou d'une couleur remplies), encodé dans `commands`. Sans GPU ni pleine résolution : recopie
+    /// par le processeur.
+    /// Vrai si l'envoi est passé par le GPU.
+    @discardableResult
+    private func uploadActive(_ layer: TiledLayer, into commands: (any MTLCommandBuffer)?) -> Bool {
+        guard let active else { return true }
+        if active.isFullResolution, let gpu = gpuCompositor, let commands,
+           gpu.encodeLayerUpload(layer, into: active.texture, commands: commands) {
+            active.markChanged()
+            return true
         }
-        active.upload(layer, tiles: tiles.filter { layer.isStored($0) })
-        // Attendu : l'image suivante (autre file de commandes) peut déjà peindre dans ces tuiles.
-        gpu.encodeClear(empty, in: active.texture, commands: commands)
-        commands.commit()
-        commands.waitUntilCompleted()
-        active.markChanged(empty)
+        settleActiveUpload()
+        active.uploadAll(layer)
+        return false
     }
 
-    /// Met l'image affichée dans *dessus* pour qu'elle reste à l'écran pendant que les caches se refont.
-    /// Faux si l'écran ne montrait rien de réutilisable (premier affichage, autre pile, toile réduite).
-    private func keepShownImage() -> Bool {
-        guard let below, let active, let above, below.isFullResolution, let gpu = gpuCompositor, let queue else { return false }
+    /// Attend les copies GPU du calque actif encodées dans une image (`activeUploadCommands`), avant une écriture par le
+    /// processeur ou par une autre file. Elles sont presque toujours finies (une image plus tôt) : aucune attente réelle.
+    private func settleActiveUpload() {
+        // Pas encore validé (même image) : le travail encodé ensuite dans ce tampon passe après, dans l'ordre.
+        guard let commands = activeUploadCommands, commands.status != .notEnqueued else { return }
+        commands.waitUntilCompleted()
+        activeUploadCommands = nil
+    }
+
+    /// Vrai si l'image affichée peut rester à l'écran (`keepShownImage`) pendant que les caches se refont ; faux si
+    /// l'écran ne montrait rien de réutilisable (premier affichage, autre pile, toile réduite).
+    private var canKeepShownImage: Bool {
+        guard let below, active != nil, above != nil, below.isFullResolution, gpuCompositor != nil, queue != nil else { return false }
+        if case .nothing = shown { return false }
+        return true
+    }
+
+    /// Met l'image affichée dans *dessus*, encodé dans `commands` avant l'envoi du calque actif (lu avant d'être remplacé).
+    private func keepShownImage(into commands: any MTLCommandBuffer) {
+        guard let below, let active, let above, let gpu = gpuCompositor else { return }
         switch shown {
-        case .nothing:
-            return false
-        case .composed:
-            return true
+        case .nothing, .composed:
+            return
         case .cpu:
             // *dessous* tient toute l'image : copiée telle quelle.
-            waitForGPU()
-            guard let commands = queue.makeCommandBuffer(), let blit = commands.makeBlitCommandEncoder() else { return false }
+            guard let blit = commands.makeBlitCommandEncoder() else { return }
             let origin = MTLOrigin(x: 0, y: 0, z: 0)
             blit.copy(from: below.texture, sourceSlice: 0, sourceLevel: 0, sourceOrigin: origin,
                       sourceSize: MTLSize(width: below.texture.width, height: below.texture.height, depth: 1),
                       to: above.texture, destinationSlice: 0, destinationLevel: 0, destinationOrigin: origin)
             blit.endEncoding()
-            commands.commit()
-            commands.waitUntilCompleted()
         case .separate(let withAbove, let mode, let opacity):
             // Ce que faisait le shader d'affichage, écrit dans *dessus* (avant que les textures ne changent de sens).
-            waitForGPU()
-            guard let commands = queue.makeCommandBuffer() else { return false }
             gpu.flattenSeparate(below: below.texture, active: active.texture, above: above.texture, activeMode: mode,
                                 activeOpacity: opacity, withAbove: withAbove, space: blendSpace, commands: commands)
-            commands.commit()
-            commands.waitUntilCompleted()
         }
         above.markChanged()
         shown = .composed
-        return true
     }
 
     /// Ce qui fait l'image finale : éléments (contenu, propriétés, ordre), fond, espace de mélange. Le choix du calque

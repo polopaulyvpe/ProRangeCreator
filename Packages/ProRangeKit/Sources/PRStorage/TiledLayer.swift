@@ -444,6 +444,58 @@ public final class TiledLayer {
         for (coord, data) in zip(resident, packed) where !data.isEmpty { tiles[coord] = .packed(data) }
     }
 
+    /// Contenu de toutes les tuiles, sans compression (relevé d'un enregistrement écrit ensuite en arrière-plan).
+    func snapshotTiles() -> [TileCoord: TileSnapshot] {
+        var out: [TileCoord: TileSnapshot] = [:]
+        out.reserveCapacity(tiles.count)
+        for coord in tiles.keys { out[coord] = snapshot(of: coord) }
+        return out
+    }
+
+    /// Contenu d'une tuile sans compression (pixels en clair partagés, pas recopiés).
+    func snapshot(of coord: TileCoord) -> TileSnapshot {
+        switch tiles[coord] {
+        case nil: .state(.absent)
+        case .uniform(let d): .state(.uniform(d))
+        case .pixels(let p): .raw(p)
+        case .packed, .spilled: .state(.packed(packedData(coord)))
+        }
+    }
+
+    /// Comme `replaceTiles` dans sa propre opération, mais les deltas sont compressés hors du fil principal
+    /// (`DeferredDeltas`) : fin d'un trait peint sur le GPU. Dans une opération déjà ouverte, les tuiles y sont
+    /// enregistrées comme d'habitude (deltas vides ici).
+    public func replaceTilesDeferred(_ updates: [(coord: TileCoord, bytes: [UInt8])]) -> DeferredDeltas {
+        guard recording == nil else {
+            replaceTiles(updates)
+            return DeferredDeltas(ready: [])
+        }
+        let before = updates.map { snapshot(of: $0.coord) }
+        for update in updates { replaceTile(update.coord, with: update.bytes) }
+        let jobs = zip(updates, before).map { update, old in
+            DeferredDeltas.Job(coord: update.coord, before: old, after: snapshot(of: update.coord),
+                               version: tileVersions[update.coord] ?? -1)
+        }
+        return DeferredDeltas(layer: self, jobs: jobs)
+    }
+
+    /// Comme `endOperation`, les états d'après étant compressés hors du fil principal (`DeferredDeltas`).
+    public func endOperationDeferred() -> DeferredDeltas {
+        guard let recorded = recording else { return DeferredDeltas(ready: []) }
+        recording = nil
+        let jobs = recorded.map { coord, old in
+            DeferredDeltas.Job(coord: coord, before: .state(old), after: snapshot(of: coord), version: tileVersions[coord] ?? -1)
+        }
+        return DeferredDeltas(layer: self, jobs: jobs)
+    }
+
+    /// Version compressée d'une tuile en clair, calculée ailleurs (fin de trait, enregistrement) : gardée à la place des
+    /// pixels si la tuile n'a pas changé depuis (même contenu, moins de mémoire, plus rien à compresser ensuite).
+    func adoptPacked(_ data: Data, at coord: TileCoord, version: Int) {
+        guard tileVersions[coord] == version, case .pixels? = tiles[coord] else { return }
+        tiles[coord] = .packed(data)
+    }
+
     /// État d'une tuile au début de l'opération en cours (nil si elle n'a pas été touchée).
     func beforeState(of coord: TileCoord) -> TileState? {
         recording?[coord]
@@ -789,7 +841,7 @@ public final class TiledLayer {
         return out
     }
 
-    private static func pack(_ pixels: [UInt8]) -> Data {
+    static func pack(_ pixels: [UInt8]) -> Data {
         // Ne peut échouer qu'en cas d'allocation impossible : on préfère s'arrêter que corrompre l'historique.
         pixels.withUnsafeBytes { try! TileCodec.compress($0) }
     }

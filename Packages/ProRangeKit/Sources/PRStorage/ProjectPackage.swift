@@ -53,59 +53,111 @@ public enum ProjectPackage {
 
     public static func journalURL(in package: URL) -> URL { package.appendingPathComponent("journal.bin") }
 
-    /// Enregistre les calques. Écrit dans un dossier temporaire puis remplace l'ancien paquet (le journal est conservé).
     /// Fichiers du paquet que l'enregistrement ne produit pas mais doit garder.
     static let preservedFiles = [ProjectLibrary.thumbnailName]
 
+    /// Enregistre les calques tout de suite (relevé puis écriture sur ce fil, voir `snapshot` et `write`).
     public static func save(layers: [TiledLayer], to url: URL, createdAt: Date = Date(), items: [ItemRecord]? = nil,
                             background: SIMD3<Float>? = nil, backgroundVisible: Bool? = nil,
                             bookmarks: [ViewBookmark]? = nil, perspective: PerspectiveSettings? = nil,
                             timeline: Timeline? = nil) throws {
-        guard let first = layers.first else { throw Failure.noLayers }
-        let fm = FileManager.default
-        let staging = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).saving")
-        if fm.fileExists(atPath: staging.path) { try fm.removeItem(at: staging) }
-        try fm.createDirectory(at: staging, withIntermediateDirectories: true)
+        let content = try snapshot(layers: layers, to: url, createdAt: createdAt, items: items, background: background,
+                                   backgroundVisible: backgroundVisible, bookmarks: bookmarks, perspective: perspective,
+                                   timeline: timeline)
+        let written = try write(content)
+        written.adopt(into: layers)
+    }
 
-        // Tuiles en clair compressées une fois et gardées compressées : la sauvegarde suivante n'a qu'à écrire.
-        for layer in layers { layer.packResidentTiles() }
-        // Enregistrement incrémental : un calque déjà enregistré dans ce paquet est recopié (clone APFS, instantané) ;
-        // s'il a changé depuis, seules ses tuiles modifiées sont réécrites (ou supprimées). Un trait sur un calque de
-        // 300 tuiles n'écrit plus que les quelques tuiles qu'il a touchées.
-        let previous = SavedVersions.shared.versions(for: url)
-        var saved: [UUID: SavedVersions.Mark] = [:]
-        try fm.createDirectory(at: staging.appendingPathComponent("layers"), withIntermediateDirectories: true)
-        for layer in layers {
-            let mark = SavedVersions.Mark(layer)
-            let destination = staging.appendingPathComponent("layers/\(layer.id.uuidString)")
-            let old = url.appendingPathComponent("layers/\(layer.id.uuidString)")
-            if let before = previous[layer.id], before.token == mark.token, fm.fileExists(atPath: old.path) {
-                do {
-                    try fm.copyItem(at: old, to: destination)
-                    if before.version != mark.version {
-                        let changed = mark.tiles.compactMap { coord, version in before.tiles[coord] == version ? nil : coord }
-                        let removed = before.tiles.keys.filter { mark.tiles[$0] == nil }
-                        try writeTiles(of: layer, changed + removed, to: TileStore(baseURL: destination))
-                    }
-                    saved[layer.id] = mark
-                    continue
-                } catch {
-                    try? fm.removeItem(at: destination)
-                }
-            }
-            saved[layer.id] = mark
-            try writeTiles(of: layer, layer.storedTiles, to: TileStore(baseURL: destination))
+    /// Ce qu'écrit un enregistrement, relevé sur le fil des calques sans rien compresser ni écrire (quelques
+    /// millisecondes même pour 30 calques 8K). `write` l'écrit ensuite sur n'importe quel fil, pendant que les calques
+    /// continuent de changer : les pixels relevés sont des valeurs (partagées, jamais modifiées sur place).
+    public struct Snapshot: Sendable {
+        let url: URL
+        let manifest: Manifest
+        let layers: [LayerContent]
+
+        struct LayerContent: Sendable {
+            let id: UUID
+            let mark: SavedVersions.Mark
+            let tiles: [TileCoord: TileSnapshot]
         }
+
+        /// Paquet où il sera écrit.
+        public var destination: URL { url }
+    }
+
+    /// Tuiles compressées par un enregistrement (pixels en clair au relevé).
+    public struct Written: Sendable {
+        let packed: [UUID: [(coord: TileCoord, version: Int, data: Data)]]
+
+        /// Sur le fil des calques : les tuiles inchangées depuis le relevé gardent leur version compressée (moins de
+        /// mémoire, rien à recompresser ensuite).
+        public func adopt(into layers: [TiledLayer]) {
+            for layer in layers {
+                for tile in packed[layer.id] ?? [] { layer.adoptPacked(tile.data, at: tile.coord, version: tile.version) }
+            }
+        }
+    }
+
+    public static func snapshot(layers: [TiledLayer], to url: URL, createdAt: Date = Date(), items: [ItemRecord]? = nil,
+                                background: SIMD3<Float>? = nil, backgroundVisible: Bool? = nil,
+                                bookmarks: [ViewBookmark]? = nil, perspective: PerspectiveSettings? = nil,
+                                timeline: Timeline? = nil) throws -> Snapshot {
+        guard let first = layers.first else { throw Failure.noLayers }
         let manifest = Manifest(
             formatVersion: formatVersion, width: first.width, height: first.height, tileSize: TileSize.side,
             colorSpace: "linear-display-p3-premultiplied", createdAt: createdAt, modifiedAt: Date(),
             layers: layers.map { LayerRecord(id: $0.id, name: $0.name, format: $0.format, opacity: $0.opacity, isVisible: $0.isVisible) },
             items: items, background: background.map { [$0.x, $0.y, $0.z] }, backgroundVisible: backgroundVisible,
             bookmarks: bookmarks, perspective: perspective, timeline: timeline)
+        let contents = layers.map { layer in
+            Snapshot.LayerContent(id: layer.id, mark: SavedVersions.Mark(layer), tiles: layer.snapshotTiles())
+        }
+        return Snapshot(url: url, manifest: manifest, layers: contents)
+    }
+
+    /// Écrit un relevé (sur n'importe quel fil ; deux écritures d'un même paquet jamais en même temps). Écrit dans un
+    /// dossier temporaire puis remplace l'ancien paquet (le journal et la vignette sont conservés).
+    @discardableResult
+    public static func write(_ snapshot: Snapshot) throws -> Written {
+        let url = snapshot.url
+        let fm = FileManager.default
+        let staging = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).saving")
+        if fm.fileExists(atPath: staging.path) { try fm.removeItem(at: staging) }
+        try fm.createDirectory(at: staging, withIntermediateDirectories: true)
+
+        // Enregistrement incrémental : un calque déjà enregistré dans ce paquet est recopié (clone APFS, instantané) ;
+        // s'il a changé depuis, seules ses tuiles modifiées sont réécrites (ou supprimées). Un trait sur un calque de
+        // 300 tuiles n'écrit plus que les quelques tuiles qu'il a touchées. Les versions d'avant sont lues ici, au moment
+        // d'écrire : l'enregistrement précédent est fini (écritures l'une après l'autre).
+        let previous = SavedVersions.shared.versions(for: url)
+        var saved: [UUID: SavedVersions.Mark] = [:]
+        var packed: [UUID: [(coord: TileCoord, version: Int, data: Data)]] = [:]
+        try fm.createDirectory(at: staging.appendingPathComponent("layers"), withIntermediateDirectories: true)
+        for layer in snapshot.layers {
+            let mark = layer.mark
+            let destination = staging.appendingPathComponent("layers/\(layer.id.uuidString)")
+            let old = url.appendingPathComponent("layers/\(layer.id.uuidString)")
+            saved[layer.id] = mark
+            if let before = previous[layer.id], before.token == mark.token, fm.fileExists(atPath: old.path) {
+                do {
+                    try fm.copyItem(at: old, to: destination)
+                    if before.version != mark.version {
+                        let changed = mark.tiles.compactMap { coord, version in before.tiles[coord] == version ? nil : coord }
+                        let removed = before.tiles.keys.filter { mark.tiles[$0] == nil }
+                        packed[layer.id] = try writeTiles(of: layer, changed + removed, to: TileStore(baseURL: destination))
+                    }
+                    continue
+                } catch {
+                    try? fm.removeItem(at: destination)
+                }
+            }
+            packed[layer.id] = try writeTiles(of: layer, Array(layer.tiles.keys), to: TileStore(baseURL: destination))
+        }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
-        try encoder.encode(manifest).write(to: staging.appendingPathComponent("manifest.json"), options: .atomic)
+        try encoder.encode(snapshot.manifest).write(to: staging.appendingPathComponent("manifest.json"), options: .atomic)
 
         if fm.fileExists(atPath: journalURL(in: url).path) {
             try fm.copyItem(at: journalURL(in: url), to: journalURL(in: staging))
@@ -122,20 +174,33 @@ public enum ProjectPackage {
             try fm.moveItem(at: staging, to: url)
         }
         SavedVersions.shared.set(saved, for: url)
+        return Written(packed: packed)
     }
 
-    /// Compression et écriture de ces tuiles en parallèle (lecture seule du calque, un fichier par tuile ; une tuile
-    /// absente supprime son fichier).
-    private static func writeTiles(of layer: TiledLayer, _ coords: [TileCoord], to store: TileStore) throws {
+    /// Compression (des tuiles relevées en clair) et écriture de ces tuiles en parallèle, un fichier par tuile ; une
+    /// tuile absente supprime son fichier. Renvoie les tuiles compressées ici.
+    private static func writeTiles(of layer: Snapshot.LayerContent, _ coords: [TileCoord],
+                                   to store: TileStore) throws -> [(coord: TileCoord, version: Int, data: Data)] {
         let failure = ErrorBox()
-        DispatchQueue.concurrentPerform(iterations: coords.count) { i in
-            do {
-                try store.write(layer.state(of: coords[i]), at: coords[i])
-            } catch {
-                failure.set(error)
+        var fresh = [Data?](repeating: nil, count: coords.count)
+        fresh.withUnsafeMutableBufferPointer { out in
+            DispatchQueue.concurrentPerform(iterations: coords.count) { i in
+                let content = layer.tiles[coords[i]] ?? .state(.absent)
+                let state = content.packed
+                if case .raw = content, case .packed(let d) = state { out[i] = d }
+                do {
+                    try store.write(state, at: coords[i])
+                } catch {
+                    failure.set(error)
+                }
             }
         }
         if let error = failure.error { throw error }
+        var result: [(coord: TileCoord, version: Int, data: Data)] = []
+        for (i, coord) in coords.enumerated() {
+            if let data = fresh[i], let version = layer.mark.tiles[coord] { result.append((coord, version, data)) }
+        }
+        return result
     }
 
     public static func load(from url: URL) throws -> (manifest: Manifest, layers: [TiledLayer]) {
@@ -205,6 +270,15 @@ public enum ProjectPackage {
     /// Enregistre une pile complète (calques, masques, groupes, propriétés, animation).
     public static func save(stack: LayerStack, to url: URL, createdAt: Date = Date(), bookmarks: [ViewBookmark]? = nil,
                             perspective: PerspectiveSettings? = nil, timeline: Timeline? = nil) throws {
+        let content = try snapshot(stack: stack, to: url, createdAt: createdAt, bookmarks: bookmarks, perspective: perspective,
+                                   timeline: timeline)
+        let written = try write(content)
+        written.adopt(into: stack.sourceTiledLayers)
+    }
+
+    /// Relevé d'une pile complète (voir `Snapshot`), à écrire avec `write`.
+    public static func snapshot(stack: LayerStack, to url: URL, createdAt: Date = Date(), bookmarks: [ViewBookmark]? = nil,
+                                perspective: PerspectiveSettings? = nil, timeline: Timeline? = nil) throws -> Snapshot {
         let records = stack.items.map { item in
             // Élément animé : sa base est enregistrée à la place du calque montré (cellule, lumière calculée…).
             let layerID = item.animation.map { $0.base?.id } ?? item.layer?.id
@@ -213,9 +287,9 @@ public enum ProjectPackage {
                               layerID: layerID, maskID: item.mask?.id, isLocked: item.isLocked, isReference: item.isReference,
                               isCollapsed: item.isCollapsed, light: item.light, animation: item.animation.map(AnimationRecord.init))
         }
-        try save(layers: stack.sourceTiledLayers, to: url, createdAt: createdAt, items: records,
-                 background: stack.background, backgroundVisible: stack.backgroundVisible,
-                 bookmarks: bookmarks, perspective: perspective, timeline: timeline)
+        return try snapshot(layers: stack.sourceTiledLayers, to: url, createdAt: createdAt, items: records,
+                            background: stack.background, backgroundVisible: stack.backgroundVisible,
+                            bookmarks: bookmarks, perspective: perspective, timeline: timeline)
     }
 
     /// Ouvre une pile (v2, v3), ou construit une pile plate à partir des calques d'un projet v1.

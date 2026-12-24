@@ -118,6 +118,8 @@ final class CanvasSession {
     var projectURL: URL?
     var hasUnsavedChanges = false
     @ObservationIgnored var autosaveTask: Task<Void, Never>?
+    /// Écritures des sauvegardes automatiques, l'une après l'autre hors du fil principal.
+    @ObservationIgnored let saveQueue = ProjectSaveQueue()
     /// Dernière capture de la vue dépliée (vignette de la galerie).
     /// Rendu hors écran (vignette de la galerie, timelapse), fourni par la vue Metal.
     @ObservationIgnored var renderer: PanoramaRenderer?
@@ -1020,11 +1022,23 @@ final class CanvasSession {
     /// Termine le trait sur la toile et l'enregistre dans l'historique.
     private func finishStroke(name: String) {
         guard let canvas else { return }
-        if let result = canvas.endStroke(), !result.deltas.isEmpty {
-            history.record(HistoryEntry(name: name, layerID: result.layerID, deltas: result.deltas))
+        // Deltas compressés en arrière-plan (lever le Pencil ne gèle plus l'affichage) : l'historique les range dès
+        // qu'ils sont prêts, et les attend si on annule avant.
+        if let result = canvas.endStrokeDeferred() {
+            history.record(name, layerID: result.layerID, deferred: result.deltas)
+            result.deltas.notify {
+                Task { @MainActor [weak self] in self?.settleHistory() }
+            }
         }
         refreshHistory()
         relieveMemory()
+    }
+
+    /// Range les traits dont les deltas viennent d'être compressés ; boutons annuler / rétablir à jour.
+    private func settleHistory() {
+        history.settleDeferred(waiting: false)
+        historyCanUndo = history.canUndo
+        historyCanRedo = history.canRedo
     }
 
     /// Moins d'1 Go disponible (ou alerte du système, `force`) : tuiles en clair des autres calques recompressées (sans

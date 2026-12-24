@@ -24,6 +24,16 @@ final class CancelFlag: @unchecked Sendable {
     }
 }
 
+/// Écritures de projet l'une après l'autre, hors du fil principal (sauvegarde automatique). `wait` attend celles en
+/// cours avant toute autre opération sur les fichiers des projets (enregistrer, ouvrir, renommer…).
+final class ProjectSaveQueue: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "ProRangeCreator.enregistrement", qos: .utility)
+
+    func async(_ work: @escaping @Sendable () -> Void) { queue.async(execute: work) }
+
+    func wait() { queue.sync {} }
+}
+
 /// La pile passe à la tâche d'export : la feuille d'export est modale, personne ne peint pendant ce temps.
 private struct UncheckedStack: @unchecked Sendable {
     let stack: LayerStack
@@ -109,14 +119,36 @@ extension CanvasSession {
     /// avec la vignette de la galerie et le timelapse.
     /// `inBackground` : l'app va être suspendue, la vignette est écrite tout de suite.
     /// `thumbnailNow` : la galerie va s'ouvrir, la vignette est écrite tout de suite aussi.
-    func saveProject(silently: Bool = false, inBackground: Bool = false, thumbnailNow: Bool = false) {
+    /// `writeLater` (sauvegarde automatique) : le contenu est relevé tout de suite (quelques millisecondes), écrit
+    /// ensuite en arrière-plan ; peindre pendant ce temps ne change rien à ce qui est écrit. Seulement pour un projet
+    /// déjà enregistré sous ce nom (sinon le paquet doit exister tout de suite : renommage, timelapse).
+    func saveProject(silently: Bool = false, inBackground: Bool = false, thumbnailNow: Bool = false, writeLater: Bool = false) {
         strokeCancelled()
         // Le contenu d'une transformation en cours est découpé du calque : il est recollé avant d'enregistrer.
         applyTransform()
         let library = Self.library
         do {
             var url = projectURL ?? library.uniqueURL(for: projectName)
-            if projectURL != nil, url.deletingPathExtension().lastPathComponent != ProjectLibrary.sanitized(projectName) {
+            let renamed = projectURL != nil && url.deletingPathExtension().lastPathComponent != ProjectLibrary.sanitized(projectName)
+            if writeLater, projectURL != nil, !renamed {
+                let content = try ProjectPackage.snapshot(stack: stack, to: url, createdAt: projectCreatedAt, bookmarks: bookmarks,
+                                                          perspective: perspective, timeline: timeline)
+                hasUnsavedChanges = false
+                let target = url
+                saveQueue.async {
+                    do {
+                        let written = try ProjectPackage.write(content)
+                        Task { @MainActor [weak self] in self?.backgroundSaveFinished(written, url: target, silently: silently) }
+                    } catch {
+                        let message = error.localizedDescription
+                        Task { @MainActor [weak self] in self?.backgroundSaveFailed(message) }
+                    }
+                }
+                return
+            }
+            // Une écriture en arrière-plan encore en cours passe d'abord (même paquet, dans l'ordre).
+            saveQueue.wait()
+            if renamed {
                 url = try library.rename(url, to: projectName)
             }
             try ProjectPackage.save(stack: stack, to: url, createdAt: projectCreatedAt, bookmarks: bookmarks, perspective: perspective,
@@ -140,6 +172,19 @@ extension CanvasSession {
         }
     }
 
+    /// Fin d'une sauvegarde écrite en arrière-plan : tuiles compressées rendues aux calques, vignette de la galerie.
+    private func backgroundSaveFinished(_ written: ProjectPackage.Written, url: URL, silently: Bool) {
+        written.adopt(into: stack.allTiledLayers)
+        guard projectURL == url else { return }
+        writeThumbnail(for: url)
+        if !silently { fileMessage = "Enregistré : \(projectName)" }
+    }
+
+    private func backgroundSaveFailed(_ message: String) {
+        hasUnsavedChanges = true
+        fileMessage = "Échec de l'enregistrement : \(message)"
+    }
+
     /// Vignette aussi fine que la grande image de la galerie (2048 × 1024). Le rendu est immédiat ; la conversion et
     /// l'écriture se font à côté, pour ne pas retarder un trait.
     func writeThumbnail(for project: URL, now: Bool = false) {
@@ -149,6 +194,8 @@ extension CanvasSession {
             return
         }
         let url = project.appendingPathComponent(ProjectLibrary.thumbnailName)
+        // Pas pendant qu'une écriture remplace le paquet (la vignette y serait perdue).
+        saveQueue.wait()
         if now {
             TimelapseRecorder.writeJPEG(Self.encoded(halves), width: width, height: height, to: url)
             Self.trace("vignette \(FileManager.default.fileExists(atPath: url.path) ? "écrite" : "NON écrite") tout de suite")
@@ -193,6 +240,7 @@ extension CanvasSession {
 
     func openProject(_ project: ProjectInfo) {
         if hasUnsavedChanges, projectURL != project.url { saveProject(silently: true) }
+        saveQueue.wait()
         do {
             let (manifest, loaded) = try ProjectPackage.loadStack(from: project.url)
             timeline = manifest.timeline ?? Timeline()
@@ -233,6 +281,7 @@ extension CanvasSession {
     }
 
     func deleteProject(_ project: ProjectInfo) {
+        saveQueue.wait()
         try? Self.library.delete(project.url)
         if project.url == projectURL {
             // Supprimé depuis la galerie : il ne doit pas réapparaître à la prochaine sauvegarde automatique.
@@ -245,6 +294,7 @@ extension CanvasSession {
 
     func duplicateProject(_ project: ProjectInfo) {
         if project.url == projectURL, hasUnsavedChanges { saveProject(silently: true) }
+        saveQueue.wait()
         do {
             let copy = try Self.library.duplicate(project.url)
             fileMessage = "Dupliqué : \(copy.deletingPathExtension().lastPathComponent)"
@@ -254,6 +304,7 @@ extension CanvasSession {
     }
 
     func renameProject(_ project: ProjectInfo, to name: String) {
+        saveQueue.wait()
         do {
             let renamed = try Self.library.rename(project.url, to: name)
             if project.url == projectURL {
@@ -290,17 +341,20 @@ extension CanvasSession {
             scheduleAutosave()
             return
         }
-        saveProject(silently: true)
+        // Écrite en arrière-plan : commencer un trait pendant la sauvegarde ne le fait plus attendre.
+        saveProject(silently: true, writeLater: true)
     }
 
     /// Passage en arrière-plan : enregistrement immédiat, avec du temps demandé au système.
     func saveForBackground() {
         finishDrips()
+        let task = UIApplication.shared.beginBackgroundTask(withName: "Sauvegarde")
+        defer { UIApplication.shared.endBackgroundTask(task) }
+        // Une sauvegarde automatique encore en cours d'écriture se termine avant la suspension.
+        saveQueue.wait()
         guard hasUnsavedChanges, canvas?.isStroking != true else { return }
         autosaveTask?.cancel()
-        let task = UIApplication.shared.beginBackgroundTask(withName: "Sauvegarde")
         saveProject(silently: true, inBackground: true)
-        UIApplication.shared.endBackgroundTask(task)
     }
 
     /// Exporte la pile visible (ou le calque actif seul) à une ou plusieurs résolutions.

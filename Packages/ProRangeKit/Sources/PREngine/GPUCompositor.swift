@@ -11,8 +11,8 @@ import PRStorage
 /// tous les calques présents (jusqu'à `passLayers` par passe), la couleur restant en registres. Une passe par calque
 /// relisait et réécrivait la cible 30 fois pour 30 calques, avec une attente entre chaque passe.
 ///
-/// **Cache de tuiles** : chaque tuile de calque envoyée au GPU est gardée (un tampon de 512 Ko) avec la version du calque,
-/// et réutilisée tant que le calque ne change pas. Peindre sous de nombreux calques de fusion ne recopie donc plus rien
+/// **Cache de tuiles** : chaque tuile de calque envoyée au GPU est gardée (un tampon de 512 Ko, un pixel pour une tuile
+/// d'une seule couleur) avec sa version, et réutilisée tant qu'elle ne change pas. Peindre sous de nombreux calques de fusion ne recopie donc plus rien
 /// à chaque image. Au-delà du budget, les tuiles les plus anciennes sont libérées.
 /// Groupes, masques et écrêtage : `runProgram` exécute un `CompositionProgram` (accumulateurs par niveau de groupe).
 final class GPUCompositor {
@@ -20,7 +20,7 @@ final class GPUCompositor {
     private let queue: any MTLCommandQueue
     private let stackPipeline: any MTLComputePipelineState
     private let flattenPipeline: any MTLComputePipelineState
-    private let clearPipeline: any MTLComputePipelineState
+    private let fillPipeline: any MTLComputePipelineState
     private let library: any MTLLibrary
 
     /// Paramètres de `composeStack` et `flattenSeparate` (même disposition que la structure MSL : 48 octets).
@@ -85,15 +85,15 @@ final class GPUCompositor {
     init?(device: any MTLDevice, queue: any MTLCommandQueue) {
         guard let library = try? device.makeLibrary(source: PanoramaShaders.source + Self.kernels + Self.stackKernels, options: nil),
               let stack = library.makeFunction(name: "composeStack"), let flatten = library.makeFunction(name: "flattenSeparate"),
-              let clear = library.makeFunction(name: "clearTiles"),
+              let fill = library.makeFunction(name: "fillTiles"),
               let stackPipeline = try? device.makeComputePipelineState(function: stack),
               let flattenPipeline = try? device.makeComputePipelineState(function: flatten),
-              let clearPipeline = try? device.makeComputePipelineState(function: clear) else { return nil }
+              let fillPipeline = try? device.makeComputePipelineState(function: fill) else { return nil }
         self.device = device
         self.queue = queue
         self.stackPipeline = stackPipeline
         self.flattenPipeline = flattenPipeline
-        self.clearPipeline = clearPipeline
+        self.fillPipeline = fillPipeline
         self.library = library
     }
 
@@ -130,13 +130,62 @@ final class GPUCompositor {
         encodeStack(items, start: .value(base), space: space, tiles: tiles, into: target, commands: commands)
     }
 
-    /// Efface ces tuiles de `target` (transparent) sur le GPU. Référence CPU : `DisplayTexture.fill` avec zéro.
-    func encodeClear(_ tiles: [TileCoord], in target: any MTLTexture, commands: any MTLCommandBuffer) {
-        guard !tiles.isEmpty, let encoder = commands.makeComputeCommandEncoder() else { return }
-        encoder.setComputePipelineState(clearPipeline)
-        encoder.setTexture(target, index: 0)
-        dispatch(encoder, tiles: tiles)
-        encoder.endEncoding()
+    /// Tout le calque dans `target` (pleine résolution, RGBA16F), sur le GPU, encodé dans `commands` (aucune attente) :
+    /// tuiles peintes copiées depuis le cache de tuiles (déjà là si le calque vient d'être composé ; sinon décodées en
+    /// parallèle et gardées), tuiles d'une seule couleur et tuiles vides remplies par un kernel. Plus aucune recopie par le
+    /// processeur à chaque changement de calque. Référence CPU : `DisplayTexture.uploadAll` (mêmes octets).
+    /// Faux (rien d'encodé) si un tampon n'a pas pu être créé.
+    func encodeLayerUpload(_ layer: TiledLayer, into target: any MTLTexture, commands: any MTLCommandBuffer) -> Bool {
+        let side = TileSize.side
+        var coords: [TileCoord] = []
+        for ty in 0..<layer.tilesDown {
+            for tx in 0..<layer.tilesAcross {
+                let coord = TileCoord(x: tx, y: ty)
+                guard (coord.x + 1) * side <= target.width, (coord.y + 1) * side <= target.height else { continue }
+                coords.append(coord)
+            }
+        }
+        pass &+= 1
+        let stored = coords.filter { layer.isStored($0) }
+        let found = buffers(layer, stored, compactUniform: true)
+        guard found.coords.count == stored.count else { return false }
+        evictIfNeeded()
+        // Tuiles remplies d'une valeur (un pixel du cache, ou transparent) : une couleur par tuile.
+        var filled: [TileCoord] = []
+        var colors: [SIMD4<Float16>] = []
+        var copied: [(coord: TileCoord, buffer: any MTLBuffer)] = []
+        for k in found.coords.indices {
+            if found.uniform[k] {
+                filled.append(found.coords[k])
+                colors.append(found.buffers[k].contents().load(as: SIMD4<Float16>.self))
+            } else {
+                copied.append((found.coords[k], found.buffers[k]))
+            }
+        }
+        for coord in coords where !layer.isStored(coord) {
+            filled.append(coord)
+            colors.append(.zero)
+        }
+        if !copied.isEmpty {
+            guard let blit = commands.makeBlitCommandEncoder() else { return false }
+            for (coord, buffer) in copied {
+                blit.copy(from: buffer, sourceOffset: 0, sourceBytesPerRow: side * 8, sourceBytesPerImage: side * side * 8,
+                          sourceSize: MTLSize(width: side, height: side, depth: 1), to: target, destinationSlice: 0,
+                          destinationLevel: 0, destinationOrigin: MTLOrigin(x: coord.x * side, y: coord.y * side, z: 0))
+            }
+            blit.endEncoding()
+        }
+        if !filled.isEmpty {
+            guard let palette = colors.withUnsafeBytes({ device.makeBuffer(bytes: $0.baseAddress!, length: $0.count,
+                                                                            options: .storageModeShared) }),
+                  let encoder = commands.makeComputeCommandEncoder() else { return false }
+            encoder.setComputePipelineState(fillPipeline)
+            encoder.setTexture(target, index: 0)
+            encoder.setBuffer(palette, offset: 0, index: 2)
+            dispatch(encoder, tiles: filled)
+            encoder.endEncoding()
+        }
+        return true
     }
 
     /// Image finale reconstituée depuis l'affichage séparé, toute la texture : `above` (calques Normal au-dessus, si
@@ -464,9 +513,11 @@ final class GPUCompositor {
         var result: [(any MTLBuffer)?] = Array(repeating: nil, count: coords.count)
         var isUniform = [Bool](repeating: false, count: coords.count)
         var missing: [Int] = []
-        let version = layer.contentVersion
+        // Version de chaque tuile : un trait sur un calque ne fait redécoder que les tuiles qu'il a touchées.
+        let versions = layer.tileVersions
         for (i, coord) in coords.enumerated() {
             let key = TileKey(layer: layer.id, object: ObjectIdentifier(layer), coord: coord)
+            let version = versions[coord] ?? -1
             if var hit = cache[key], hit.version == version, compactUniform || !hit.compact {
                 hit.lastUse = pass
                 cache[key] = hit
@@ -507,7 +558,7 @@ final class GPUCompositor {
             for (k, index) in missing.enumerated() {
                 guard let buffer = fresh[k] else { continue }
                 let key = TileKey(layer: layer.id, object: ObjectIdentifier(layer), coord: coords[index])
-                store(key, CachedTile(buffer: buffer, version: version, lastUse: pass))
+                store(key, CachedTile(buffer: buffer, version: versions[coords[index]] ?? -1, lastUse: pass))
                 result[index] = buffer
             }
         }
@@ -714,13 +765,15 @@ final class GPUCompositor {
         target.write(c, pos);
     }
 
-    // Tuiles effacées (transparent) : la texture du calque actif, sans recopier les tuiles vides depuis le CPU.
-    kernel void clearTiles(texture2d<float, access::write> target [[texture(0)]],
-                           constant int2* origins [[buffer(1)]],
-                           uint3 gid [[thread_position_in_grid]]) {
+    // Tuiles remplies d'une valeur (une par tuile) : tuiles vides et d'une seule couleur du calque actif, sans recopie
+    // depuis le CPU.
+    kernel void fillTiles(texture2d<float, access::write> target [[texture(0)]],
+                          constant int2* origins [[buffer(1)]],
+                          constant half4* colors [[buffer(2)]],
+                          uint3 gid [[thread_position_in_grid]]) {
         uint2 pos = uint2(origins[gid.z]) + gid.xy;
         if (pos.x >= target.get_width() || pos.y >= target.get_height()) { return; }
-        target.write(float4(0.0), pos);
+        target.write(float4(colors[gid.z]), pos);
     }
 
     // Affichage séparé ramené à l'image finale : dessous ⊕ actif, puis le cache *dessus* (Normal) si `count` > 0.

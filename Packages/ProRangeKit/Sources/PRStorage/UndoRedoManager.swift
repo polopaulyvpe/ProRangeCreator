@@ -58,7 +58,11 @@ private final class LayerListTarget: HistoryTarget {
 /// Annuler / rétablir par deltas de tuiles compressés : exact au bit près, sans rejouer les traits.
 /// Plafond réglable (défaut 1 000 pas) ; les entrées anciennes peuvent être déversées sur disque (`spill`).
 public final class UndoRedoManager {
+    /// Entrées enregistrées (sans celles qui se compressent encore : voir `settleDeferred`).
     public private(set) var entries: [HistoryEntry] = []
+    /// Traits dont les deltas se compressent encore (dans l'ordre) : rangés dès qu'ils sont prêts, et au plus tard au
+    /// prochain accès à l'historique, qui les attend.
+    private var deferred: [(name: String, layerID: UUID, deltas: DeferredDeltas)] = []
     /// Nombre d'entrées appliquées (les suivantes peuvent être rétablies).
     public private(set) var appliedCount = 0
     public var maxSteps: Int {
@@ -75,8 +79,8 @@ public final class UndoRedoManager {
         for entry in entries { Self.deleteSpill(of: entry) }
     }
 
-    public var canUndo: Bool { appliedCount > 0 }
-    public var canRedo: Bool { appliedCount < entries.count }
+    public var canUndo: Bool { appliedCount > 0 || !deferred.isEmpty }
+    public var canRedo: Bool { deferred.isEmpty && appliedCount < entries.count }
     /// Octets de l'historique encore en mémoire.
     public var byteSize: Int { entries.reduce(0) { $0 + $1.byteSize } }
 
@@ -93,6 +97,7 @@ public final class UndoRedoManager {
     }
 
     public func record(_ entry: HistoryEntry) {
+        settleDeferred()
         for dropped in entries[appliedCount...] { Self.deleteSpill(of: dropped) }
         entries.removeSubrange(appliedCount...)
         entries.append(entry)
@@ -111,8 +116,34 @@ public final class UndoRedoManager {
     }
 
     /// Annule : pixels d'abord (le calque existe encore), puis structure.
+    /// Enregistre une opération dont les deltas se compressent encore (fin de trait) : ce qui pouvait être rétabli ne le
+    /// peut plus, l'entrée est rangée quand ses deltas sont prêts (`settleDeferred`). Sans effet sur les pixels : rien.
+    public func record(_ name: String, layerID: UUID, deferred deltas: DeferredDeltas) {
+        if deferred.isEmpty {
+            for dropped in entries[appliedCount...] { Self.deleteSpill(of: dropped) }
+            entries.removeSubrange(appliedCount...)
+        }
+        deferred.append((name, layerID, deltas))
+    }
+
+    /// Range les opérations différées, dans l'ordre : toutes (en attendant leur compression), ou seulement celles déjà
+    /// prêtes (`waiting` faux). Sur le fil qui possède les calques.
+    public func settleDeferred(waiting: Bool = true) {
+        while let first = deferred.first, waiting || first.deltas.isReady {
+            deferred.removeFirst()
+            let deltas = first.deltas.wait()
+            guard !deltas.isEmpty else { continue }
+            for dropped in entries[appliedCount...] { Self.deleteSpill(of: dropped) }
+            entries.removeSubrange(appliedCount...)
+            entries.append(HistoryEntry(name: first.name, layerID: first.layerID, deltas: deltas))
+            appliedCount = entries.count
+            trim()
+        }
+    }
+
     @discardableResult
     public func undo(in target: HistoryTarget) throws -> HistoryEntry? {
+        settleDeferred()
         guard canUndo else { return nil }
         let entry = entries[appliedCount - 1]
         let deltas = try deltas(of: entry)
@@ -132,6 +163,7 @@ public final class UndoRedoManager {
     /// Rétablit : structure d'abord (le calque réapparaît), puis pixels.
     @discardableResult
     public func redo(in target: HistoryTarget) throws -> HistoryEntry? {
+        settleDeferred()
         guard canRedo else { return nil }
         let entry = entries[appliedCount]
         if let structure = entry.structure { target.restoreStructure(structure.after) }
@@ -152,6 +184,7 @@ public final class UndoRedoManager {
     /// (de part et d'autre : à annuler et à rétablir). Renvoie les octets libérés en mémoire.
     @discardableResult
     public func spill(keepingRecent: Int) throws -> Int {
+        settleDeferred()
         guard let directory = spillDirectory else { return 0 }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let nearby = max(0, appliedCount - keepingRecent)..<min(entries.count, appliedCount + keepingRecent)

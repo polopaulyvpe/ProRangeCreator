@@ -151,6 +151,17 @@ public final class DisplayTexture {
         return bytes
     }
 
+    /// Relit ces tuiles du niveau 0 en parallèle (lecture seule de la texture partagée). Même contrat que `readTile`.
+    public func readTiles(_ coords: [TileCoord]) -> [[UInt8]] {
+        var out = [[UInt8]](repeating: [], count: coords.count)
+        out.withUnsafeMutableBufferPointer { result in
+            DispatchQueue.concurrentPerform(iterations: coords.count) { i in
+                result[i] = readTile(coords[i])
+            }
+        }
+        return out
+    }
+
     /// Régénère les mipmaps si le contenu a changé. À appeler avant de dessiner, dans le même tampon de commandes.
     /// Avec `mipmapper`, seules les mipmaps des tuiles modifiées sont refaites (texture inscriptible, peu de tuiles).
     public func finishUpdates(_ commands: any MTLCommandBuffer, mipmapper: MipmapUpdater? = nil) {

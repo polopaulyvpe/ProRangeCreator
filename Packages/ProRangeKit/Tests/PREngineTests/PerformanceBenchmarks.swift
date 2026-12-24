@@ -151,11 +151,14 @@ final class PerformanceBenchmarks: XCTestCase {
         }
         report("première image d'un trait", firstFrame)
         report("pire image pendant un trait (après la première)", worst)
-        var deltas: [TileDelta] = []
-        _ = time("8K 30 calques fin du trait") {
-            deltas = canvas.endStroke()?.deltas ?? []
+        // Lever le Pencil : relecture des tuiles sur le fil principal, compression en arrière-plan.
+        var pending: DeferredDeltas?
+        _ = time("8K 30 calques fin du trait (fil principal)") {
+            pending = canvas.endStrokeDeferred()?.deltas
             _ = frame()
         }
+        var deltas: [TileDelta] = []
+        _ = time("8K 30 calques compression du trait (arrière-plan, reste à attendre)") { deltas = pending?.wait() ?? [] }
         print("PERF 8K 30 calques tuiles du trait : \(deltas.count)")
 
         // Enregistrement complet, puis après un trait : seules les tuiles touchées sont réécrites.
@@ -169,7 +172,13 @@ final class PerformanceBenchmarks: XCTestCase {
         }
         _ = frame()
         _ = canvas.endStroke()
-        try time("8K 30 calques enregistrement après un trait") { try ProjectPackage.save(stack: stack, to: url) }
+        // Sauvegarde automatique : relevé sur le fil principal, écriture en arrière-plan.
+        var content: ProjectPackage.Snapshot?
+        try time("8K 30 calques relevé d'enregistrement (fil principal)") { content = try ProjectPackage.snapshot(stack: stack, to: url) }
+        let snapshot = try XCTUnwrap(content)
+        try time("8K 30 calques écriture après un trait (arrière-plan)") {
+            try ProjectPackage.write(snapshot).adopt(into: stack.allTiledLayers)
+        }
         let layer = try XCTUnwrap(stack.item(canvas.activeID)?.layer)
         _ = time("8K 30 calques vignette d'un calque") { _ = layer.thumbnail(width: 192, height: 96) }
 
@@ -182,7 +191,9 @@ final class PerformanceBenchmarks: XCTestCase {
             if i % 5 == 0 { worst = max(worst, frame()) }
         }
         report("pire image d'un autre trait", worst)
-        _ = time("8K 30 calques fin d'un autre trait") { _ = canvas.endStroke() }
+        var other: DeferredDeltas?
+        _ = time("8K 30 calques fin d'un autre trait (fil principal)") { other = canvas.endStrokeDeferred()?.deltas }
+        _ = other?.wait()
 
         stack.update(stack.items[12].id) { $0.isVisible = false }
         canvas.setNeedsRefresh()
