@@ -137,15 +137,20 @@ final class PerformanceBenchmarks: XCTestCase {
             settle("dessous du calque \(n + 1)")
         }
 
-        // Trait de 300 dabs, une image tous les 5 dabs (cadence du Pencil).
+        // Trait de 300 dabs, une image tous les 5 dabs (cadence du Pencil). La première image crée les textures du trait.
         canvas.beginStroke()
         var worst = 0.0
+        var firstFrame = 0.0
         for i in 0..<300 {
             let center = Equirect.direction(latitude: 0.3 * sin(Double(i) * 0.05), longitude: Double(i) * 0.01)
             canvas.add([SphericalDab(center: center, radius: 0.04, hardness: 0.8, color: [1, 0.3, 0.2, 1])])
-            if i % 5 == 0 { worst = max(worst, frame()) }
+            if i % 5 == 0 {
+                let ms = frame()
+                if i == 0 { firstFrame = ms } else { worst = max(worst, ms) }
+            }
         }
-        report("pire image pendant un trait", worst)
+        report("première image d'un trait", firstFrame)
+        report("pire image pendant un trait (après la première)", worst)
         var deltas: [TileDelta] = []
         _ = time("8K 30 calques fin du trait") {
             deltas = canvas.endStroke()?.deltas ?? []
@@ -167,6 +172,17 @@ final class PerformanceBenchmarks: XCTestCase {
         try time("8K 30 calques enregistrement après un trait") { try ProjectPackage.save(stack: stack, to: url) }
         let layer = try XCTUnwrap(stack.item(canvas.activeID)?.layer)
         _ = time("8K 30 calques vignette d'un calque") { _ = layer.thumbnail(width: 192, height: 96) }
+
+        // Autre trait : textures du trait déjà créées.
+        canvas.beginStroke()
+        worst = 0
+        for i in 0..<100 {
+            canvas.add([SphericalDab(center: Equirect.direction(latitude: 0.4, longitude: Double(i) * 0.01), radius: 0.04,
+                                     hardness: 0.8, color: [0.3, 0.3, 1, 1])])
+            if i % 5 == 0 { worst = max(worst, frame()) }
+        }
+        report("pire image d'un autre trait", worst)
+        _ = time("8K 30 calques fin d'un autre trait") { _ = canvas.endStroke() }
 
         stack.update(stack.items[12].id) { $0.isVisible = false }
         canvas.setNeedsRefresh()

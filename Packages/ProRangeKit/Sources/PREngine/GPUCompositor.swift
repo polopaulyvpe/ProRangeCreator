@@ -20,6 +20,7 @@ final class GPUCompositor {
     private let queue: any MTLCommandQueue
     private let stackPipeline: any MTLComputePipelineState
     private let flattenPipeline: any MTLComputePipelineState
+    private let clearPipeline: any MTLComputePipelineState
     private let library: any MTLLibrary
 
     /// Paramètres de `composeStack` et `flattenSeparate` (même disposition que la structure MSL : 48 octets).
@@ -35,10 +36,12 @@ final class GPUCompositor {
         var activeOpacity: Float
     }
 
-    /// Un calque d'une passe : mode et opacité.
+    /// Un calque d'une passe : mode, opacité ; `uniform` : tuile d'une seule couleur, tampon d'un pixel lu à l'indice 0.
     struct StackEntry {
         var mode: Int32
         var opacity: Float
+        var uniform: Int32 = 0
+        var pad: Int32 = 0
     }
 
     /// Couleur de départ d'une composition.
@@ -61,6 +64,8 @@ final class GPUCompositor {
         var buffer: any MTLBuffer
         var version: Int
         var lastUse: Int
+        /// Tuile d'une seule couleur gardée en un pixel (8 octets) : seulement pour `composeStack`.
+        var compact = false
     }
 
     private var cache: [TileKey: CachedTile] = [:]
@@ -80,12 +85,15 @@ final class GPUCompositor {
     init?(device: any MTLDevice, queue: any MTLCommandQueue) {
         guard let library = try? device.makeLibrary(source: PanoramaShaders.source + Self.kernels + Self.stackKernels, options: nil),
               let stack = library.makeFunction(name: "composeStack"), let flatten = library.makeFunction(name: "flattenSeparate"),
+              let clear = library.makeFunction(name: "clearTiles"),
               let stackPipeline = try? device.makeComputePipelineState(function: stack),
-              let flattenPipeline = try? device.makeComputePipelineState(function: flatten) else { return nil }
+              let flattenPipeline = try? device.makeComputePipelineState(function: flatten),
+              let clearPipeline = try? device.makeComputePipelineState(function: clear) else { return nil }
         self.device = device
         self.queue = queue
         self.stackPipeline = stackPipeline
         self.flattenPipeline = flattenPipeline
+        self.clearPipeline = clearPipeline
         self.library = library
     }
 
@@ -120,6 +128,15 @@ final class GPUCompositor {
     func encodeComposite(_ items: [StackItem], base: SIMD4<Float>, space: BlendSpace, tiles: [TileCoord], into target: any MTLTexture,
                          commands: any MTLCommandBuffer) {
         encodeStack(items, start: .value(base), space: space, tiles: tiles, into: target, commands: commands)
+    }
+
+    /// Efface ces tuiles de `target` (transparent) sur le GPU. Référence CPU : `DisplayTexture.fill` avec zéro.
+    func encodeClear(_ tiles: [TileCoord], in target: any MTLTexture, commands: any MTLCommandBuffer) {
+        guard !tiles.isEmpty, let encoder = commands.makeComputeCommandEncoder() else { return }
+        encoder.setComputePipelineState(clearPipeline)
+        encoder.setTexture(target, index: 0)
+        dispatch(encoder, tiles: tiles)
+        encoder.endEncoding()
     }
 
     /// Image finale reconstituée depuis l'affichage séparé, toute la texture : `above` (calques Normal au-dessus, si
@@ -345,14 +362,15 @@ final class GPUCompositor {
                              into target: any MTLTexture, commands: any MTLCommandBuffer) {
         guard !tiles.isEmpty, let placeholder = dummyTexture, let dummy = dummyBuffer else { return }
         pass &+= 1
-        var layers: [(entry: StackEntry, table: [TileCoord: any MTLBuffer])] = []
+        var layers: [(entry: StackEntry, table: [TileCoord: (buffer: any MTLBuffer, uniform: Bool)])] = []
         for item in items where item.isVisible && item.opacity > 0 {
             guard let layer = item.layer else { continue }
             let painted = tiles.filter { layer.isStored($0) }
             guard !painted.isEmpty else { continue }
-            let found = buffers(layer, painted)
-            var table: [TileCoord: any MTLBuffer] = [:]
-            for (coord, buffer) in zip(found.coords, found.buffers) { table[coord] = buffer }
+            // Tuiles d'une seule couleur (fond rempli) en un pixel : ni décodées ni recopiées.
+            let found = buffers(layer, painted, compactUniform: true)
+            var table: [TileCoord: (buffer: any MTLBuffer, uniform: Bool)] = [:]
+            for k in found.coords.indices { table[found.coords[k]] = (found.buffers[k], found.uniform[k]) }
             layers.append((StackEntry(mode: Self.modeIndex(item.blendMode), opacity: item.opacity), table))
         }
         evictIfNeeded()
@@ -381,9 +399,11 @@ final class GPUCompositor {
             var entries: [StackEntry] = []
             var found: [any MTLBuffer] = []
             for layer in layers {
-                guard let buffer = layer.table[coord] else { continue }
-                entries.append(layer.entry)
-                found.append(buffer)
+                guard let slot = layer.table[coord] else { continue }
+                var entry = layer.entry
+                entry.uniform = slot.uniform ? 1 : 0
+                entries.append(entry)
+                found.append(slot.buffer)
             }
             rounds = max(rounds, (entries.count + Self.passLayers - 1) / Self.passLayers)
             perTile.append((coord, entries, found))
@@ -436,17 +456,29 @@ final class GPUCompositor {
         return device.makeTexture(descriptor: descriptor)
     }()
 
-    /// Tampons des tuiles d'un calque : depuis le cache, ou décodés en parallèle et ajoutés au cache.
-    private func buffers(_ layer: TiledLayer, _ coords: [TileCoord]) -> (coords: [TileCoord], buffers: [any MTLBuffer]) {
+    /// Tampons des tuiles d'un calque : depuis le cache, ou décodés en parallèle et ajoutés au cache. Avec
+    /// `compactUniform` (kernel `composeStack`), une tuile d'une seule couleur tient en un pixel de 8 octets au lieu de
+    /// 512 Ko (`uniform` vrai : à lire à l'indice 0).
+    private func buffers(_ layer: TiledLayer, _ coords: [TileCoord], compactUniform: Bool = false)
+        -> (coords: [TileCoord], buffers: [any MTLBuffer], uniform: [Bool]) {
         var result: [(any MTLBuffer)?] = Array(repeating: nil, count: coords.count)
+        var isUniform = [Bool](repeating: false, count: coords.count)
         var missing: [Int] = []
         let version = layer.contentVersion
         for (i, coord) in coords.enumerated() {
             let key = TileKey(layer: layer.id, object: ObjectIdentifier(layer), coord: coord)
-            if var hit = cache[key], hit.version == version {
+            if var hit = cache[key], hit.version == version, compactUniform || !hit.compact {
                 hit.lastUse = pass
                 cache[key] = hit
                 result[i] = hit.buffer
+                isUniform[i] = hit.compact
+            } else if compactUniform, let color = layer.uniformPixel(at: coord) {
+                let pixel = [Float16(color.x), Float16(color.y), Float16(color.z), Float16(color.w)]
+                guard let buffer = pixel.withUnsafeBytes({ device.makeBuffer(bytes: $0.baseAddress!, length: $0.count,
+                                                                            options: .storageModeShared) }) else { continue }
+                store(key, CachedTile(buffer: buffer, version: version, lastUse: pass, compact: true))
+                result[i] = buffer
+                isUniform[i] = true
             } else {
                 missing.append(i)
             }
@@ -475,19 +507,26 @@ final class GPUCompositor {
             for (k, index) in missing.enumerated() {
                 guard let buffer = fresh[k] else { continue }
                 let key = TileKey(layer: layer.id, object: ObjectIdentifier(layer), coord: coords[index])
-                if cache[key] == nil { cachedBytes += bytes }
-                cache[key] = CachedTile(buffer: buffer, version: version, lastUse: pass)
+                store(key, CachedTile(buffer: buffer, version: version, lastUse: pass))
                 result[index] = buffer
             }
         }
         var outCoords: [TileCoord] = []
         var outBuffers: [any MTLBuffer] = []
+        var outUniform: [Bool] = []
         for (i, buffer) in result.enumerated() {
             guard let buffer else { continue }
             outCoords.append(coords[i])
             outBuffers.append(buffer)
+            outUniform.append(isUniform[i])
         }
-        return (outCoords, outBuffers)
+        return (outCoords, outBuffers, outUniform)
+    }
+
+    /// Range une tuile dans le cache (octets comptés selon la taille de son tampon).
+    private func store(_ key: TileKey, _ tile: CachedTile) {
+        cachedBytes += tile.buffer.length - (cache[key]?.buffer.length ?? 0)
+        cache[key] = tile
     }
 
     /// Au-delà du budget : libère les tuiles les plus anciennes (jamais celles de la passe en cours).
@@ -495,10 +534,10 @@ final class GPUCompositor {
         guard cachedBytes > Self.cacheBudget else { return }
         let target = Self.cacheBudget * 3 / 4
         let candidates = cache.filter { $0.value.lastUse != pass }.sorted { $0.value.lastUse < $1.value.lastUse }
-        for (key, _) in candidates {
+        for (key, tile) in candidates {
             guard cachedBytes > target else { break }
             cache[key] = nil
-            cachedBytes -= Self.tileBytes
+            cachedBytes -= tile.buffer.length
         }
     }
 
@@ -620,7 +659,7 @@ final class GPUCompositor {
         let slots = 0..<passLayers
         let arguments = slots.map { "                             device const half4* t\($0) [[buffer(\($0 + 2))]]," }
             .joined(separator: "\n")
-        let cases = slots.map { "            case \($0): s = float4(t\($0)[i]); break;" }.joined(separator: "\n")
+        let cases = slots.map { "            case \($0): s = float4(t\($0)[j]); break;" }.joined(separator: "\n")
         return """
 
     struct StackParams {
@@ -637,6 +676,8 @@ final class GPUCompositor {
     struct StackEntry {
         int mode;
         float opacity;
+        int uniform;
+        int pad;
     };
 
     // Départ : 0 = la cible (passe suivante), 1 = une valeur, 2 = dessous ⊕ calque actif ; puis les calques de la passe.
@@ -661,6 +702,8 @@ final class GPUCompositor {
         }
         uint i = gid.y * uint(p.tileSide) + gid.x;
         for (int k = 0; k < p.count; ++k) {
+            // Tuile d'une seule couleur : un pixel, lu à l'indice 0.
+            uint j = entries[k].uniform != 0 ? 0u : i;
             float4 s = float4(0.0);
             switch (k) {
     \(cases)
@@ -669,6 +712,15 @@ final class GPUCompositor {
             c = compositeLayer(c, s, entries[k].mode, entries[k].opacity, perceptual);
         }
         target.write(c, pos);
+    }
+
+    // Tuiles effacées (transparent) : la texture du calque actif, sans recopier les tuiles vides depuis le CPU.
+    kernel void clearTiles(texture2d<float, access::write> target [[texture(0)]],
+                           constant int2* origins [[buffer(1)]],
+                           uint3 gid [[thread_position_in_grid]]) {
+        uint2 pos = uint2(origins[gid.z]) + gid.xy;
+        if (pos.x >= target.get_width() || pos.y >= target.get_height()) { return; }
+        target.write(float4(0.0), pos);
     }
 
     // Affichage séparé ramené à l'image finale : dessous ⊕ actif, puis le cache *dessus* (Normal) si `count` > 0.

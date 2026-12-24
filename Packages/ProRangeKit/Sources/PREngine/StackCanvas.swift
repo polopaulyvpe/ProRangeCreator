@@ -100,7 +100,8 @@ public final class StackCanvas {
     private var shown = Shown.nothing
     /// Pile vers laquelle tend l'image montrée (tuiles en attente comprises) ; nil : inconnue.
     private var shownSignature: Signature?
-    /// Calque (et version) que tient la texture *actif* depuis son dernier envoi complet ; nil : à renvoyer.
+    /// Calque (et version) que tient la texture *actif*, hors tuiles de `activeDirty` et hors trait GPU en cours ;
+    /// nil : à renvoyer en entier au prochain rafraîchissement.
     private var activeUpload: (layer: ObjectIdentifier, version: Int)?
     /// Le trait en cours modifie le calque CPU (chemin CPU, ou outil qui lit les pixels).
     private var cpuStroke = false
@@ -200,7 +201,6 @@ public final class StackCanvas {
         wash = nil
         if let wetMap, wetMap.layerID == layerID { uploadWet(wetMap.dry(tiles)) }
         if usesFastPath, layerID == stack.item(activeID)?.layer?.id {
-            activeUpload = nil
             activeDirty.formUnion(tiles)
         } else {
             compositeDirty.formUnion(tiles)
@@ -222,7 +222,6 @@ public final class StackCanvas {
         guard let target = paintTarget else { return }
         stroking = true
         strokeLayer = target
-        activeUpload = nil
         // Sélection : dabs posés sur le calque CPU (la référence, limitée à la sélection), renvoyés au GPU à chaque image.
         cpuStroke = !usesFastPath || forceCPU || selection != nil
         let wet = style.map { $0.watercolor != nil || $0.medium != nil || $0.dryTime > 0 } ?? false
@@ -607,6 +606,9 @@ public final class StackCanvas {
         target.beginOperation()
         target.replaceTiles(penTiles.map { (coord: $0, bytes: active.readTile($0)) })
         penTiles = []
+        let deltas = target.endOperation()
+        // Les tuiles du trait viennent d'être relues : la texture tient de nouveau exactement le calque.
+        if activeUpload?.layer == ObjectIdentifier(target) { activeUpload = (ObjectIdentifier(target), target.contentVersion) }
         // Aquarelle : le lavis reste ouvert tant qu'il est mouillé (ses tuiles gardent masque, couleur et original).
         if let style, style.mode == .paint, style.watercolor != nil, style.dryTime > 0 {
             wash = Wash(layerID: target.id, style: style, until: style.clock + style.dryTime)
@@ -614,7 +616,7 @@ public final class StackCanvas {
             wash = nil
             strokeTiles = []
         }
-        return (target.id, target.endOperation())
+        return (target.id, deltas)
     }
 
     /// Abandonne le trait en cours : la toile revient exactement à son état d'avant.
@@ -652,6 +654,10 @@ public final class StackCanvas {
             active.upload(layer, tiles: activeDirty)
             if composesAbove { finalDirty.formUnion(activeDirty) }
             activeDirty.removeAll()
+            // Hors trait GPU, tout changement du calque actif passe par ces tuiles : la texture le suit de nouveau.
+            if !(stroking && !cpuStroke), activeUpload?.layer == ObjectIdentifier(layer) {
+                activeUpload = (ObjectIdentifier(layer), layer.contentVersion)
+            }
         }
         if !compositeDirty.isEmpty {
             // Un autre calque a changé : les copies aplaties du programme sont à revoir.
@@ -726,8 +732,9 @@ public final class StackCanvas {
         let limit = stroking ? Self.pendingWhileStroking : Self.pendingPerFrame
         let budget = stroking ? Self.pendingBudgetWhileStroking : Self.pendingBudget
         var done = 0
+        // Par 2 tuiles : une tuile dont les 30 calques sont à décoder (cache froid) dépasse vite le budget.
         while !finalPending.isEmpty, done < limit, CFAbsoluteTimeGetCurrent() - started < budget {
-            let chunk = Self.firstTiles(of: finalPending, count: min(4, limit - done))
+            let chunk = Self.firstTiles(of: finalPending, count: min(2, limit - done))
             finalPending.subtract(chunk)
             encodeFinal(chunk, into: commands)
             done += chunk.count
@@ -735,7 +742,7 @@ public final class StackCanvas {
         guard !stroking, finalPending.isEmpty else { return }
         done = 0
         while !belowStale.isEmpty, done < limit, CFAbsoluteTimeGetCurrent() - started < budget {
-            let chunk = Self.firstTiles(of: belowStale, count: min(4, limit - done))
+            let chunk = Self.firstTiles(of: belowStale, count: min(2, limit - done))
             rebuildBelow(chunk, into: commands)
             done += chunk.count
         }
@@ -916,7 +923,9 @@ public final class StackCanvas {
         needsRefresh = false
         // Tuiles où l'image finale change depuis la dernière image montrée (nil : toutes).
         let changed = shownSignature.flatMap { Self.changedTiles(from: $0, to: currentSignature()) }
-        let carried = finalPending.union(finalDirty)
+        // En attente, et tuiles du calque actif pas encore renvoyées (trait abandonné…) : l'image gardée peut en différer.
+        let dirtyActive = activeDirty
+        let carried = finalPending.union(finalDirty).union(dirtyActive)
         activeDirty.removeAll()
         compositeDirty.removeAll()
         finalDirty.removeAll()
@@ -933,8 +942,11 @@ public final class StackCanvas {
             // Même calque, même contenu, texture intacte depuis son dernier envoi : rien à renvoyer.
             let mark = (layer: ObjectIdentifier(layer), version: layer.contentVersion)
             if activeUpload?.layer != mark.layer || activeUpload?.version != mark.version {
-                active?.uploadAll(layer)
+                uploadActive(layer)
                 activeUpload = mark
+            } else if !dirtyActive.isEmpty {
+                // Même calque, même contenu : seules les tuiles en attente sont renvoyées.
+                active?.upload(layer, tiles: dirtyActive)
             }
             let index = rootIndexOfActive!
             aboveIsEmpty = !stack.children(of: nil).dropFirst(index + 1).contains { $0.isVisible }
@@ -954,6 +966,25 @@ public final class StackCanvas {
             recomposite(Set(allTiles))
         }
         noteShownMode()
+    }
+
+    /// Tout le calque actif dans sa texture : tuiles peintes recopiées depuis le CPU, tuiles vides effacées sur le GPU
+    /// (un calque 8K de quelques détails ne recopie plus 512 tuiles, soit 256 Mo, à chaque changement de calque).
+    private func uploadActive(_ layer: TiledLayer) {
+        guard let active else { return }
+        let tiles = allTiles
+        let empty = tiles.filter { !layer.isStored($0) }
+        guard active.isFullResolution, !empty.isEmpty, let gpu = gpuCompositor, let queue,
+              let commands = queue.makeCommandBuffer() else {
+            active.uploadAll(layer)
+            return
+        }
+        active.upload(layer, tiles: tiles.filter { layer.isStored($0) })
+        // Attendu : l'image suivante (autre file de commandes) peut déjà peindre dans ces tuiles.
+        gpu.encodeClear(empty, in: active.texture, commands: commands)
+        commands.commit()
+        commands.waitUntilCompleted()
+        active.markChanged(empty)
     }
 
     /// Met l'image affichée dans *dessus* pour qu'elle reste à l'écran pendant que les caches se refont.

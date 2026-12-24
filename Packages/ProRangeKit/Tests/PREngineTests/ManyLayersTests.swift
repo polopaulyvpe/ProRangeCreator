@@ -122,6 +122,19 @@ final class ManyLayersTests: XCTestCase {
         XCTAssertLessThan(count, width * height * 3 / 200, "\(label) : \(count) écarts > 0,01 (pire \(worst))")
     }
 
+    /// La texture du calque actif tient exactement ses pixels (tuiles vides effacées sur le GPU, `clearTiles`, contre
+    /// la référence CPU : des zéros).
+    private func checkActiveTexture(_ canvas: StackCanvas, _ stack: LayerStack, _ label: String) throws {
+        let texture = try XCTUnwrap(canvas.active)
+        let layer = try XCTUnwrap(stack.item(canvas.activeID)?.layer)
+        for ty in 0..<layer.tilesDown {
+            for tx in 0..<layer.tilesAcross {
+                let coord = TileCoord(x: tx, y: ty)
+                XCTAssertEqual(texture.readTile(coord), layer.tileBytes(coord), "\(label) : tuile \(coord) de la texture active")
+            }
+        }
+    }
+
     func testThirtyLayersWithThirtyEffectsMatchCPU() throws {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else {
             throw XCTSkip("pas de GPU Metal sur cette machine")
@@ -141,6 +154,7 @@ final class ManyLayersTests: XCTestCase {
         let switched = try frame(canvas, queue)
         print(String(format: "PERF 30 calques 1K changement de calque : %.1f ms", switched))
         try check(canvas, renderer, stack, "changement de calque")
+        try checkActiveTexture(canvas, stack, "changement de calque")
         try settle(canvas, queue, "dessous refait")
         try check(canvas, renderer, stack, "dessous refait")
 
@@ -215,12 +229,14 @@ final class ManyLayersTests: XCTestCase {
         let addedMs = try frame(canvas, queue)
         print(String(format: "PERF 30 calques 1K calque vide ajouté : %.1f ms", addedMs))
         try check(canvas, renderer, stack, "calque vide ajouté")
+        try checkActiveTexture(canvas, stack, "calque vide ajouté")
 
         // Dernier calque actif (rien au-dessus) : image gardée, puis calque montré à part une fois le dessous refait
         // (29 calques dessous : deux passes du noyau de composition).
         canvas.activeID = try XCTUnwrap(stack.items.last?.id)
         try frame(canvas, queue)
         try check(canvas, renderer, stack, "dernier calque actif, image gardée")
+        try checkActiveTexture(canvas, stack, "dernier calque actif (tuiles vides effacées après un calque vide)")
         try settle(canvas, queue, "dernier calque actif")
         XCTAssertTrue(canvas.showsActiveSeparately, "rien au-dessus : calque actif montré à part une fois le dessous refait")
         try check(canvas, renderer, stack, "dernier calque actif, montré à part")

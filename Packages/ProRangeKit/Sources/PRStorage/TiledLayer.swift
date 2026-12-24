@@ -166,6 +166,13 @@ public final class TiledLayer {
     /// Vrai si la tuile existe (sinon elle est transparente).
     public func isStored(_ coord: TileCoord) -> Bool { tiles[coord] != nil }
 
+    /// Couleur d'une tuile d'une seule couleur (remplissage, fond), lue sans rien décompresser ; nil sinon.
+    public func uniformPixel(at coord: TileCoord) -> SIMD4<Float>? {
+        guard case .uniform(let d)? = tiles[coord] else { return nil }
+        let format = format
+        return d.withUnsafeBytes { Self.read($0.baseAddress!, 0, format) }
+    }
+
     /// Pixels d'une tuile décodés en RGBA linéaire prémultiplié (ligne par ligne, `TileSize.side` de large).
     public func tileFloatPixels(_ coord: TileCoord) -> [SIMD4<Float>] {
         let bytes = tileBytes(coord)
