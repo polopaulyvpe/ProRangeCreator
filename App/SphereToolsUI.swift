@@ -125,6 +125,8 @@ extension CanvasSession {
         strokeCancelled()
         applyTransform()
         rotationLayerOnly = true
+        // Aperçu immédiat du calque seul quand la pile le permet (rien, ou du Normal, au-dessus).
+        canvas?.requestSeparateDisplay()
         showRotation = true
     }
 

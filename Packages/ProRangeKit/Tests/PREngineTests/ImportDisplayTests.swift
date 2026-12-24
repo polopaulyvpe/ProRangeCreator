@@ -65,11 +65,19 @@ final class ImportDisplayTests: XCTestCase {
         XCTAssertLessThan(worst(below, { LayerCompositor.compositeTile($0, stack: stack, rootRange: 0..<1, paper: [1, 1, 1], space: .perceptual) },
                                 tiles: tiles), 3e-3, "dessous composé sur le GPU")
 
-        // Calque de base actif : l'import passe au-dessus, composé sur le GPU.
+        // Calque de base actif : l'import passe au-dessus ; l'image montrée est gardée telle quelle (image finale).
         canvas.activeID = stack.items[0].id
         canvas.setNeedsRefresh()
         frame()
+        XCTAssertTrue(canvas.composesAbove, "Normal au-dessus : image finale composée, rien n'est recomposé au changement de calque")
         let above = try XCTUnwrap(canvas.above)
+        XCTAssertLessThan(worst(above, { LayerCompositor.compositeTile($0, stack: stack, paper: [1, 1, 1], space: .perceptual) },
+                                tiles: tiles), 3e-3, "image finale gardée au changement de calque")
+
+        // Aperçu du calque seul demandé : dessus composé sur le GPU, calque actif montré à part.
+        canvas.requestSeparateDisplay()
+        frame()
+        XCTAssertTrue(canvas.showsActiveSeparately)
         XCTAssertLessThan(worst(above, { LayerCompositor.compositeTile($0, stack: stack, rootRange: 1..<2, paper: nil, space: .perceptual) },
                                 tiles: tiles), 3e-3, "dessus composé sur le GPU")
     }

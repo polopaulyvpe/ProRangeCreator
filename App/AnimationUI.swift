@@ -1220,6 +1220,9 @@ extension CanvasSession {
     func handleMemoryWarning() {
         frameEvaluator.purge()
         if isPlaying { stopPlayback() }
+        // Cache de tuiles du GPU et textures de travail du trait, puis tuiles des calques (recompressées).
+        canvas?.releaseMemory()
+        relieveMemory(force: true)
         if showPerformance { showToast("Mémoire basse : caches de l'animation vidés") }
     }
 }

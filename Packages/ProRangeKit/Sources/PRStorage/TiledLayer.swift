@@ -29,6 +29,9 @@ public final class TiledLayer {
     private var tiles: [TileCoord: Content] = [:]
     /// Change à chaque écriture de tuile (vignettes et caches à refaire seulement pour les calques modifiés).
     public private(set) var contentVersion = 0
+    /// Version de chaque tuile stockée (`contentVersion` à sa dernière écriture) : l'enregistrement d'un calque modifié
+    /// ne réécrit que les tuiles changées depuis le précédent.
+    public private(set) var tileVersions: [TileCoord: Int] = [:]
     /// Identité de cet objet (différente pour deux chargements d'un même calque) : sert à l'enregistrement incrémental.
     public let instanceToken = UUID()
     /// États d'avant des tuiles touchées pendant l'opération en cours.
@@ -93,7 +96,8 @@ public final class TiledLayer {
         }
     }
 
-    /// Vignette (un point par case) : chaque tuile compressée est lue une fois et n'est pas gardée décompressée.
+    /// Vignette (un point par case) : chaque tuile compressée est lue une fois (en parallèle) et n'est pas gardée
+    /// décompressée.
     public func thumbnail(width w: Int, height h: Int) -> [SIMD4<Float>] {
         let side = TileSize.side
         var out = [SIMD4<Float>](repeating: .zero, count: w * h)
@@ -106,6 +110,7 @@ public final class TiledLayer {
             }
         }
         let format = format
+        var packedCoords: [TileCoord] = []
         for (coord, points) in samples {
             switch tiles[coord] {
             case nil:
@@ -116,8 +121,24 @@ public final class TiledLayer {
             case .pixels(let p):
                 p.withUnsafeBytes { raw in for point in points { out[point.out] = Self.read(raw.baseAddress!, point.index, format) } }
             case .packed, .spilled:
-                let p = Self.unpack(packedData(coord), format: format)
-                p.withUnsafeBytes { raw in for point in points { out[point.out] = Self.read(raw.baseAddress!, point.index, format) } }
+                packedCoords.append(coord)
+            }
+        }
+        // Tuiles compressées (toutes, après un enregistrement) : décodées en parallèle par paquets (mémoire bornée),
+        // lecture seule du calque.
+        var start = 0
+        while start < packedCoords.count {
+            let chunk = Array(packedCoords[start..<min(packedCoords.count, start + 32)])
+            start += 32
+            var unpacked = [[UInt8]](repeating: [], count: chunk.count)
+            unpacked.withUnsafeMutableBufferPointer { slots in
+                DispatchQueue.concurrentPerform(iterations: chunk.count) { i in
+                    slots[i] = Self.unpack(packedData(chunk[i]), format: format)
+                }
+            }
+            for (coord, pixels) in zip(chunk, unpacked) {
+                guard let points = samples[coord] else { continue }
+                pixels.withUnsafeBytes { raw in for point in points { out[point.out] = Self.read(raw.baseAddress!, point.index, format) } }
             }
         }
         return out
@@ -341,9 +362,19 @@ public final class TiledLayer {
 
     /// Recompresse en mémoire les tuiles décompressées, sauf celles de `keep` (zone de travail en cours).
     public func compact(keeping keep: Set<TileCoord> = []) {
-        for (coord, content) in tiles where !keep.contains(coord) {
-            if case .pixels(let p) = content { tiles[coord] = .packed(Self.pack(p)) }
+        // Compressées en parallèle (lecture seule), rangées ensuite : 30 calques détaillés se compactent sans geler l'app.
+        let resident = tiles.compactMap { coord, content -> TileCoord? in
+            if case .pixels = content, !keep.contains(coord) { return coord }
+            return nil
         }
+        guard !resident.isEmpty else { return }
+        var packed = [Data](repeating: Data(), count: resident.count)
+        packed.withUnsafeMutableBufferPointer { out in
+            DispatchQueue.concurrentPerform(iterations: resident.count) { i in
+                if case .pixels(let p)? = tiles[resident[i]] { out[i] = Self.pack(p) }
+            }
+        }
+        for (coord, data) in zip(resident, packed) where !data.isEmpty { tiles[coord] = .packed(data) }
     }
 
     // MARK: - Historique
@@ -656,6 +687,7 @@ public final class TiledLayer {
         contentVersion &+= 1
         if case .spilled = tiles[coord] { try? spillStore?.delete(coord) }
         tiles[coord] = content
+        tileVersions[coord] = content == nil ? nil : contentVersion
     }
 
     /// Données compressées d'une tuile `.packed` ou `.spilled`.
@@ -688,10 +720,13 @@ public final class TiledLayer {
         }
         guard uniform else {
             tiles[coord] = .pixels(pixels)
+            tileVersions[coord] = contentVersion
             return
         }
         let first = Data(pixels[0..<bpp])
-        tiles[coord] = first.allSatisfy { $0 == 0 } ? nil : .uniform(first)
+        let empty = first.allSatisfy { $0 == 0 }
+        tiles[coord] = empty ? nil : .uniform(first)
+        tileVersions[coord] = empty ? nil : contentVersion
     }
 
     // MARK: - Encodage des pixels

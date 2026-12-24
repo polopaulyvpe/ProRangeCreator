@@ -203,6 +203,8 @@ extension CanvasSession {
     }
 
     private func previewPropertyChanged() {
+        // Calque actif montré à part si la pile le permet (Normal au-dessus) : chaque cran devient un simple uniforme.
+        canvas?.requestSeparateDisplay()
         if canvas?.showsActiveSeparately == true {
             // Opacité et mode du calque actif sont des uniformes du shader : rien à recomposer.
             layersVersion += 1
@@ -858,13 +860,14 @@ private struct BlendEditor: View {
     }
 }
 
-/// Vignettes des calques, recalculées seulement après une opération (une par calque et par révision de l'historique).
+/// Vignettes des calques, recalculées seulement pour un calque dont le contenu a changé.
 @MainActor
 enum LayerThumbnails {
-    private static var cache: [UUID: (revision: Int, image: CGImage)] = [:]
+    /// Une vignette par calque, refaite seulement quand ce calque change (même objet, même version de contenu).
+    private static var cache: [UUID: (token: UUID, revision: Int, image: CGImage)] = [:]
 
     static func image(_ layer: TiledLayer, revision: Int) -> CGImage? {
-        if let cached = cache[layer.id], cached.revision == revision { return cached.image }
+        if let cached = cache[layer.id], cached.token == layer.instanceToken, cached.revision == revision { return cached.image }
         let w = 96, h = 48
         let pixels = layer.thumbnail(width: w, height: h)
         var bytes = [UInt8](repeating: 255, count: w * h * 4)
@@ -881,7 +884,7 @@ enum LayerThumbnails {
                                   bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
                                   provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
         else { return nil }
-        cache[layer.id] = (revision, image)
+        cache[layer.id] = (layer.instanceToken, revision, image)
         return image
     }
 }

@@ -94,4 +94,100 @@ final class PerformanceBenchmarks: XCTestCase {
             }
         }
     }
+
+    /// 30 calques, chacun dans un autre mode, parsemés de détails, sur une toile 8K : temps des images (premier affichage,
+    /// changements de calque, trait, calque caché, calque ajouté), images avant que tout soit recomposé, enregistrement
+    /// après un trait. Quelques tuiles de l'image finale sont comparées au compositeur CPU.
+    func testThirtyLayersWithModesAt8K() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else {
+            throw XCTSkip("pas de GPU Metal sur cette machine")
+        }
+        let stack = ManyLayersTests.makeStack(width: 8192)
+        let canvas = StackCanvas(stack: stack, device: device)
+        func frame() -> Double {
+            let start = CFAbsoluteTimeGetCurrent()
+            let commands = queue.makeCommandBuffer()!
+            canvas.encodeFrame(into: commands)
+            commands.commit()
+            commands.waitUntilCompleted()
+            return (CFAbsoluteTimeGetCurrent() - start) * 1000
+        }
+        func report(_ label: String, _ ms: Double) { print(String(format: "PERF 8K 30 calques %@ : %.1f ms", label, ms)) }
+        func settle(_ label: String) {
+            let start = CFAbsoluteTimeGetCurrent()
+            var frames = 0
+            var worst = 0.0
+            while canvas.hasPendingComposition, frames < 1000 {
+                worst = max(worst, frame())
+                frames += 1
+            }
+            XCTAssertFalse(canvas.hasPendingComposition, label)
+            print(String(format: "PERF 8K 30 calques %@ : %d images pour finir, pire %.1f ms, en tout %.0f ms", label, frames, worst,
+                         (CFAbsoluteTimeGetCurrent() - start) * 1000))
+        }
+
+        canvas.activeID = stack.items[15].id
+        report("premier affichage", frame())
+        settle("premier affichage")
+        report("image sans changement", frame())
+        for (n, index) in [3, 22, 9, 28].enumerated() {
+            canvas.activeID = stack.items[index].id
+            report("changement de calque \(n + 1)", frame())
+            report("image suivante", frame())
+            settle("dessous du calque \(n + 1)")
+        }
+
+        // Trait de 300 dabs, une image tous les 5 dabs (cadence du Pencil).
+        canvas.beginStroke()
+        var worst = 0.0
+        for i in 0..<300 {
+            let center = Equirect.direction(latitude: 0.3 * sin(Double(i) * 0.05), longitude: Double(i) * 0.01)
+            canvas.add([SphericalDab(center: center, radius: 0.04, hardness: 0.8, color: [1, 0.3, 0.2, 1])])
+            if i % 5 == 0 { worst = max(worst, frame()) }
+        }
+        report("pire image pendant un trait", worst)
+        var deltas: [TileDelta] = []
+        _ = time("8K 30 calques fin du trait") {
+            deltas = canvas.endStroke()?.deltas ?? []
+            _ = frame()
+        }
+        print("PERF 8K 30 calques tuiles du trait : \(deltas.count)")
+
+        // Enregistrement complet, puis après un trait : seules les tuiles touchées sont réécrites.
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("perf30-\(UUID().uuidString).prrange")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try time("8K 30 calques enregistrement") { try ProjectPackage.save(stack: stack, to: url) }
+        canvas.beginStroke()
+        for i in 0..<60 {
+            canvas.add([SphericalDab(center: Equirect.direction(latitude: -0.2, longitude: Double(i) * 0.01), radius: 0.04,
+                                     hardness: 0.8, color: [0.2, 0.8, 0.3, 1])])
+        }
+        _ = frame()
+        _ = canvas.endStroke()
+        try time("8K 30 calques enregistrement après un trait") { try ProjectPackage.save(stack: stack, to: url) }
+        let layer = try XCTUnwrap(stack.item(canvas.activeID)?.layer)
+        _ = time("8K 30 calques vignette d'un calque") { _ = layer.thumbnail(width: 192, height: 96) }
+
+        stack.update(stack.items[12].id) { $0.isVisible = false }
+        canvas.setNeedsRefresh()
+        report("calque caché", frame())
+        settle("calque caché")
+        let added = try XCTUnwrap(stack.addLayer(above: canvas.activeID))
+        canvas.activeID = added.id
+        report("calque vide ajouté", frame())
+        settle("calque vide ajouté")
+
+        // Quelques tuiles de l'image finale contre le compositeur CPU.
+        XCTAssertTrue(canvas.composesAbove)
+        let above = try XCTUnwrap(canvas.above)
+        for coord in [TileCoord(x: 3, y: 4), TileCoord(x: 17, y: 8), TileCoord(x: 30, y: 12)] {
+            let gpu = above.readTile(coord).withUnsafeBytes { raw in raw.bindMemory(to: Float16.self).map { Float($0) } }
+            let cpu = LayerCompositor.compositeTile(coord, stack: stack, paper: [1, 1, 1], space: .perceptual)
+            var count = 0
+            for i in cpu.indices {
+                for k in 0..<3 where abs(gpu[i * 4 + k] - cpu[i][k]) / max(1, abs(cpu[i][k])) > 0.01 { count += 1 }
+            }
+            XCTAssertLessThan(count, cpu.count * 3 / 200, "tuile \(coord) : \(count) écarts > 1 %")
+        }
+    }
 }

@@ -7,6 +7,10 @@ import PRStorage
 /// Même mélange que le shader d'affichage (`compositeLayer`, copie exacte de `Compositing.composite`), appliqué tuile par
 /// tuile : seules les tuiles peintes de chaque calque sont fondues.
 ///
+/// **Une passe par tuile** (`composeStack`) : chaque fil part de sa couleur de départ et fond dans l'ordre les tuiles de
+/// tous les calques présents (jusqu'à `passLayers` par passe), la couleur restant en registres. Une passe par calque
+/// relisait et réécrivait la cible 30 fois pour 30 calques, avec une attente entre chaque passe.
+///
 /// **Cache de tuiles** : chaque tuile de calque envoyée au GPU est gardée (un tampon de 512 Ko) avec la version du calque,
 /// et réutilisée tant que le calque ne change pas. Peindre sous de nombreux calques de fusion ne recopie donc plus rien
 /// à chaque image. Au-delà du budget, les tuiles les plus anciennes sont libérées.
@@ -14,17 +18,38 @@ import PRStorage
 final class GPUCompositor {
     private let device: any MTLDevice
     private let queue: any MTLCommandQueue
-    private let fillPipeline: any MTLComputePipelineState
-    private let basePipeline: any MTLComputePipelineState
-    private let layerTilesPipeline: any MTLComputePipelineState
+    private let stackPipeline: any MTLComputePipelineState
+    private let flattenPipeline: any MTLComputePipelineState
     private let library: any MTLLibrary
 
-    struct BlendParams {
-        var mode: Int32
-        var opacity: Float
+    /// Paramètres de `composeStack` et `flattenSeparate` (même disposition que la structure MSL : 48 octets).
+    struct StackParams {
+        var base: SIMD4<Float>
+        var origin: SIMD2<Int32>
+        var count: Int32
         var perceptual: Int32
         var tileSide: Int32
+        /// 0 : la cible (passe suivante) ; 1 : `base` ; 2 : dessous ⊕ calque actif.
+        var start: Int32
+        var activeMode: Int32
+        var activeOpacity: Float
     }
+
+    /// Un calque d'une passe : mode et opacité.
+    struct StackEntry {
+        var mode: Int32
+        var opacity: Float
+    }
+
+    /// Couleur de départ d'une composition.
+    private enum StackStart {
+        case value(SIMD4<Float>)
+        /// Dessous ⊕ calque actif (son mode, son opacité), comme le shader d'affichage.
+        case under(below: any MTLTexture, active: any MTLTexture, mode: PRCore.BlendMode, opacity: Float)
+    }
+
+    /// Calques fondus par passe (un tampon lié par calque, indices 2 à 29).
+    static let passLayers = 28
 
     private struct TileKey: Hashable {
         let layer: UUID
@@ -42,24 +67,25 @@ final class GPUCompositor {
     private var cachedBytes = 0
     /// Compteur de passes : les tuiles utilisées par la passe en cours ne sont jamais libérées.
     private var pass = 0
-    /// Budget du cache de tuiles (environ 1 000 tuiles RGBA16F).
-    static let cacheBudget = 512 << 20
+    /// Budget du cache de tuiles : un huitième de la mémoire de l'appareil, entre 256 Mo et 1 Go (1 Go, soit 2 000 tuiles
+    /// RGBA16F, sur un iPad de 8 Go). Trop petit, 30 calques détaillés se relisaient et se recopiaient à chaque passe.
+    static let cacheBudget: Int = {
+        let physical = Int(clamping: ProcessInfo.processInfo.physicalMemory)
+        return min(1 << 30, max(256 << 20, physical / 8))
+    }()
     private static let tileBytes = TileSize.pixelCount * 8
     /// Tuiles recomposées par tampon de commandes quand il y en a beaucoup (mémoire bornée).
     static let batch = 48
 
     init?(device: any MTLDevice, queue: any MTLCommandQueue) {
-        guard let library = try? device.makeLibrary(source: PanoramaShaders.source + Self.kernels, options: nil),
-              let fill = library.makeFunction(name: "fillTiles"),
-              let base = library.makeFunction(name: "composeBase"), let layerTiles = library.makeFunction(name: "composeLayerTiles"),
-              let fillPipeline = try? device.makeComputePipelineState(function: fill),
-              let basePipeline = try? device.makeComputePipelineState(function: base),
-              let layerTilesPipeline = try? device.makeComputePipelineState(function: layerTiles) else { return nil }
+        guard let library = try? device.makeLibrary(source: PanoramaShaders.source + Self.kernels + Self.stackKernels, options: nil),
+              let stack = library.makeFunction(name: "composeStack"), let flatten = library.makeFunction(name: "flattenSeparate"),
+              let stackPipeline = try? device.makeComputePipelineState(function: stack),
+              let flattenPipeline = try? device.makeComputePipelineState(function: flatten) else { return nil }
         self.device = device
         self.queue = queue
-        self.fillPipeline = fillPipeline
-        self.basePipeline = basePipeline
-        self.layerTilesPipeline = layerTilesPipeline
+        self.stackPipeline = stackPipeline
+        self.flattenPipeline = flattenPipeline
         self.library = library
     }
 
@@ -84,18 +110,36 @@ final class GPUCompositor {
             let slice = Array(tiles[start..<min(tiles.count, start + Self.batch)])
             start += Self.batch
             guard let commands = queue.makeCommandBuffer() else { return }
-            if let encoder = commands.makeComputeCommandEncoder() {
-                var value = base
-                encoder.setComputePipelineState(fillPipeline)
-                encoder.setTexture(target, index: 0)
-                encoder.setBytes(&value, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
-                dispatch(encoder, tiles: slice)
-                encoder.endEncoding()
-            }
-            encodeLayers(items, space: space, tiles: slice, into: target, commands: commands)
+            encodeComposite(items, base: base, space: space, tiles: slice, into: target, commands: commands)
             commands.commit()
             commands.waitUntilCompleted()
         }
+    }
+
+    /// Compose `items` sur `base` sous ces tuiles de `target`, encodé dans `commands` (aucune attente).
+    func encodeComposite(_ items: [StackItem], base: SIMD4<Float>, space: BlendSpace, tiles: [TileCoord], into target: any MTLTexture,
+                         commands: any MTLCommandBuffer) {
+        encodeStack(items, start: .value(base), space: space, tiles: tiles, into: target, commands: commands)
+    }
+
+    /// Image finale reconstituée depuis l'affichage séparé, toute la texture : `above` (calques Normal au-dessus, si
+    /// `withAbove`) ⊕ (`active` ⊕mode `below`), écrite dans `above`. Même calcul que le shader d'affichage.
+    func flattenSeparate(below: any MTLTexture, active: any MTLTexture, above: any MTLTexture, activeMode: PRCore.BlendMode,
+                         activeOpacity: Float, withAbove: Bool, space: BlendSpace, commands: any MTLCommandBuffer) {
+        guard let encoder = commands.makeComputeCommandEncoder() else { return }
+        var params = StackParams(base: .zero, origin: .zero, count: withAbove ? 1 : 0, perceptual: space == .perceptual ? 1 : 0,
+                                 tileSide: Int32(TileSize.side), start: 2, activeMode: Self.modeIndex(activeMode),
+                                 activeOpacity: activeOpacity)
+        encoder.setComputePipelineState(flattenPipeline)
+        encoder.setTexture(above, index: 0)
+        encoder.setTexture(below, index: 1)
+        encoder.setTexture(active, index: 2)
+        encoder.setBytes(&params, length: MemoryLayout<StackParams>.stride, index: 0)
+        let group = threadgroup(flattenPipeline)
+        let groups = MTLSize(width: (above.width + group.width - 1) / group.width,
+                             height: (above.height + group.height - 1) / group.height, depth: 1)
+        encoder.dispatchThreadgroups(groups, threadsPerThreadgroup: group)
+        encoder.endEncoding()
     }
 
     /// Image finale quand des calques en mode non Normal sont au-dessus du calque actif (le shader d'affichage ne sait
@@ -104,17 +148,9 @@ final class GPUCompositor {
     func composeFinal(below: any MTLTexture, active: any MTLTexture, activeMode: PRCore.BlendMode, activeOpacity: Float,
                       upper: [StackItem], space: BlendSpace, tiles: [TileCoord], into target: any MTLTexture,
                       commands: any MTLCommandBuffer) {
-        guard !tiles.isEmpty, let encoder = commands.makeComputeCommandEncoder() else { return }
-        var params = BlendParams(mode: Self.modeIndex(activeMode), opacity: activeOpacity, perceptual: space == .perceptual ? 1 : 0,
-                                 tileSide: Int32(TileSize.side))
-        encoder.setComputePipelineState(basePipeline)
-        encoder.setTexture(target, index: 0)
-        encoder.setTexture(below, index: 1)
-        encoder.setTexture(active, index: 2)
-        encoder.setBytes(&params, length: MemoryLayout<BlendParams>.stride, index: 0)
-        dispatch(encoder, tiles: tiles)
-        encoder.endEncoding()
-        encodeLayers(upper, space: space, tiles: tiles, into: target, commands: commands)
+        guard !tiles.isEmpty else { return }
+        encodeStack(upper, start: .under(below: below, active: active, mode: activeMode, opacity: activeOpacity), space: space,
+                    tiles: tiles, into: target, commands: commands)
     }
 
     // MARK: - Programme (groupes, masques, écrêtage)
@@ -303,40 +339,102 @@ final class GPUCompositor {
 
     // MARK: - Détails
 
-    /// Fond chaque calque visible sur `target`, tuile par tuile, depuis le cache (un seul encodeur : les dispatchs
-    /// s'exécutent dans l'ordre, donc calque après calque).
-    private func encodeLayers(_ items: [StackItem], space: BlendSpace, tiles: [TileCoord], into target: any MTLTexture,
-                              commands: any MTLCommandBuffer) {
+    /// Fond les calques visibles de `items` sur la couleur de départ, sous chaque tuile, en une passe (deux au-delà de
+    /// `passLayers` calques présents sous une même tuile). Les tuiles sont indépendantes : encodeur concurrent.
+    private func encodeStack(_ items: [StackItem], start: StackStart, space: BlendSpace, tiles: [TileCoord],
+                             into target: any MTLTexture, commands: any MTLCommandBuffer) {
+        guard !tiles.isEmpty, let placeholder = dummyTexture, let dummy = dummyBuffer else { return }
         pass &+= 1
-        var work: [(item: StackItem, coords: [TileCoord], buffers: [any MTLBuffer])] = []
+        var layers: [(entry: StackEntry, table: [TileCoord: any MTLBuffer])] = []
         for item in items where item.isVisible && item.opacity > 0 {
             guard let layer = item.layer else { continue }
             let painted = tiles.filter { layer.isStored($0) }
             guard !painted.isEmpty else { continue }
             let found = buffers(layer, painted)
-            work.append((item, found.coords, found.buffers))
+            var table: [TileCoord: any MTLBuffer] = [:]
+            for (coord, buffer) in zip(found.coords, found.buffers) { table[coord] = buffer }
+            layers.append((StackEntry(mode: Self.modeIndex(item.blendMode), opacity: item.opacity), table))
         }
         evictIfNeeded()
-        guard !work.isEmpty, let encoder = commands.makeComputeCommandEncoder() else { return }
+
+        var params = StackParams(base: .zero, origin: .zero, count: 0, perceptual: space == .perceptual ? 1 : 0,
+                                 tileSide: Int32(TileSize.side), start: 1, activeMode: 0, activeOpacity: 0)
+        var belowTexture: any MTLTexture = placeholder
+        var activeTexture: any MTLTexture = placeholder
+        switch start {
+        case .value(let value):
+            params.base = value
+        case .under(let below, let active, let mode, let opacity):
+            params.start = 2
+            belowTexture = below
+            activeTexture = active
+            params.activeMode = Self.modeIndex(mode)
+            params.activeOpacity = opacity
+        }
+        let first = params.start
+
+        // Calques présents sous chaque tuile, dans l'ordre de la pile.
+        var perTile: [(coord: TileCoord, entries: [StackEntry], buffers: [any MTLBuffer])] = []
+        perTile.reserveCapacity(tiles.count)
+        var rounds = 1
+        for coord in tiles {
+            var entries: [StackEntry] = []
+            var found: [any MTLBuffer] = []
+            for layer in layers {
+                guard let buffer = layer.table[coord] else { continue }
+                entries.append(layer.entry)
+                found.append(buffer)
+            }
+            rounds = max(rounds, (entries.count + Self.passLayers - 1) / Self.passLayers)
+            perTile.append((coord, entries, found))
+        }
+
         let side = TileSize.side
-        let perceptual: Int32 = space == .perceptual ? 1 : 0
-        encoder.setComputePipelineState(layerTilesPipeline)
-        encoder.setTexture(target, index: 0)
-        let groups = MTLSize(width: side / 16, height: side / 16, depth: 1)
-        let group = MTLSize(width: 16, height: 16, depth: 1)
-        for entry in work {
-            var params = BlendParams(mode: Self.modeIndex(entry.item.blendMode), opacity: entry.item.opacity,
-                                     perceptual: perceptual, tileSide: Int32(side))
-            encoder.setBytes(&params, length: MemoryLayout<BlendParams>.stride, index: 0)
-            for (coord, buffer) in zip(entry.coords, entry.buffers) {
-                var origin = SIMD2<Int32>(Int32(coord.x * side), Int32(coord.y * side))
-                encoder.setBytes(&origin, length: MemoryLayout<SIMD2<Int32>>.stride, index: 1)
-                encoder.setBuffer(buffer, offset: 0, index: 2)
+        let group = threadgroup(stackPipeline)
+        let groups = MTLSize(width: side / group.width, height: side / group.height, depth: 1)
+        let offsets = [Int](repeating: 0, count: Self.passLayers)
+        let slots = 2..<(2 + Self.passLayers)
+        for round in 0..<rounds {
+            // Une passe suivante repart de la cible écrite par la précédente : encodeur suivant (dépendance suivie).
+            guard let encoder = commands.makeComputeCommandEncoder(dispatchType: .concurrent) else { return }
+            encoder.setComputePipelineState(stackPipeline)
+            encoder.setTexture(target, index: 0)
+            encoder.setTexture(belowTexture, index: 1)
+            encoder.setTexture(activeTexture, index: 2)
+            for tile in perTile {
+                let from = round * Self.passLayers
+                if round > 0, from >= tile.entries.count { continue }
+                let to = min(tile.entries.count, from + Self.passLayers)
+                params.origin = SIMD2<Int32>(Int32(tile.coord.x * side), Int32(tile.coord.y * side))
+                params.count = Int32(to - from)
+                params.start = round == 0 ? first : 0
+                encoder.setBytes(&params, length: MemoryLayout<StackParams>.stride, index: 0)
+                var entries: [StackEntry] = from < to ? Array(tile.entries[from..<to]) : []
+                if entries.isEmpty { entries.append(StackEntry(mode: 0, opacity: 0)) }
+                entries.withUnsafeBytes { raw in encoder.setBytes(raw.baseAddress!, length: raw.count, index: 1) }
+                var bound: [(any MTLBuffer)?] = []
+                bound.reserveCapacity(Self.passLayers)
+                for k in from..<to { bound.append(tile.buffers[k]) }
+                while bound.count < Self.passLayers { bound.append(dummy) }
+                encoder.setBuffers(bound, offsets: offsets, range: slots)
                 encoder.dispatchThreadgroups(groups, threadsPerThreadgroup: group)
             }
+            encoder.endEncoding()
         }
-        encoder.endEncoding()
     }
+
+    /// Groupe de 16 × 16 fils, ou 8 × 8 si le kernel n'en accepte pas autant (registres).
+    private func threadgroup(_ pipeline: any MTLComputePipelineState) -> MTLSize {
+        pipeline.maxTotalThreadsPerThreadgroup >= 256 ? MTLSize(width: 16, height: 16, depth: 1) : MTLSize(width: 8, height: 8, depth: 1)
+    }
+
+    /// Texture d'un texel liée aux emplacements inutilisés.
+    private lazy var dummyTexture: (any MTLTexture)? = {
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: 1, height: 1, mipmapped: false)
+        descriptor.usage = [.shaderRead]
+        descriptor.storageMode = .private
+        return device.makeTexture(descriptor: descriptor)
+    }()
 
     /// Tampons des tuiles d'un calque : depuis le cache, ou décodés en parallèle et ajoutés au cache.
     private func buffers(_ layer: TiledLayer, _ coords: [TileCoord]) -> (coords: [TileCoord], buffers: [any MTLBuffer]) {
@@ -424,51 +522,6 @@ final class GPUCompositor {
     }
 
     static let kernels = """
-
-    struct BlendParams {
-        int mode;
-        float opacity;
-        int perceptual;
-        int tileSide;
-    };
-
-    // Image finale, base : dessous puis calque actif avec son mode et son opacité (comme le shader d'affichage).
-    kernel void composeBase(texture2d<float, access::write> target [[texture(0)]],
-                            texture2d<float, access::read> below [[texture(1)]],
-                            texture2d<float, access::read> active [[texture(2)]],
-                            constant BlendParams& p [[buffer(0)]],
-                            constant int2* origins [[buffer(1)]],
-                            uint3 gid [[thread_position_in_grid]]) {
-        uint2 pos = uint2(origins[gid.z]) + gid.xy;
-        if (pos.x >= target.get_width() || pos.y >= target.get_height()) { return; }
-        float4 c = below.read(pos);
-        if (p.opacity > 0.0) { c = compositeLayer(c, active.read(pos), p.mode, p.opacity, p.perceptual != 0); }
-        target.write(c, pos);
-    }
-
-    // Une tuile d'un calque (tampon RGBA16F, ligne par ligne) fondue sur `target` à l'origine donnée.
-    kernel void composeLayerTiles(texture2d<float, access::read_write> target [[texture(0)]],
-                                  constant BlendParams& p [[buffer(0)]],
-                                  constant int2* origins [[buffer(1)]],
-                                  device const half4* tiles [[buffer(2)]],
-                                  uint3 gid [[thread_position_in_grid]]) {
-        uint2 pos = uint2(origins[gid.z]) + gid.xy;
-        if (pos.x >= target.get_width() || pos.y >= target.get_height()) { return; }
-        uint side = uint(p.tileSide);
-        float4 s = float4(tiles[gid.z * side * side + gid.y * side + gid.x]);
-        if (s.w <= 0.0) { return; }
-        float4 b = target.read(pos);
-        target.write(compositeLayer(b, s, p.mode, p.opacity, p.perceptual != 0), pos);
-    }
-
-    kernel void fillTiles(texture2d<float, access::read_write> target [[texture(0)]],
-                          constant float4& value [[buffer(0)]],
-                          constant int2* origins [[buffer(1)]],
-                          uint3 gid [[thread_position_in_grid]]) {
-        uint2 pos = uint2(origins[gid.z]) + gid.xy;
-        if (pos.x >= target.get_width() || pos.y >= target.get_height()) { return; }
-        target.write(value, pos);
-    }
 
     // MARK: Programme (groupes, masques, écrêtage)
 
@@ -560,4 +613,77 @@ final class GPUCompositor {
         target.write(acc.read(atlasPosition(gid.z, gid.xy, uint(p.tileSide), uint(p.columns))), pos);
     }
     """
+
+    /// Composition en une passe : un tampon lié par calque (`t0` à `t27`), choisi par un `switch` uniforme
+    /// (le même pour tous les fils), la couleur gardée en registres d'un calque à l'autre.
+    static let stackKernels: String = {
+        let slots = 0..<passLayers
+        let arguments = slots.map { "                             device const half4* t\($0) [[buffer(\($0 + 2))]]," }
+            .joined(separator: "\n")
+        let cases = slots.map { "            case \($0): s = float4(t\($0)[i]); break;" }.joined(separator: "\n")
+        return """
+
+    struct StackParams {
+        float4 base;
+        int2 origin;
+        int count;
+        int perceptual;
+        int tileSide;
+        int start;
+        int activeMode;
+        float activeOpacity;
+    };
+
+    struct StackEntry {
+        int mode;
+        float opacity;
+    };
+
+    // Départ : 0 = la cible (passe suivante), 1 = une valeur, 2 = dessous ⊕ calque actif ; puis les calques de la passe.
+    kernel void composeStack(texture2d<float, access::read_write> target [[texture(0)]],
+                             texture2d<float, access::read> below [[texture(1)]],
+                             texture2d<float, access::read> active [[texture(2)]],
+                             constant StackParams& p [[buffer(0)]],
+                             constant StackEntry* entries [[buffer(1)]],
+    \(arguments)
+                             uint2 gid [[thread_position_in_grid]]) {
+        uint2 pos = uint2(p.origin) + gid;
+        if (pos.x >= target.get_width() || pos.y >= target.get_height()) { return; }
+        bool perceptual = p.perceptual != 0;
+        float4 c;
+        if (p.start == 1) {
+            c = p.base;
+        } else if (p.start == 2) {
+            c = below.read(pos);
+            if (p.activeOpacity > 0.0) { c = compositeLayer(c, active.read(pos), p.activeMode, p.activeOpacity, perceptual); }
+        } else {
+            c = target.read(pos);
+        }
+        uint i = gid.y * uint(p.tileSide) + gid.x;
+        for (int k = 0; k < p.count; ++k) {
+            float4 s = float4(0.0);
+            switch (k) {
+    \(cases)
+            default: break;
+            }
+            c = compositeLayer(c, s, entries[k].mode, entries[k].opacity, perceptual);
+        }
+        target.write(c, pos);
+    }
+
+    // Affichage séparé ramené à l'image finale : dessous ⊕ actif, puis le cache *dessus* (Normal) si `count` > 0.
+    kernel void flattenSeparate(texture2d<float, access::read_write> above [[texture(0)]],
+                                texture2d<float, access::read> below [[texture(1)]],
+                                texture2d<float, access::read> active [[texture(2)]],
+                                constant StackParams& p [[buffer(0)]],
+                                uint2 pos [[thread_position_in_grid]]) {
+        if (pos.x >= above.get_width() || pos.y >= above.get_height()) { return; }
+        bool perceptual = p.perceptual != 0;
+        float4 c = below.read(pos);
+        if (p.activeOpacity > 0.0) { c = compositeLayer(c, active.read(pos), p.activeMode, p.activeOpacity, perceptual); }
+        if (p.count > 0) { c = compositeLayer(c, above.read(pos), 0, 1.0, perceptual); }
+        above.write(c, pos);
+    }
+    """
+    }()
 }

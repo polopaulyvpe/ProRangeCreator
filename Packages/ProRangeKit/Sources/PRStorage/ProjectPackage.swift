@@ -69,18 +69,24 @@ public enum ProjectPackage {
 
         // Tuiles en clair compressées une fois et gardées compressées : la sauvegarde suivante n'a qu'à écrire.
         for layer in layers { layer.packResidentTiles() }
-        // Enregistrement incrémental : un calque inchangé depuis le dernier enregistrement de ce paquet est recopié
-        // (clone APFS, instantané) au lieu d'être recompressé et réécrit tuile par tuile.
+        // Enregistrement incrémental : un calque déjà enregistré dans ce paquet est recopié (clone APFS, instantané) ;
+        // s'il a changé depuis, seules ses tuiles modifiées sont réécrites (ou supprimées). Un trait sur un calque de
+        // 300 tuiles n'écrit plus que les quelques tuiles qu'il a touchées.
         let previous = SavedVersions.shared.versions(for: url)
         var saved: [UUID: SavedVersions.Mark] = [:]
         try fm.createDirectory(at: staging.appendingPathComponent("layers"), withIntermediateDirectories: true)
         for layer in layers {
-            let mark = SavedVersions.Mark(token: layer.instanceToken, version: layer.contentVersion)
+            let mark = SavedVersions.Mark(layer)
             let destination = staging.appendingPathComponent("layers/\(layer.id.uuidString)")
             let old = url.appendingPathComponent("layers/\(layer.id.uuidString)")
-            if previous[layer.id] == mark, fm.fileExists(atPath: old.path) {
+            if let before = previous[layer.id], before.token == mark.token, fm.fileExists(atPath: old.path) {
                 do {
                     try fm.copyItem(at: old, to: destination)
+                    if before.version != mark.version {
+                        let changed = mark.tiles.compactMap { coord, version in before.tiles[coord] == version ? nil : coord }
+                        let removed = before.tiles.keys.filter { mark.tiles[$0] == nil }
+                        try writeTiles(of: layer, changed + removed, to: TileStore(baseURL: destination))
+                    }
                     saved[layer.id] = mark
                     continue
                 } catch {
@@ -88,18 +94,7 @@ public enum ProjectPackage {
                 }
             }
             saved[layer.id] = mark
-            let store = try TileStore(baseURL: destination)
-            // Compression et écriture des tuiles en parallèle (lecture seule du calque, un fichier par tuile).
-            let coords = layer.storedTiles
-            let failure = ErrorBox()
-            DispatchQueue.concurrentPerform(iterations: coords.count) { i in
-                do {
-                    try store.write(layer.state(of: coords[i]), at: coords[i])
-                } catch {
-                    failure.set(error)
-                }
-            }
-            if let error = failure.error { throw error }
+            try writeTiles(of: layer, layer.storedTiles, to: TileStore(baseURL: destination))
         }
         let manifest = Manifest(
             formatVersion: formatVersion, width: first.width, height: first.height, tileSize: TileSize.side,
@@ -127,6 +122,20 @@ public enum ProjectPackage {
             try fm.moveItem(at: staging, to: url)
         }
         SavedVersions.shared.set(saved, for: url)
+    }
+
+    /// Compression et écriture de ces tuiles en parallèle (lecture seule du calque, un fichier par tuile ; une tuile
+    /// absente supprime son fichier).
+    private static func writeTiles(of layer: TiledLayer, _ coords: [TileCoord], to store: TileStore) throws {
+        let failure = ErrorBox()
+        DispatchQueue.concurrentPerform(iterations: coords.count) { i in
+            do {
+                try store.write(layer.state(of: coords[i]), at: coords[i])
+            } catch {
+                failure.set(error)
+            }
+        }
+        if let error = failure.error { throw error }
     }
 
     public static func load(from url: URL) throws -> (manifest: Manifest, layers: [TiledLayer]) {
@@ -166,8 +175,7 @@ public enum ProjectPackage {
             return layer
         }
         // Les calques lus sont identiques au disque : le prochain enregistrement peut les recopier tels quels.
-        SavedVersions.shared.set(Dictionary(layers.map { ($0.id, SavedVersions.Mark(token: $0.instanceToken, version: $0.contentVersion)) },
-                                            uniquingKeysWith: { a, _ in a }), for: url)
+        SavedVersions.shared.set(Dictionary(layers.map { ($0.id, SavedVersions.Mark($0)) }, uniquingKeysWith: { a, _ in a }), for: url)
         return (manifest, layers)
     }
 
@@ -328,6 +336,14 @@ public final class SavedVersions: @unchecked Sendable {
     public struct Mark: Equatable, Sendable {
         public var token: UUID
         public var version: Int
+        /// Version de chaque tuile à cet enregistrement (tuiles à réécrire au suivant).
+        public var tiles: [TileCoord: Int]
+
+        public init(_ layer: TiledLayer) {
+            token = layer.instanceToken
+            version = layer.contentVersion
+            tiles = layer.tileVersions
+        }
     }
 
     public static let shared = SavedVersions()

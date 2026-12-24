@@ -1024,6 +1024,17 @@ final class CanvasSession {
             history.record(HistoryEntry(name: name, layerID: result.layerID, deltas: result.deltas))
         }
         refreshHistory()
+        relieveMemory()
+    }
+
+    /// Moins d'1 Go disponible (ou alerte du système, `force`) : tuiles en clair des autres calques recompressées (sans
+    /// perte, en parallèle) ; le calque peint garde les siennes pour le trait suivant.
+    func relieveMemory(force: Bool = false) {
+        if !force {
+            guard let available = MemoryBudgetManager.systemAvailableBytes(), available < 1 << 30 else { return }
+        }
+        let painted = stack.item(activeID)?.layer
+        for layer in stack.allTiledLayers where layer !== painted { layer.compact() }
     }
 
     /// Coulures du trait qui vient de finir (aquarelle, peinture), d'après ses tampons. Vrai s'il y en a.
