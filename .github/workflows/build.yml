@@ -28,7 +28,9 @@ jobs:
         working-directory: Packages/ProRangeKit
         run: swift test --parallel --skip PerformanceBenchmarks
       # Seul, non parallèle et optimisé comme l'app (Release) : chronométrages réalistes (lignes « PERF »).
+      # Lancé même si un test a échoué : les mesures restent utiles.
       - name: Banc d'essai de performance
+        if: ${{ !cancelled() }}
         working-directory: Packages/ProRangeKit
         run: swift test -c release -Xswiftc -enable-testing --filter PerformanceBenchmarks
 

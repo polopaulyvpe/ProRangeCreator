@@ -231,5 +231,10 @@ final class ManyLayersTests: XCTestCase {
         try settle(canvas, queue, "base active")
         XCTAssertTrue(canvas.composesAbove)
         try check(canvas, renderer, stack, "base active")
+        // Opacité de la base en aperçu : toute l'image finale recomposée sous 29 calques (deux passes par tuile).
+        stack.update(stack.items[0].id) { $0.opacity = 0.8 }
+        canvas.activePropertiesChanged()
+        try settle(canvas, queue, "opacité de la base")
+        try check(canvas, renderer, stack, "opacité de la base")
     }
 }
