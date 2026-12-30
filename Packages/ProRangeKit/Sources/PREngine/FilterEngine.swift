@@ -206,8 +206,9 @@ public final class FilterEngine {
     }
 
     /// Relit le résultat dans le calque (opération enregistrée, limitée à la sélection s'il y en a une). `record` faux :
-    /// calque de travail sans historique (pinceau d'effet), rien n'est compressé. Une rangée de tuiles relue (texture lue
-    /// sur un seul fil), triée en parallèle (tuiles vides), rangée d'un coup (états d'avant compressés en parallèle).
+    /// calque de travail sans historique (pinceau d'effet), rien n'est compressé. Une rangée de tuiles relue et triée en
+    /// parallèle (lecture seule de la texture partagée, comme `DisplayTexture.readTiles`), rangée d'un coup (états d'avant
+    /// compressés en parallèle).
     public func readBack(_ texture: any MTLTexture, into layer: TiledLayer, selection: SelectionMask?,
                          record: Bool = true) -> [TileDelta] {
         let side = TileSize.side
@@ -215,27 +216,22 @@ public final class FilterEngine {
         var touched = Set<TileCoord>()
         if record { layer.beginOperation() }
         for ty in 0..<layer.tilesDown {
-            var row: [[UInt8]] = []
-            row.reserveCapacity(across)
-            for tx in 0..<across {
-                var bytes = [UInt8](repeating: 0, count: TileSize.pixelCount * 8)
-                bytes.withUnsafeMutableBytes { raw in
-                    texture.getBytes(raw.baseAddress!, bytesPerRow: side * 8,
-                                     from: MTLRegionMake2D(tx * side, ty * side, min(side, texture.width - tx * side), min(side, texture.height - ty * side)), mipmapLevel: 0)
-                }
-                row.append(bytes)
-            }
-            let read = row
-            var keep = [Bool](repeating: false, count: across)
-            keep.withUnsafeMutableBufferPointer { out in
+            var row = [[UInt8]?](repeating: nil, count: across)
+            row.withUnsafeMutableBufferPointer { out in
                 DispatchQueue.concurrentPerform(iterations: across) { tx in
-                    out[tx] = layer.isStored(TileCoord(x: tx, y: ty)) || read[tx].contains(where: { $0 != 0 })
+                    var bytes = [UInt8](repeating: 0, count: TileSize.pixelCount * 8)
+                    bytes.withUnsafeMutableBytes { raw in
+                        texture.getBytes(raw.baseAddress!, bytesPerRow: side * 8,
+                                         from: MTLRegionMake2D(tx * side, ty * side, min(side, texture.width - tx * side), min(side, texture.height - ty * side)), mipmapLevel: 0)
+                    }
+                    if layer.isStored(TileCoord(x: tx, y: ty)) || bytes.contains(where: { $0 != 0 }) { out[tx] = bytes }
                 }
             }
             var updates: [(coord: TileCoord, bytes: [UInt8])] = []
-            for tx in 0..<across where keep[tx] {
+            for tx in 0..<across {
+                guard let bytes = row[tx] else { continue }
                 let coord = TileCoord(x: tx, y: ty)
-                updates.append((coord, row[tx]))
+                updates.append((coord, bytes))
                 touched.insert(coord)
             }
             layer.replaceTiles(updates)

@@ -67,7 +67,14 @@ public final class DisplayTexture {
     public func upload(_ layer: TiledLayer, tiles: some Sequence<TileCoord>) {
         var stored: [TileCoord] = []
         for coord in tiles {
-            if layer.isStored(coord) { stored.append(coord) } else { fill(coord, with: .zero) }
+            if let value = layer.uniformPixel(at: coord) {
+                // Tuile d'une couleur (sélection pleine, remplissage) : posée d'un coup, sans la décoder.
+                fill(coord, with: value)
+            } else if layer.isStored(coord) {
+                stored.append(coord)
+            } else {
+                fill(coord, with: .zero)
+            }
         }
         uploadStored(layer, stored)
     }

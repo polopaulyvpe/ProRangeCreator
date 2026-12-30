@@ -130,6 +130,10 @@ public final class StackCanvas {
     private var strokeOriginalTexture: (any MTLTexture)?
     /// Couleur par texel d'un pinceau à couleur variable (créée au premier besoin).
     private var strokeColorTexture: (any MTLTexture)?
+    /// Textures du trait préparées d'avance (`warmUpStrokeTextures`, une fois par toile) : copie de zéros encore en cours
+    /// sur une file à part, attendue au début du trait.
+    private var strokeWarmUp: (any MTLCommandBuffer)?
+    private var didWarmUp = false
     /// Anticipation : copies du masque et de la couleur où sont posés les dabs prédits, tuiles qu'ils recouvrent,
     /// dabs à poser à la prochaine image.
     private var predictionMaskTexture: (any MTLTexture)?
@@ -251,6 +255,11 @@ public final class StackCanvas {
         strokeBuffer = style == nil ? nil : StrokeBuffer(wet: wet ? wetMap : nil)
         if cpuStroke { target.beginOperation() }
         if gpuStroke, let style, let brush, let active {
+            // Textures préparées d'avance : leur copie de zéros est presque toujours finie.
+            if let warmUp = strokeWarmUp {
+                if warmUp.status != .notEnqueued { warmUp.waitUntilCompleted() }
+                strokeWarmUp = nil
+            }
             let width = active.texture.width, height = active.texture.height
             if strokeMaskTexture == nil {
                 strokeMaskTexture = brush.makeStrokeTexture(width: width, height: height)
@@ -446,6 +455,8 @@ public final class StackCanvas {
     /// Copie GPU du calque cible au début de l'aperçu d'un filtre (source de chaque aperçu).
     private var filterOriginal: (any MTLTexture)?
     private var filterResult: (any MTLTexture)?
+    /// Calque et version au début du filtre : `filterOriginal` en est une copie exacte tant que la version n'a pas bougé.
+    private var filterMark: (layer: ObjectIdentifier, version: Int)?
     private var filterEngineStorage: FilterEngine?
 
     public var filterEngine: FilterEngine? {
@@ -465,15 +476,64 @@ public final class StackCanvas {
         if needsRefresh { refresh() }
         settleActiveUpload()
         guard let engine = filterEngine, let target = paintTarget, target.format == .rgba16Float else { return }
-        activeUpload = nil
+        // Copie d'abord (la texture du calque actif peut servir de source), puis l'aperçu y écrira.
         filterOriginal = filterSource(target, engine: engine)
+        filterMark = (ObjectIdentifier(target), target.contentVersion)
+        activeUpload = nil
         filterResult = livePreview ? active?.texture : (try? engine.makeTexture(width: target.width, height: target.height))
+    }
+
+    /// Vrai si la texture du calque actif tient exactement `target` (pleine résolution, rien en attente) : elle peut servir
+    /// de copie du calque sur le GPU.
+    private func activeTextureHolds(_ target: TiledLayer) -> Bool {
+        guard usesFastPath, !stroking, activeDirty.isEmpty, let active, active.isFullResolution,
+              target === stack.item(activeID)?.layer, active.texture.width == target.width,
+              active.texture.height == target.height, let upload = activeUpload else { return false }
+        return upload.layer == ObjectIdentifier(target) && upload.version == target.contentVersion
+    }
+
+    /// Copie le niveau 0 d'une texture dans une autre de même taille, encodé dans `commands`.
+    private static func encodeCopy(from source: any MTLTexture, to destination: any MTLTexture,
+                                   commands: any MTLCommandBuffer) -> Bool {
+        guard source.width == destination.width, source.height == destination.height,
+              let blit = commands.makeBlitCommandEncoder() else { return false }
+        blit.copy(from: source, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
+                  sourceSize: MTLSize(width: source.width, height: source.height, depth: 1), to: destination,
+                  destinationSlice: 0, destinationLevel: 0, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
+        blit.endEncoding()
+        return true
+    }
+
+    /// Met `copy` (copie exacte du contenu actuel de `layer`, calque actif) dans la texture du calque actif, par le GPU :
+    /// rien à renvoyer depuis le processeur. `tiles` : tuiles dont l'image change (nil : toutes). Faux si impossible.
+    private func showInActive(_ copy: any MTLTexture, layer: TiledLayer, tiles: [TileCoord]?) -> Bool {
+        guard usesFastPath, let active, active.isFullResolution, layer === stack.item(activeID)?.layer, let queue,
+              let commands = queue.makeCommandBuffer(),
+              Self.encodeCopy(from: copy, to: active.texture, commands: commands) else { return false }
+        // Les images (autre file) lisent cette texture : elles finissent avant, et la copie est finie avant la suivante.
+        waitForGPU()
+        commands.commit()
+        commands.waitUntilCompleted()
+        guard commands.status == .completed else { return false }
+        if let tiles { active.markChanged(tiles) } else { active.markChanged() }
+        if composesAbove { finalPending.formUnion(tiles ?? allTiles) }
+        activeUpload = (ObjectIdentifier(layer), layer.contentVersion)
+        return true
     }
 
     /// Copie du calque cible pour un filtre ou un dégradé : par le GPU depuis son cache (une tuile d'une couleur en un pixel,
     /// tuiles déjà là réutilisées), sinon tuile par tuile depuis le processeur.
     private func filterSource(_ target: TiledLayer, engine: FilterEngine) -> (any MTLTexture)? {
         let side = TileSize.side
+        // La texture du calque actif le tient déjà : copie de GPU à GPU.
+        if activeTextureHolds(target), let active, let queue,
+           let texture = try? engine.makeTexture(width: target.width, height: target.height),
+           let commands = queue.makeCommandBuffer(), Self.encodeCopy(from: active.texture, to: texture, commands: commands) {
+            waitForGPU()
+            commands.commit()
+            commands.waitUntilCompleted()
+            if commands.status == .completed { return texture }
+        }
         if target.width % side == 0, target.height % side == 0, let gpu = gpuCompositor, let queue,
            let texture = try? engine.makeTexture(width: target.width, height: target.height),
            let commands = queue.makeCommandBuffer(), gpu.encodeLayerUpload(target, into: texture, commands: commands) {
@@ -495,13 +555,23 @@ public final class StackCanvas {
         guard let engine = filterEngine, let target = paintTarget, target.format == .rgba16Float,
               let source = filterSource(target, engine: engine),
               let result = try? engine.makeTexture(width: target.width, height: target.height) else { return nil }
+        // Texture du calque actif à jour avant : seules les tuiles relues changent d'aspect ; sinon toutes.
+        let inSync = activeTextureHolds(target)
         do {
             try engine.runGradient(gradient, from: from, to: to, space: space, source: source, destination: result)
         } catch {
             return nil
         }
         let deltas = engine.readBack(result, into: target, selection: selection)
-        invalidate(deltas.map(\.coord), layerID: target.id)
+        let coords = deltas.map(\.coord)
+        // Sans sélection, le résultat est exactement le calque relu : copié dans la texture du calque actif par le GPU
+        // (comme `invalidate`, le lavis s'arrête et ces tuiles sèchent).
+        if selection == nil, !stroking, activeDirty.isEmpty, showInActive(result, layer: target, tiles: inSync ? coords : nil) {
+            wash = nil
+            if let wetMap, wetMap.layerID == target.id { uploadWet(wetMap.dry(coords)) }
+        } else {
+            invalidate(coords, layerID: target.id)
+        }
         return (target.id, deltas)
     }
 
@@ -578,14 +648,28 @@ public final class StackCanvas {
             filterResult = nil
         }
         guard let engine = filterEngine, let result = filterResult, let target = paintTarget else { return nil }
+        let mark = filterMark
+        filterMark = nil
+        let previewed = active.map { result === $0.texture } ?? false
         guard apply else {
-            if livePreview, let layer = stack.item(activeID)?.layer { activeDirty.formUnion(layer.allTileCoords) }
+            if previewed, let layer = stack.item(activeID)?.layer {
+                // L'original, copie exacte du calque s'il n'a pas changé, revient dans la texture par le GPU.
+                let unchanged = mark.map { $0.layer == ObjectIdentifier(layer) && $0.version == layer.contentVersion } ?? false
+                if !(unchanged && filterOriginal.map { showInActive($0, layer: layer, tiles: nil) } == true) {
+                    activeDirty.formUnion(layer.allTileCoords)
+                }
+            }
             return nil
         }
         let deltas = engine.readBack(result, into: target, selection: selection)
         if usesFastPath {
-            // Avec une sélection, la texture montre le filtre partout : on la recale sur le calque.
-            if let layer = stack.item(activeID)?.layer { activeDirty.formUnion(layer.allTileCoords) }
+            if previewed, selection == nil, let layer = stack.item(activeID)?.layer, layer === target {
+                // La texture montre déjà le résultat, identique au calque relu : rien à renvoyer.
+                activeUpload = (ObjectIdentifier(layer), layer.contentVersion)
+            } else if let layer = stack.item(activeID)?.layer {
+                // Avec une sélection, la texture montre le filtre partout : on la recale sur le calque.
+                activeDirty.formUnion(layer.allTileCoords)
+            }
         } else {
             compositeDirty.formUnion(deltas.map(\.coord))
         }
@@ -704,9 +788,11 @@ public final class StackCanvas {
         if needsRefresh, !stroking { refresh(into: commands) }
         if let active, !activeDirty.isEmpty, let layer = stack.item(activeID)?.layer {
             settleActiveUpload()
-            // Hors trait (remplissage, dégradé, annuler…) : tuiles copiées par le GPU depuis son cache, une tuile d'une
-            // couleur en un pixel, dans cette image ; sinon envoyées depuis le processeur.
-            if !stroking, active.isFullResolution, let gpu = gpuCompositor,
+            // Hors trait GPU (remplissage, dégradé, annuler, trait du processeur…) : tuiles copiées par le GPU depuis son
+            // cache, une tuile d'une couleur en un pixel, dans cette image ; sinon envoyées depuis le processeur.
+            // Trait du processeur (clonage, effet, déformer, sélection) aussi : écrire la texture depuis le processeur coûte
+            // au GPU environ 15 ms à l'image suivante.
+            if !stroking || cpuStroke, active.isFullResolution, let gpu = gpuCompositor,
                gpu.encodeLayerUpload(layer, tiles: Array(activeDirty), into: active.texture, commands: commands) {
                 active.markChanged(activeDirty)
                 activeUploadCommands = commands
@@ -769,6 +855,47 @@ public final class StackCanvas {
         if hasOnion { onionTexture?.finishUpdates(commands) }
         lastCommands = commands
         rememberShown()
+        // Toile au repos pour la première fois : textures du trait préparées pour que le premier trait ne les crée pas.
+        if !didWarmUp, !stroking, !needsRefresh, usesFastPath, finalPending.isEmpty, belowStale.isEmpty { warmUpStrokeTextures() }
+    }
+
+    /// Crée les textures du trait (masque, original, couleur, et leurs copies pour l'anticipation du crayon ; 8K : 256 Mo
+    /// chacune, celles que le premier trait aurait créées) et les touche une fois sur le GPU, par une copie de zéros sur
+    /// une file à part (les images de la toile continuent). Sans cela, la première image du premier trait payait leur mise
+    /// en place (≈ 0,3 s sur la CI). Une fois par toile ; libérées par `releaseMemory`, elles sont recréées au trait
+    /// suivant comme avant.
+    private func warmUpStrokeTextures() {
+        didWarmUp = true
+        let side = TileSize.side
+        guard let brush, let active, active.isFullResolution, let device = queue?.device else { return }
+        let width = active.texture.width, height = active.texture.height
+        guard width % side == 0, height % side == 0 else { return }
+        if strokeMaskTexture == nil {
+            strokeMaskTexture = brush.makeStrokeTexture(width: width, height: height)
+            strokeOriginalTexture = brush.makeStrokeTexture(width: width, height: height)
+        }
+        if strokeColorTexture == nil { strokeColorTexture = brush.makeStrokeTexture(width: width, height: height) }
+        if predictionMaskTexture == nil { predictionMaskTexture = brush.makeStrokeTexture(width: width, height: height) }
+        if predictionColorTexture == nil { predictionColorTexture = brush.makeStrokeTexture(width: width, height: height) }
+        let textures = [strokeMaskTexture, strokeOriginalTexture, strokeColorTexture, predictionMaskTexture,
+                        predictionColorTexture].compactMap { $0 }
+        let zeros = [UInt8](repeating: 0, count: side * side * 8)
+        guard let warmQueue = device.makeCommandQueue(), let commands = warmQueue.makeCommandBuffer(),
+              let source = zeros.withUnsafeBytes({ device.makeBuffer(bytes: $0.baseAddress!, length: $0.count,
+                                                                     options: .storageModeShared) }),
+              let blit = commands.makeBlitCommandEncoder() else { return }
+        for texture in textures {
+            for ty in 0..<(height / side) {
+                for tx in 0..<(width / side) {
+                    blit.copy(from: source, sourceOffset: 0, sourceBytesPerRow: side * 8, sourceBytesPerImage: side * side * 8,
+                              sourceSize: MTLSize(width: side, height: side, depth: 1), to: texture, destinationSlice: 0,
+                              destinationLevel: 0, destinationOrigin: MTLOrigin(x: tx * side, y: ty * side, z: 0))
+                }
+            }
+        }
+        blit.endEncoding()
+        commands.commit()
+        strokeWarmUp = commands
     }
 
     /// Tuiles composées d'un coup hors d'un trait ; au-delà, au fil des images.

@@ -68,9 +68,24 @@ final class GradientGPUTests: XCTestCase {
         let reference = layer.duplicate()
         let canvas = StackCanvas(stack: stack, device: device)
         canvas.activeID = stack.items[0].id
+        let queue = try XCTUnwrap(device.makeCommandQueue())
+        func frame() throws {
+            let commands = try XCTUnwrap(queue.makeCommandBuffer())
+            canvas.encodeFrame(into: commands)
+            commands.commit()
+            commands.waitUntilCompleted()
+        }
+        // Une image d'abord : la texture du calque actif tient le calque, la copie de départ se fait de GPU à GPU.
+        try frame()
+        XCTAssertTrue(canvas.usesFastPath)
         let result = try XCTUnwrap(canvas.applyGradient(gradient(.radial), from: from, to: to, space: .perceptual))
         XCTAssertEqual(result.layerID, layer.id)
         XCTAssertFalse(result.deltas.isEmpty, "le dégradé est enregistré")
+        // La texture du calque actif (résultat recopié par le GPU) tient exactement le calque relu.
+        try frame()
+        for coord in layer.allTileCoords {
+            XCTAssertEqual(canvas.active?.readTile(coord), layer.tileBytes(coord), "\(coord) affichée")
+        }
         reference.applyGradient(gradient(.radial), from: from, to: to, space: .perceptual)
         XCTAssertLessThanOrEqual(differences(reference, layer), 50)
         // Annuler (états d'avant enregistrés) rend le calque d'avant, au bit près.

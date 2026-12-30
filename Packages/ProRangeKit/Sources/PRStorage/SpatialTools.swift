@@ -119,10 +119,19 @@ extension TiledLayer {
             let e = ColorTransfer.toEncoded(SIMD3<Float>(p.x, p.y, p.z) / p.w)
             return SIMD4<Float>(e.x, e.y, e.z, p.w)
         }
-        let reference = key(pixel(x: sx, y: sy))
+        let referencePixel = pixel(x: sx, y: sy)
+        let reference = key(referencePixel)
         @Sendable func matches(_ p: SIMD4<Float>) -> Bool {
             let d = key(p) - reference
             return max(max(abs(d.x), abs(d.y)), max(abs(d.z), abs(d.w))) <= threshold
+        }
+        // Réponses connues d'avance (même résultat, sans puissances) : pixel transparent, pixel égal à celui de la graine.
+        let transparentMatches = matches(.zero)
+        let referenceMatches = matches(referencePixel)
+        @Sendable func resembles(_ p: SIMD4<Float>) -> Bool {
+            if p.w <= 0 { return transparentMatches }
+            if p == referencePixel { return referenceMatches }
+            return matches(p)
         }
         // 0 : ne ressemble pas, 1 : ressemble, pas encore rempli, 2 : rempli.
         var state = [UInt8](repeating: 0, count: w * h)
@@ -140,7 +149,7 @@ extension TiledLayer {
                 }
                 let pixels = tileFloatPixels(coord)
                 for y in y0..<y1 {
-                    for x in x0..<x1 where matches(pixels[(y - y0) * side + x - x0]) { base[y * w + x] = 1 }
+                    for x in x0..<x1 where resembles(pixels[(y - y0) * side + x - x0]) { base[y * w + x] = 1 }
                 }
             }
         }
@@ -517,7 +526,13 @@ extension TiledLayer {
         let side = TileSize.side
         let w = width, h = height
         let across = tilesAcross
-        enum TileResult { case untouched, uniform(SIMD4<Float>), pixels([SIMD4<Float>]) }
+        enum TileResult { case untouched, uniform(SIMD4<Float>), bytes([UInt8]) }
+        let format = format
+        let bytesPerTile = format.bytesPerTile
+        // `edit` ne dépend que du pixel : un pixel transparent donne toujours le même résultat, calculé une fois.
+        var transparent = SIMD4<Float>.zero
+        edit(&transparent)
+        let transparentResult = transparent
         for ty in 0..<tilesDown {
             var results = [TileResult](repeating: .untouched, count: across)
             results.withUnsafeMutableBufferPointer { out in
@@ -541,17 +556,30 @@ extension TiledLayer {
                     }
                     var pixels = tileFloatPixels(coord)
                     for y in y0..<y1 {
-                        for x in x0..<x1 where mask[y * w + x] { edit(&pixels[(y - y0) * side + x - x0]) }
+                        for x in x0..<x1 where mask[y * w + x] {
+                            let i = (y - y0) * side + x - x0
+                            if pixels[i] == .zero { pixels[i] = transparentResult } else { edit(&pixels[i]) }
+                        }
                     }
-                    out[tx] = .pixels(pixels)
+                    // Encodé ici, en parallèle, plutôt qu'à l'écriture.
+                    var bytes = [UInt8](repeating: 0, count: bytesPerTile)
+                    bytes.withUnsafeMutableBytes { raw in
+                        for i in pixels.indices { TiledLayer.write(raw.baseAddress!, i, pixels[i], format) }
+                    }
+                    out[tx] = .bytes(bytes)
                 }
             }
+            // États d'avant (annulation) compressés en parallèle, puis écritures.
+            recordBeforeStates(results.indices.compactMap { tx -> TileCoord? in
+                if case .untouched = results[tx] { return nil }
+                return TileCoord(x: tx, y: ty)
+            })
             for (tx, result) in results.enumerated() {
                 let coord = TileCoord(x: tx, y: ty)
                 switch result {
                 case .untouched: continue
                 case .uniform(let value): replaceTile(coord, withUniform: value)
-                case .pixels(let pixels): replaceTile(coord, withPixels: pixels)
+                case .bytes(let bytes): replaceTile(coord, with: bytes)
                 }
                 touched.insert(coord)
             }

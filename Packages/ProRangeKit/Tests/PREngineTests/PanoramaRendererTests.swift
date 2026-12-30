@@ -141,4 +141,30 @@ final class DisplayTextureTests: XCTestCase {
         XCTAssertEqual(texel(512, 256), [1, 0, 0, 1], "centre du dab, face à -Z")
         XCTAssertEqual(texel(10, 10), [0, 0, 0, 0], "transparent ailleurs : le papier est composé par le shader")
     }
+
+    /// Tuile d'une couleur posée d'un coup (sans être décodée) : même texture qu'en la décodant, réduite ou non.
+    func testUniformTilesUploadLikeDecodedOnes() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("pas de GPU Metal sur cette machine") }
+        let layer = TiledLayer(name: "t", width: 1024, height: 512)
+        // Tuile (0, 0) d'une couleur ; le dab, face à -Z, peint ailleurs (colonnes 1 et 2).
+        layer.replaceTile(TileCoord(x: 0, y: 0), withUniform: [0.2, 0.4, 0.6, 0.8])
+        layer.stamp(SphericalDab(center: [0, 0, -1], radius: 0.3, hardness: 1, color: [1, 0, 0, 1]))
+        for maxWidth in [1024, 512] {
+            let display = try DisplayTexture(device: device, layerWidth: 1024, maxWidth: maxWidth)
+            display.uploadAll(layer)
+            var bytes = [UInt8](repeating: 0, count: display.texture.width * display.texture.height * 8)
+            bytes.withUnsafeMutableBytes { raw in
+                display.texture.getBytes(raw.baseAddress!, bytesPerRow: display.texture.width * 8,
+                                         from: MTLRegionMake2D(0, 0, display.texture.width, display.texture.height), mipmapLevel: 0)
+            }
+            XCTAssertNotNil(layer.uniformPixel(at: TileCoord(x: 0, y: 0)), "la tuile est bien d'une couleur")
+            // Valeur attendue de la tuile d'une couleur, lue au milieu de sa zone dans la texture.
+            let side = TileSize.side / display.factor
+            let x = side / 2, y = side / 2
+            let offset = (y * display.texture.width + x) * 8
+            let texel = bytes[offset..<(offset + 8)].withUnsafeBytes { Array($0.bindMemory(to: Float16.self)) }
+            XCTAssertEqual(texel.map { Float($0) }, [Float(Float16(0.2)), Float(Float16(0.4)), Float(Float16(0.6)), Float(Float16(0.8))],
+                           "\(maxWidth)")
+        }
+    }
 }

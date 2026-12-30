@@ -429,17 +429,23 @@ public final class TiledLayer {
     /// Remplace plusieurs tuiles d'un coup (fin d'un trait peint sur le GPU) : les états d'avant, nécessaires à
     /// l'annulation, sont compressés en parallèle au lieu d'une tuile après l'autre.
     public func replaceTiles(_ updates: [(coord: TileCoord, bytes: [UInt8])]) {
-        if let recorded = recording {
-            let fresh = updates.map(\.coord).filter { recorded[$0] == nil }
-            var states = [TileState](repeating: .absent, count: fresh.count)
-            states.withUnsafeMutableBufferPointer { out in
-                DispatchQueue.concurrentPerform(iterations: fresh.count) { i in
-                    out[i] = state(of: fresh[i])
-                }
-            }
-            for (coord, state) in zip(fresh, states) { recording?[coord] = state }
-        }
+        recordBeforeStates(updates.map(\.coord))
         for update in updates { replaceTile(update.coord, with: update.bytes) }
+    }
+
+    /// Opération en cours : enregistre d'avance, en parallèle, l'état d'avant de ces tuiles (lecture seule du calque). Les
+    /// écritures qui suivent n'ont plus rien à compresser. Sans opération en cours, rien.
+    public func recordBeforeStates(_ coords: [TileCoord]) {
+        guard let recorded = recording else { return }
+        let fresh = coords.filter { recorded[$0] == nil }
+        guard !fresh.isEmpty else { return }
+        var states = [TileState](repeating: .absent, count: fresh.count)
+        states.withUnsafeMutableBufferPointer { out in
+            DispatchQueue.concurrentPerform(iterations: fresh.count) { i in
+                out[i] = state(of: fresh[i])
+            }
+        }
+        for (coord, state) in zip(fresh, states) { recording?[coord] = state }
     }
 
     /// Compresse les tuiles gardées en clair (après peinture) : moins de mémoire, et un enregistrement qui n'a plus

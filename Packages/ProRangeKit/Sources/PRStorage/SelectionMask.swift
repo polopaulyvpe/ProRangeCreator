@@ -296,6 +296,8 @@ public final class SelectionMask {
                 out[i] = bytes
             }
         }
+        // États d'avant (historique de la sélection) compressés en parallèle, puis écritures.
+        layer.recordBeforeStates(coords.indices.compactMap { results[$0] == nil ? nil : coords[$0] })
         for (i, coord) in coords.enumerated() {
             guard let bytes = results[i] else { continue }
             if bytes.isEmpty {
