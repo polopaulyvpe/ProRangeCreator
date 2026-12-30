@@ -135,15 +135,16 @@ final class GPUCompositor {
     /// parallèle et gardées), tuiles d'une seule couleur et tuiles vides remplies par un kernel. Plus aucune recopie par le
     /// processeur à chaque changement de calque. Référence CPU : `DisplayTexture.uploadAll` (mêmes octets).
     /// Faux (rien d'encodé) si un tampon n'a pas pu être créé.
-    func encodeLayerUpload(_ layer: TiledLayer, into target: any MTLTexture, commands: any MTLCommandBuffer) -> Bool {
+    func encodeLayerUpload(_ layer: TiledLayer, tiles: [TileCoord]? = nil, into target: any MTLTexture,
+                           commands: any MTLCommandBuffer) -> Bool {
         let side = TileSize.side
         var coords: [TileCoord] = []
-        for ty in 0..<layer.tilesDown {
-            for tx in 0..<layer.tilesAcross {
-                let coord = TileCoord(x: tx, y: ty)
-                guard (coord.x + 1) * side <= target.width, (coord.y + 1) * side <= target.height else { continue }
-                coords.append(coord)
+        // `tiles` : seulement ces tuiles (remplissage, annuler…) ; sinon tout le calque.
+        for coord in tiles ?? layer.allTileCoords {
+            guard coord.x >= 0, coord.y >= 0, (coord.x + 1) * side <= target.width, (coord.y + 1) * side <= target.height else {
+                continue
             }
+            coords.append(coord)
         }
         pass &+= 1
         let stored = coords.filter { layer.isStored($0) }

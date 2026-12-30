@@ -668,7 +668,15 @@ public final class StackCanvas {
         if needsRefresh, !stroking { refresh(into: commands) }
         if let active, !activeDirty.isEmpty, let layer = stack.item(activeID)?.layer {
             settleActiveUpload()
-            active.upload(layer, tiles: activeDirty)
+            // Hors trait (remplissage, dégradé, annuler…) : tuiles copiées par le GPU depuis son cache, une tuile d'une
+            // couleur en un pixel, dans cette image ; sinon envoyées depuis le processeur.
+            if !stroking, active.isFullResolution, let gpu = gpuCompositor,
+               gpu.encodeLayerUpload(layer, tiles: Array(activeDirty), into: active.texture, commands: commands) {
+                active.markChanged(activeDirty)
+                activeUploadCommands = commands
+            } else {
+                active.upload(layer, tiles: activeDirty)
+            }
             if composesAbove { finalDirty.formUnion(activeDirty) }
             activeDirty.removeAll()
             // Hors trait GPU, tout changement du calque actif passe par ces tuiles : la texture le suit de nouveau.

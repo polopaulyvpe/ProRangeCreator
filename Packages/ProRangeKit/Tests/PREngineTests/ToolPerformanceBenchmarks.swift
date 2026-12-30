@@ -234,7 +234,15 @@ final class ToolPerformanceBenchmarks: XCTestCase {
             $0.applyGradient(gradient, from: [0.9, 0.6, 0.2, 0.8], to: [0.9, 0.6, 0.2, 0], space: .perceptual)
         }
 
-        // Sélection : lasso de 120 points, un trait limité à la sélection, puis désélectionner.
+        // Sélection automatique (même zone que le remplissage), puis lasso de 120 points, un trait limité à la sélection,
+        // puis désélectionner.
+        let automatic = SelectionMask(width: stack.width, height: stack.height)
+        let auto = milliseconds {
+            automatic.apply(target.floodMask(from: Equirect.direction(latitude: -1.1, longitude: 2.6), threshold: 0.1), mode: .replace)
+            canvas.selection = automatic
+            _ = frame()
+        }
+        report("sélection", "sélection automatique (zone, masque et image)", auto)
         let outline = (0..<120).map { k -> Vec3 in
             let angle = Double(k) / 120 * 2 * .pi
             return Equirect.direction(latitude: 0.1 + 0.25 * sin(angle), longitude: -0.6 + 0.5 * cos(angle))

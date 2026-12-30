@@ -90,59 +90,93 @@ extension TiledLayer {
     }
 
     /// Zone connexe autour de `seed` (un booléen par pixel, ligne par ligne) : sert au remplissage et à la sélection automatique.
+    /// Ressemblance décidée d'abord tuile par tuile, en parallèle : une tuile vide ou d'une couleur l'est d'un coup, seules les
+    /// tuiles détaillées sont lues pixel par pixel. Puis remplissage par travées (une graine par suite de pixels à remplir des
+    /// rangées voisines). Même zone que pixel par pixel (référence dans les tests).
     public func floodMask(from seed: Vec3, threshold: Float) -> [Bool] {
         let w = width, h = height
-        let sampler = LayerSampler(self)
         let start = Equirect.pixel(from: seed, width: w, height: h)
         let sx = min(w - 1, max(0, Int(start.x)))
         let sy = min(h - 1, max(0, Int(start.y)))
-        func key(_ p: SIMD4<Float>) -> SIMD4<Float> {
+        let side = TileSize.side
+        let across = tilesAcross
+        let count = across * tilesDown
+        @Sendable func key(_ p: SIMD4<Float>) -> SIMD4<Float> {
             guard p.w > 0 else { return .zero }
             let e = ColorTransfer.toEncoded(SIMD3<Float>(p.x, p.y, p.z) / p.w)
             return SIMD4<Float>(e.x, e.y, e.z, p.w)
         }
-        let reference = key(sampler.texel(sx, sy))
-        func matches(_ x: Int, _ y: Int) -> Bool {
-            let d = key(sampler.texel(x, y)) - reference
+        let reference = key(pixel(x: sx, y: sy))
+        @Sendable func matches(_ p: SIMD4<Float>) -> Bool {
+            let d = key(p) - reference
             return max(max(abs(d.x), abs(d.y)), max(abs(d.z), abs(d.w))) <= threshold
         }
-
-        var filled = [Bool](repeating: false, count: w * h)
-        var stack = [(sx, sy)]
-        // Remplissage par segments horizontaux (scanline), avec bouclage sur la couture.
-        while let (x, y) = stack.popLast() {
-            if filled[y * w + x] || !matches(x, y) { continue }
-            var left = x
-            var count = 1
-            while count < w {
-                let next = (left - 1 + w) % w
-                if filled[y * w + next] || !matches(next, y) { break }
-                left = next
-                count += 1
-            }
-            var right = x
-            while count < w {
-                let next = (right + 1) % w
-                if filled[y * w + next] || !matches(next, y) { break }
-                right = next
-                count += 1
-            }
-            var cx = left
-            for _ in 0..<count {
-                filled[y * w + cx] = true
-                for ny in [y - 1, y + 1] {
-                    if ny >= 0 && ny < h {
-                        if !filled[ny * w + cx] { stack.append((cx, ny)) }
-                    } else {
-                        // À travers le pôle : même rangée, longitude opposée.
-                        let opposite = (cx + w / 2) % w
-                        if !filled[y * w + opposite] { stack.append((opposite, y)) }
-                    }
+        // 0 : ne ressemble pas, 1 : ressemble, pas encore rempli, 2 : rempli.
+        var state = [UInt8](repeating: 0, count: w * h)
+        state.withUnsafeMutableBufferPointer { out in
+            let base = out.baseAddress!
+            DispatchQueue.concurrentPerform(iterations: count) { t in
+                let coord = TileCoord(x: t % across, y: t / across)
+                let x0 = coord.x * side, y0 = coord.y * side
+                let x1 = min(w, x0 + side), y1 = min(h, y0 + side)
+                let constant: SIMD4<Float>? = isStored(coord) ? uniformPixel(at: coord) : SIMD4<Float>.zero
+                if let constant {
+                    guard matches(constant) else { return }
+                    for y in y0..<y1 { (base + y * w + x0).update(repeating: 1, count: x1 - x0) }
+                    return
                 }
-                cx = (cx + 1) % w
+                let pixels = tileFloatPixels(coord)
+                for y in y0..<y1 {
+                    for x in x0..<x1 where matches(pixels[(y - y0) * side + x - x0]) { base[y * w + x] = 1 }
+                }
             }
         }
-        return filled
+        state.withUnsafeMutableBufferPointer { s in
+            var seeds = [(sx, sy)]
+            // Une graine par suite de pixels à remplir parmi `length` pixels de la rangée `row`, depuis `from` (bouclé).
+            func seed(row: Int, from: Int, length: Int) {
+                var inRun = false
+                var x = from
+                for _ in 0..<length {
+                    if s[row * w + x] == 1 {
+                        if !inRun { seeds.append((x, row)) }
+                        inRun = true
+                    } else {
+                        inRun = false
+                    }
+                    x = x == w - 1 ? 0 : x + 1
+                }
+            }
+            while let (x, y) = seeds.popLast() {
+                let row = y * w
+                guard s[row + x] == 1 else { continue }
+                // Travée horizontale, avec bouclage sur la couture (au plus une rangée entière).
+                var left = x
+                var length = 1
+                while length < w {
+                    let next = left == 0 ? w - 1 : left - 1
+                    guard s[row + next] == 1 else { break }
+                    left = next
+                    length += 1
+                }
+                var right = x
+                while length < w {
+                    let next = right == w - 1 ? 0 : right + 1
+                    guard s[row + next] == 1 else { break }
+                    right = next
+                    length += 1
+                }
+                var cx = left
+                for _ in 0..<length {
+                    s[row + cx] = 2
+                    cx = cx == w - 1 ? 0 : cx + 1
+                }
+                // Rangées voisines ; à travers le pôle : même rangée, longitude opposée.
+                if y > 0 { seed(row: y - 1, from: left, length: length) } else { seed(row: y, from: (left + w / 2) % w, length: length) }
+                if y < h - 1 { seed(row: y + 1, from: left, length: length) } else { seed(row: y, from: (left + w / 2) % w, length: length) }
+            }
+        }
+        return state.map { $0 == 2 }
     }
 
     // MARK: - Dégradé
@@ -410,28 +444,50 @@ extension TiledLayer {
     }
 
     /// Applique `edit` aux pixels marqués dans un masque plein-calque (une valeur par pixel).
+    /// Applique `edit` aux pixels du masque. Une rangée de tuiles à la fois : calcul en parallèle (lecture seule du calque),
+    /// écriture ensuite. Une tuile vide ou d'une couleur entièrement couverte reste d'une couleur, sans calcul pixel par pixel
+    /// (même contenu : tous ses pixels donneraient la même valeur).
     private func applyMask(_ mask: [Bool], _ edit: (inout SIMD4<Float>) -> Void) -> Set<TileCoord> {
         var touched = Set<TileCoord>()
         let side = TileSize.side
+        let w = width, h = height
+        let across = tilesAcross
+        enum TileResult { case untouched, uniform(SIMD4<Float>), pixels([SIMD4<Float>]) }
         for ty in 0..<tilesDown {
-            for tx in 0..<tilesAcross {
-                var any = false
-                outer: for y in (ty * side)..<min(height, ty * side + side) {
-                    for x in (tx * side)..<min(width, tx * side + side) where mask[y * width + x] {
-                        any = true
-                        break outer
+            var results = [TileResult](repeating: .untouched, count: across)
+            results.withUnsafeMutableBufferPointer { out in
+                DispatchQueue.concurrentPerform(iterations: across) { tx in
+                    let coord = TileCoord(x: tx, y: ty)
+                    let x0 = tx * side, y0 = ty * side
+                    let x1 = min(w, x0 + side), y1 = min(h, y0 + side)
+                    var any = false
+                    var all = x1 - x0 == side && y1 - y0 == side
+                    for y in y0..<y1 {
+                        for x in x0..<x1 {
+                            if mask[y * w + x] { any = true } else { all = false }
+                        }
                     }
+                    guard any else { return }
+                    let constant: SIMD4<Float>? = isStored(coord) ? uniformPixel(at: coord) : SIMD4<Float>.zero
+                    if all, var value = constant {
+                        edit(&value)
+                        out[tx] = .uniform(value)
+                        return
+                    }
+                    var pixels = tileFloatPixels(coord)
+                    for y in y0..<y1 {
+                        for x in x0..<x1 where mask[y * w + x] { edit(&pixels[(y - y0) * side + x - x0]) }
+                    }
+                    out[tx] = .pixels(pixels)
                 }
-                guard any else { continue }
+            }
+            for (tx, result) in results.enumerated() {
                 let coord = TileCoord(x: tx, y: ty)
-                var pixels = tileFloatPixels(coord)
-                for y in 0..<side {
-                    for x in 0..<side {
-                        let gx = tx * side + x, gy = ty * side + y
-                        if gx < width, gy < height, mask[gy * width + gx] { edit(&pixels[y * side + x]) }
-                    }
+                switch result {
+                case .untouched: continue
+                case .uniform(let value): replaceTile(coord, withUniform: value)
+                case .pixels(let pixels): replaceTile(coord, withPixels: pixels)
                 }
-                replaceTile(coord, withPixels: pixels)
                 touched.insert(coord)
             }
         }

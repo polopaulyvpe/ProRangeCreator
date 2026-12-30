@@ -354,6 +354,14 @@ public final class TiledLayer {
         replaceTile(coord, with: bytes)
     }
 
+    /// Remplace une tuile par une seule couleur (RGBA linéaire prémultiplié) : même contenu que `replaceTile(_:withPixels:)`
+    /// avec des pixels tous égaux, sans les écrire un à un. Zéro la supprime. Enregistré.
+    public func replaceTile(_ coord: TileCoord, withUniform value: SIMD4<Float>) {
+        willModify(coord)
+        let pixel = Self.encode(value, format: format)
+        setContent(pixel.allSatisfy { $0 == 0 } ? nil : .uniform(pixel), at: coord)
+    }
+
     /// Remplit tout le calque d'une valeur (RGB linéaire prémultiplié). Zéro vide le calque.
     public func fill(_ value: SIMD4<Float>) {
         let pixel = Self.encode(value, format: format)
