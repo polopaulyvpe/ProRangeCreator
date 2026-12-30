@@ -886,6 +886,41 @@ extension CanvasSession {
     /// Largeur de la toile qui recevra le scan : celle ouverte, ou celle des nouveaux projets depuis la galerie.
     var scanWidth: Int { showingGallery ? preferences.canvasWidth : stack.width }
 
+    /// Ouvre le scan depuis la toile (barre du haut, ou Importer). Les bulles ouvertes se ferment d'abord : un plein
+    /// écran demandé pendant la fermeture d'une bulle peut être ignoré par le système. Le cache de tuiles du GPU est
+    /// rendu (la caméra, la profondeur et l'assemblage demandent beaucoup de mémoire) ; la toile ne se redessine plus
+    /// tant que le scan est ouvert (`CanvasCoordinator.render(in:)`).
+    func openScan() {
+        guard !showScan else { return }
+        if !showingGallery {
+            // Le scan se pose sur un nouveau calque : le dire avant de filmer, pas après.
+            guard stack.canAddLayer else {
+                showToast("Nombre maximal de calques atteint")
+                return
+            }
+            strokeCancelled()
+            applyTransform()
+            if isPlaying { stopPlayback() }
+            canvas?.releaseMemory()
+            relieveMemory()
+        }
+        let popover = menuSection != nil || showLayers || showColorPicker || showAdjustments || showBrushes
+        menuSection = nil
+        showLayers = false
+        showColorPicker = false
+        showAdjustments = false
+        showBrushes = false
+        dockPanel = nil
+        guard popover else {
+            showScan = true
+            return
+        }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(400))
+            self?.showScan = true
+        }
+    }
+
     /// Pose le scan sur un calque, avec un calque vide au-dessus pour peindre sans l'abîmer (une entrée d'historique).
     func insertScan(_ image: ImportedImage) {
         let isNewProject = showingGallery

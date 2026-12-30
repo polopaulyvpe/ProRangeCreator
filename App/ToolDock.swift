@@ -758,6 +758,10 @@ struct ProjectBar: View {
                 .accessibilityLabel(Text(tr("Vue")))
             separator
             sectionButton(.files)
+            // Scan de la pièce posé sur un nouveau calque, sans repasser par la galerie.
+            DockButton(symbol: "camera.viewfinder", label: tr("Scanner autour de soi"), size: Self.button) {
+                session.dock { session.openScan() }
+            }
             sectionButton(.animation)
             separator
             sectionButton(.options)

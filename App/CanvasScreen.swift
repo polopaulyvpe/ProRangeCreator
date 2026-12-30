@@ -1450,6 +1450,9 @@ final class CanvasCoordinator: NSObject, UIGestureRecognizerDelegate {
     }
 
     func render(in view: MTKView) {
+        // Scan ouvert par-dessus la toile : rien n'est dessiné (la caméra, la profondeur et l'assemblage gardent le GPU).
+        // L'image suivante reprend d'elle-même quand il se ferme.
+        if session.showScan { return }
         let frameStart = CACurrentMediaTime()
         session.advance(now: frameStart)
         guard let renderer, let queue, let canvas = session.canvas, let commands = queue.makeCommandBuffer() else { return }

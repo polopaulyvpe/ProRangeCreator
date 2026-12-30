@@ -486,7 +486,8 @@ Méthode validée au point de contrôle :
 - **Pipette au doigt** (`App/EyedropperUI.swift`) : `EyedropperTiles` garde les tuiles composées pendant le geste (6 nouvelles au plus
   par image), la loupe lit 33 × 33 points de l'écran ; pincement, glissé et rotation sont ignorés tant que la loupe est ouverte.
 - **Scan de l'environnement** : `App/ScanUI.swift` (`ScanController` suit `ARSession` 30 fois par seconde sur le fil principal,
-  `ScanStore` garde les photos en JPEG et les assemble hors de ce fil, `insertScan` les pose sur la toile) ;
+  `ScanStore` garde les photos en JPEG et les assemble hors de ce fil, `insertScan` les pose sur la toile ; ouvert depuis la
+  galerie ou depuis la toile, `openScan` : bulles fermées d'abord, cache de tuiles du GPU rendu, toile non redessinée pendant le scan) ;
   `PRImaging/PanoramaScan.swift` (`ScanPose`, `ScanPhoto`, `PanoramaAccumulator` : aperçu, `ScanCoverage` : ce que le balayage a vu) ;
   `PRImaging/ScanMeter.swift` (exposition automatique : moyenne géométrique de la luminance visée au gris moyen, pas de 0,5 EV
   au plus, rien sous 0,4 EV d'écart, hautes lumières protégées) ;
