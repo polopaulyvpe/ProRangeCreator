@@ -888,8 +888,8 @@ public final class StackCanvas {
         if !stroking, !warmUpTiles.isEmpty { encodeWarmUp(into: commands) }
     }
 
-    /// Crée le masque et l'original du trait (8K : 256 Mo chacun, ceux que le premier trait aurait créés) et prévoit de
-    /// les toucher une fois sur le GPU, par des copies
+    /// Crée le masque, l'original et la couleur du trait (8K : 256 Mo chacun, ceux que le premier trait de pinceau à
+    /// médium aurait créés) et prévoit de les toucher une fois sur le GPU, par des copies
     /// de zéros réparties sur les images suivantes (`encodeWarmUp`). Sans cela, la première image du premier trait payait
     /// leur mise en place (≈ 0,3 s sur la CI). Une fois par toile ; libérées par `releaseMemory`, elles sont recréées au
     /// trait suivant comme avant. Un trait commencé avant la fin arrête la préparation (il touche lui-même le reste).
@@ -901,11 +901,12 @@ public final class StackCanvas {
               let device = queue?.device else { return }
         let width = active.texture.width, height = active.texture.height
         guard width % side == 0, height % side == 0 else { return }
-        // Masque et original seulement : tout trait à masque les crée. Couleur et anticipation restent créées au besoin
-        // (pas de mémoire prise pour un pinceau qui ne s'en sert pas).
+        // Masque et original (tout trait à masque les crée) et couleur par texel (aquarelle, huile, acrylique, dynamique
+        // de couleur). Les copies de l'anticipation restent créées au besoin.
         strokeMaskTexture = brush.makeStrokeTexture(width: width, height: height)
         strokeOriginalTexture = brush.makeStrokeTexture(width: width, height: height)
-        let textures = [strokeMaskTexture, strokeOriginalTexture].compactMap { $0 }
+        if strokeColorTexture == nil { strokeColorTexture = brush.makeStrokeTexture(width: width, height: height) }
+        let textures = [strokeMaskTexture, strokeOriginalTexture, strokeColorTexture].compactMap { $0 }
         // Zéros partagés, mis à zéro par Metal à la création.
         guard let zeros = device.makeBuffer(length: side * side * 8, options: .storageModeShared) else { return }
         warmUpZeros = zeros
