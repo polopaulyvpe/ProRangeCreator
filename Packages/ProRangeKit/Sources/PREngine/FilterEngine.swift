@@ -225,10 +225,11 @@ public final class FilterEngine {
                 }
                 row.append(bytes)
             }
+            let read = row
             var keep = [Bool](repeating: false, count: across)
             keep.withUnsafeMutableBufferPointer { out in
                 DispatchQueue.concurrentPerform(iterations: across) { tx in
-                    out[tx] = layer.isStored(TileCoord(x: tx, y: ty)) || row[tx].contains(where: { $0 != 0 })
+                    out[tx] = layer.isStored(TileCoord(x: tx, y: ty)) || read[tx].contains(where: { $0 != 0 })
                 }
             }
             var updates: [(coord: TileCoord, bytes: [UInt8])] = []
