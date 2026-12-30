@@ -70,15 +70,24 @@ public final class FilterEngine {
         return texture
     }
 
-    /// Copie un calque (16 bits flottants) dans une nouvelle texture.
+    /// Copie un calque (16 bits flottants) dans une nouvelle texture. Une rangée de tuiles décodée en parallèle (lecture
+    /// seule du calque), puis envoyée.
     public func upload(_ layer: TiledLayer) throws -> any MTLTexture {
         let texture = try makeTexture(width: layer.width, height: layer.height)
         let side = TileSize.side
+        let across = layer.tilesAcross
         let zeros = [UInt8](repeating: 0, count: TileSize.pixelCount * 8)
+        let direct = layer.format == .rgba16Float
         for ty in 0..<layer.tilesDown {
-            for tx in 0..<layer.tilesAcross {
-                let coord = TileCoord(x: tx, y: ty)
-                let bytes = layer.isStored(coord) && layer.format == .rgba16Float ? layer.tileBytes(coord) : zeros
+            var row = [[UInt8]](repeating: [], count: across)
+            row.withUnsafeMutableBufferPointer { out in
+                DispatchQueue.concurrentPerform(iterations: across) { tx in
+                    let coord = TileCoord(x: tx, y: ty)
+                    if direct, layer.isStored(coord) { out[tx] = layer.tileBytes(coord) }
+                }
+            }
+            for tx in 0..<across {
+                let bytes = row[tx].isEmpty ? zeros : row[tx]
                 bytes.withUnsafeBytes { raw in
                     texture.replace(region: MTLRegionMake2D(tx * side, ty * side, min(side, texture.width - tx * side), min(side, texture.height - ty * side)), mipmapLevel: 0,
                                     withBytes: raw.baseAddress!, bytesPerRow: side * 8)
@@ -196,27 +205,62 @@ public final class FilterEngine {
         }
     }
 
-    /// Relit le résultat dans le calque (opération enregistrée, limitée à la sélection s'il y en a une).
-    public func readBack(_ texture: any MTLTexture, into layer: TiledLayer, selection: SelectionMask?) -> [TileDelta] {
+    /// Relit le résultat dans le calque (opération enregistrée, limitée à la sélection s'il y en a une). `record` faux :
+    /// calque de travail sans historique (pinceau d'effet), rien n'est compressé. Une rangée de tuiles relue (texture lue
+    /// sur un seul fil), triée en parallèle (tuiles vides), rangée d'un coup (états d'avant compressés en parallèle).
+    public func readBack(_ texture: any MTLTexture, into layer: TiledLayer, selection: SelectionMask?,
+                         record: Bool = true) -> [TileDelta] {
         let side = TileSize.side
-        var bytes = [UInt8](repeating: 0, count: TileSize.pixelCount * 8)
+        let across = layer.tilesAcross
         var touched = Set<TileCoord>()
-        layer.beginOperation()
+        if record { layer.beginOperation() }
         for ty in 0..<layer.tilesDown {
-            for tx in 0..<layer.tilesAcross {
-                let coord = TileCoord(x: tx, y: ty)
+            var row: [[UInt8]] = []
+            row.reserveCapacity(across)
+            for tx in 0..<across {
+                var bytes = [UInt8](repeating: 0, count: TileSize.pixelCount * 8)
                 bytes.withUnsafeMutableBytes { raw in
                     texture.getBytes(raw.baseAddress!, bytesPerRow: side * 8,
                                      from: MTLRegionMake2D(tx * side, ty * side, min(side, texture.width - tx * side), min(side, texture.height - ty * side)), mipmapLevel: 0)
                 }
-                if layer.isStored(coord) || bytes.contains(where: { $0 != 0 }) {
-                    layer.replaceTile(coord, with: bytes)
-                    touched.insert(coord)
+                row.append(bytes)
+            }
+            var keep = [Bool](repeating: false, count: across)
+            keep.withUnsafeMutableBufferPointer { out in
+                DispatchQueue.concurrentPerform(iterations: across) { tx in
+                    out[tx] = layer.isStored(TileCoord(x: tx, y: ty)) || row[tx].contains(where: { $0 != 0 })
                 }
             }
+            var updates: [(coord: TileCoord, bytes: [UInt8])] = []
+            for tx in 0..<across where keep[tx] {
+                let coord = TileCoord(x: tx, y: ty)
+                updates.append((coord, row[tx]))
+                touched.insert(coord)
+            }
+            layer.replaceTiles(updates)
         }
+        guard record else { return [] }
         if let selection { layer.constrainCurrentOperation(to: selection, tiles: touched) }
         return layer.endOperation()
+    }
+
+    /// Dégradé de `from` vers `to` (couleurs droites linéaires, alpha = opacité) posé sur `source`, écrit dans
+    /// `destination` ; même calcul que `TiledLayer.applyGradient` (la référence), testé contre lui.
+    public func runGradient(_ gradient: SphericalGradient, from: SIMD4<Float>, to: SIMD4<Float>, space: BlendSpace,
+                            source: any MTLTexture, destination: any MTLTexture) throws {
+        guard let commands = queue.makeCommandBuffer() else { throw Failure.commandFailed }
+        var p = Params()
+        p.a = SIMD4<Float>(SIMD3<Float>(gradient.start), Float(gradient.span))
+        p.b = SIMD4<Float>(SIMD3<Float>(gradient.tangent), 0)
+        p.c = from
+        p.d = to
+        let shape: Int32 = gradient.shape == .linear ? 0 : 1
+        let blend: Int32 = space == .perceptual ? 1 : 0
+        p.mode = [shape, blend, 0, 0]
+        try dispatch("sphereGradient", p, textures: [source, destination], size: (source.width, source.height), commands: commands)
+        commands.commit()
+        commands.waitUntilCompleted()
+        guard commands.status == .completed else { throw Failure.commandFailed }
     }
 
     static let source = """
@@ -490,6 +534,46 @@ public final class FilterEngine {
         float a = length(q);
         if (a < 1e-7) { return c; }
         return c * cos(a) + (east * q.x + north * q.y) / a * sin(a);
+    }
+
+    // Dégradé (TiledLayer.applyGradient) : position sur la sphère, couleur interpolée, posée par-dessus (couverture 1).
+    kernel void sphereGradient(texture2d<float, access::read> source [[texture(0)]],
+                               texture2d<float, access::write> destination [[texture(1)]],
+                               constant Params& p [[buffer(0)]],
+                               uint2 gid [[thread_position_in_grid]]) {
+        uint width = destination.get_width(), height = destination.get_height();
+        if (gid.x >= width || gid.y >= height) { return; }
+        float theta = (float(gid.y) + 0.5) / float(height) * PI;
+        float phi = ((float(gid.x) + 0.5) / float(width) - 0.5) * 2.0 * PI;
+        float s = precise::sin(theta);
+        float3 d = float3(s * precise::sin(phi), precise::cos(theta), -s * precise::cos(phi));
+        float3 start = p.a.xyz;
+        float span = p.a.w;
+        float t;
+        if (p.mode.x == 0) {
+            float along = precise::atan2(dot(d, p.b.xyz), dot(d, start));
+            t = clamp(along / span, 0.0, 1.0);
+        } else {
+            t = min(1.0, precise::atan2(length(cross(start, d)), dot(start, d)) / span);
+        }
+        float4 color = p.c + (p.d - p.c) * t;
+        float4 dst = source.read(gid);
+        float sa = color.w;
+        if (p.mode.y == 0) {
+            destination.write(float4(color.xyz * sa, sa) + dst * (1.0 - sa), gid);
+            return;
+        }
+        // Par-dessus sur les valeurs encodées (SphericalRasterizer.blendPerceptual).
+        float da = dst.w;
+        float outA = sa + da * (1.0 - sa);
+        if (outA <= 0.0) {
+            destination.write(float4(0.0), gid);
+            return;
+        }
+        float3 src = toEncoded3(color.xyz);
+        float3 below = da > 0.0 ? toEncoded3(dst.xyz / da) : float3(0.0);
+        float3 mixed = (src * sa + below * (da * (1.0 - sa))) / outA;
+        destination.write(float4(toLinear3(mixed) * outA, outA), gid);
     }
 
     kernel void chromatic(texture2d<float, access::sample> source [[texture(0)]],

@@ -12,14 +12,15 @@ extension CanvasSession {
     func applyLiquify(_ centers: [Vec3], pressure: Double) {
         let strength = Float(liquifyStrength)
         let mode = liquifyMode
+        // Tous les dabs de l'événement d'un coup (dans le même ordre) : chaque tuile n'est décodée et réencodée qu'une fois.
+        var steps: [(dab: SphericalDab, previous: Vec3)] = []
         for center in centers {
             for (i, image) in symmetry.images(of: center).enumerated() where i < smudgePrevious.count {
-                let previous = smudgePrevious[i]
-                let dab = dab(at: image, pressure: pressure)
-                canvas?.edit { $0.liquify(dab, mode: mode, from: previous, strength: strength) }
+                steps.append((dab(at: image, pressure: pressure), smudgePrevious[i]))
                 smudgePrevious[i] = image
             }
         }
+        canvas?.edit { $0.liquify(steps, mode: mode, strength: strength) }
     }
 
     // MARK: - Forme parfaite

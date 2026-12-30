@@ -266,20 +266,43 @@ public final class SelectionMask {
         layer.replaceTile(coord, withPixels: values.map { SIMD4<Float>(repeating: min(1, max(0, $0))) })
     }
 
-    /// Calcule la nouvelle forme tuile par tuile (en parallèle), puis combine et écrit.
+    /// Calcule la nouvelle forme, la combine et l'encode tuile par tuile en parallèle (valeurs d'avant lues d'abord, sur
+    /// ce fil), puis écrit les tuiles l'une après l'autre (enregistré).
     private func combine(_ mode: SelectionCombine, shape: @escaping (TileCoord) -> [Float]?) {
         let coords = allTiles
-        var shapes = [[Float]?](repeating: nil, count: coords.count)
-        shapes.withUnsafeMutableBufferPointer { out in
-            DispatchQueue.concurrentPerform(iterations: coords.count) { i in out[i] = shape(coords[i]) }
+        let existing = coords.map { tileValues($0) }
+        let format = layer.format
+        let bytesPerTile = format.bytesPerTile
+        // Par tuile : nil = rien à écrire ; vide = plus rien de sélectionné ; sinon les octets de la tuile.
+        var results = [[UInt8]?](repeating: nil, count: coords.count)
+        results.withUnsafeMutableBufferPointer { out in
+            DispatchQueue.concurrentPerform(iterations: coords.count) { i in
+                let new = shape(coords[i])
+                let old = existing[i]
+                if new == nil && old == nil { return }
+                if mode != .replace && new == nil { return }
+                let zeros = [Float](repeating: 0, count: TileSize.pixelCount)
+                let values = zip(old ?? zeros, new ?? zeros).map { mode.combine($0, $1) }
+                if values.allSatisfy({ $0 <= 0 }) {
+                    out[i] = []
+                    return
+                }
+                var bytes = [UInt8](repeating: 0, count: bytesPerTile)
+                bytes.withUnsafeMutableBytes { raw in
+                    for (k, v) in values.enumerated() {
+                        TiledLayer.write(raw.baseAddress!, k, SIMD4<Float>(repeating: min(1, max(0, v))), format)
+                    }
+                }
+                out[i] = bytes
+            }
         }
         for (i, coord) in coords.enumerated() {
-            let existing = tileValues(coord)
-            if shapes[i] == nil && existing == nil { continue }
-            if mode != .replace && shapes[i] == nil { continue }
-            let new = shapes[i] ?? [Float](repeating: 0, count: TileSize.pixelCount)
-            let old = existing ?? [Float](repeating: 0, count: TileSize.pixelCount)
-            write(coord, zip(old, new).map { mode.combine($0, $1) })
+            guard let bytes = results[i] else { continue }
+            if bytes.isEmpty {
+                if layer.isStored(coord) { layer.replaceTile(coord, withPixels: [SIMD4<Float>](repeating: .zero, count: TileSize.pixelCount)) }
+            } else {
+                layer.replaceTile(coord, with: bytes)
+            }
         }
         cache.removeAll()
     }

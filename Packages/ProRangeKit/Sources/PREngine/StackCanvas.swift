@@ -466,8 +466,43 @@ public final class StackCanvas {
         settleActiveUpload()
         guard let engine = filterEngine, let target = paintTarget, target.format == .rgba16Float else { return }
         activeUpload = nil
-        filterOriginal = try? engine.upload(target)
+        filterOriginal = filterSource(target, engine: engine)
         filterResult = livePreview ? active?.texture : (try? engine.makeTexture(width: target.width, height: target.height))
+    }
+
+    /// Copie du calque cible pour un filtre ou un dégradé : par le GPU depuis son cache (une tuile d'une couleur en un pixel,
+    /// tuiles déjà là réutilisées), sinon tuile par tuile depuis le processeur.
+    private func filterSource(_ target: TiledLayer, engine: FilterEngine) -> (any MTLTexture)? {
+        let side = TileSize.side
+        if target.width % side == 0, target.height % side == 0, let gpu = gpuCompositor, let queue,
+           let texture = try? engine.makeTexture(width: target.width, height: target.height),
+           let commands = queue.makeCommandBuffer(), gpu.encodeLayerUpload(target, into: texture, commands: commands) {
+            commands.commit()
+            commands.waitUntilCompleted()
+            if commands.status == .completed { return texture }
+        }
+        return try? engine.upload(target)
+    }
+
+    /// Dégradé sur tout le calque cible, calculé par le GPU (même calcul que `TiledLayer.applyGradient`, la référence),
+    /// relu dans le calque, limité à la sélection s'il y en a une, et enregistré. Nil sans GPU ou si une étape échoue :
+    /// l'appelant passe par le processeur.
+    public func applyGradient(_ gradient: SphericalGradient, from: SIMD4<Float>, to: SIMD4<Float>,
+                              space: BlendSpace) -> (layerID: UUID, deltas: [TileDelta])? {
+        cancelStroke()
+        if needsRefresh { refresh() }
+        settleActiveUpload()
+        guard let engine = filterEngine, let target = paintTarget, target.format == .rgba16Float,
+              let source = filterSource(target, engine: engine),
+              let result = try? engine.makeTexture(width: target.width, height: target.height) else { return nil }
+        do {
+            try engine.runGradient(gradient, from: from, to: to, space: space, source: source, destination: result)
+        } catch {
+            return nil
+        }
+        let deltas = engine.readBack(result, into: target, selection: selection)
+        invalidate(deltas.map(\.coord), layerID: target.id)
+        return (target.id, deltas)
     }
 
     /// Calcule le filtre ; en chemin GPU, le résultat s'affiche aussitôt.
@@ -561,7 +596,8 @@ public final class StackCanvas {
     public func filterResultLayer() -> TiledLayer? {
         guard let engine = filterEngine, let result = filterResult, let target = paintTarget else { return nil }
         let copy = TiledLayer(name: "Effet", width: target.width, height: target.height, format: .rgba16Float)
-        _ = engine.readBack(result, into: copy, selection: nil)
+        // Calque de travail du pinceau d'effet : pas d'historique, donc rien à compresser.
+        _ = engine.readBack(result, into: copy, selection: nil, record: false)
         return copy
     }
 

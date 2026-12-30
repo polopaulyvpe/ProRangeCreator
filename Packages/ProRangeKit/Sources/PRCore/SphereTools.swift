@@ -88,8 +88,9 @@ public struct SphericalGradient: Sendable {
     public let shape: Shape
     public let start: Vec3
     public let end: Vec3
-    private let span: Double
-    private let tangent: Vec3
+    /// Angle de A à B (au moins 1e-6), et direction du grand cercle A→B en A : repris tels quels par le kernel GPU.
+    public let span: Double
+    public let tangent: Vec3
 
     public init(shape: Shape, start: Vec3, end: Vec3) {
         self.shape = shape

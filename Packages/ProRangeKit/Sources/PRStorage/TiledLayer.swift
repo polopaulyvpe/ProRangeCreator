@@ -159,7 +159,14 @@ public final class TiledLayer {
         let copy = TiledLayer(name: name ?? self.name, width: width, height: height, format: format)
         copy.opacity = opacity
         copy.isVisible = isVisible
-        for coord in storedTiles { copy.restore(state(of: coord), at: coord) }
+        // Contenus repris tels quels (pixels et données partagés jusqu'à la première écriture) : rien n'est compressé.
+        for (coord, content) in tiles {
+            if case .spilled = content {
+                copy.setContent(.packed(packedData(coord)), at: coord)
+            } else {
+                copy.setContent(content, at: coord)
+            }
+        }
         return copy
     }
 

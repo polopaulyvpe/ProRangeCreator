@@ -175,7 +175,9 @@ final class FloodFillReferenceTests: XCTestCase {
         layer.replaceTile(TileCoord(x: 1, y: 0), withUniform: [0, 0, 0, 0])
         XCTAssertFalse(layer.isStored(TileCoord(x: 1, y: 0)), "une couleur transparente supprime la tuile")
         layer.replaceTile(TileCoord(x: 2, y: 1), withUniform: [0.2, 0.2, 0.2, 1])
-        layer.floodFill(from: [0, 0, -1], color: [0.1, 0.4, 0.8, 1], threshold: 0.01, space: .perceptual)
+        // Graine dans la tuile (0, 0), vide ([0, 0, -1] tomberait dans la tuile grise).
+        layer.floodFill(from: Equirect.direction(latitude: 0.9, longitude: -2.5), color: [0.1, 0.4, 0.8, 1], threshold: 0.01,
+                        space: .perceptual)
         // Le calque vide est rempli partout, sauf la tuile grise (autre couleur), qui reste d'une couleur elle aussi.
         for ty in 0..<layer.tilesDown {
             for tx in 0..<layer.tilesAcross {

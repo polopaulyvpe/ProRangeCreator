@@ -30,12 +30,15 @@ final class ToolPerformanceBenchmarks: XCTestCase {
         let canvas = StackCanvas(stack: stack, device: device)
         let history = UndoRedoManager()
 
+        /// Temps GPU de la dernière image (ms).
+        var lastGPU = 0.0
         func frame() -> Double {
             let start = CFAbsoluteTimeGetCurrent()
             let commands = queue.makeCommandBuffer()!
             canvas.encodeFrame(into: commands)
             commands.commit()
             commands.waitUntilCompleted()
+            lastGPU = (commands.gpuEndTime - commands.gpuStartTime) * 1000
             return (CFAbsoluteTimeGetCurrent() - start) * 1000
         }
         func milliseconds(_ body: () throws -> Void) rethrows -> Double {
@@ -70,18 +73,36 @@ final class ToolPerformanceBenchmarks: XCTestCase {
         func gesture(_ tool: String, _ event: (Int) -> Void) {
             let events = 80
             var first = 0.0
+            var firstEvent = 0.0
+            var firstGPU = 0.0
             var worst = 0.0
             var total = 0.0
+            var totalEvent = 0.0
+            var totalGPU = 0.0
             for i in 0..<events {
+                var eventMs = 0.0
                 let ms = milliseconds {
-                    event(i)
+                    eventMs = milliseconds { event(i) }
                     _ = frame()
                 }
-                if i == 0 { first = ms } else { worst = max(worst, ms); total += ms }
+                if i == 0 {
+                    first = ms
+                    firstEvent = eventMs
+                    firstGPU = lastGPU
+                } else {
+                    worst = max(worst, ms)
+                    total += ms
+                    totalEvent += eventMs
+                    totalGPU += lastGPU
+                }
             }
             report(tool, "première image", first)
+            report(tool, "première image : événement (processeur)", firstEvent)
+            report(tool, "première image : GPU", firstGPU)
             report(tool, "pire image (après la première)", worst)
             report(tool, "image moyenne", total / Double(events - 1))
+            report(tool, "image moyenne : événement (processeur)", totalEvent / Double(events - 1))
+            report(tool, "image moyenne : GPU", totalGPU / Double(events - 1))
         }
         /// Annuler : l'opération est rangée dans l'historique, puis défaite (image comprise), puis tout est recomposé.
         func undo(_ tool: String, _ entry: HistoryEntry) throws {
@@ -143,7 +164,8 @@ final class ToolPerformanceBenchmarks: XCTestCase {
         for pick in picks {
             let tool = "pinceau \(pick.name)"
             canvas.forceCPU = false
-            canvas.beginStroke(style: pick.settings.strokeStyle(color: [0.8, 0.3, 0.2], mode: .paint, seed: 7, clock: 0))
+            let style = pick.settings.strokeStyle(color: [0.8, 0.3, 0.2], mode: .paint, seed: 7, clock: 0)
+            report(tool, "début du trait", milliseconds { canvas.beginStroke(style: style) })
             gesture(tool) { i in canvas.add(centers(i, latitude: 0.1).map { dab($0) }) }
             try finishStroke(tool)
         }
@@ -180,32 +202,35 @@ final class ToolPerformanceBenchmarks: XCTestCase {
         report("clonage", "début du trait (instantané du calque)", cloneBegin)
         let sampler = try XCTUnwrap(cloneSource)
         gesture("clonage") { i in
-            for center in centers(i, latitude: -0.45) {
-                canvas.edit { $0.clone(dab(center), from: sampler, rotation: rotation) }
-            }
+            let dabs = centers(i, latitude: -0.45).map { dab($0) }
+            canvas.edit { $0.clone(dabs, from: sampler, rotation: rotation) }
         }
         try finishStroke("clonage")
 
         // Pinceau d'effet : flou de tout le calque calculé sur le GPU et relu, puis révélé au pinceau (chemin CPU).
         canvas.forceCPU = false
         var effect: TiledLayer?
-        let prepare = milliseconds {
-            canvas.beginFilter()
-            canvas.previewFilter(.filter(.gaussianBlur(radius: 0.01)))
-            effect = canvas.filterResultLayer()
+        // Étape par étape : copie du calque vers le GPU, flou, relecture, fin de l'aperçu et image suivante.
+        let copyMs = milliseconds { canvas.beginFilter() }
+        let blurMs = milliseconds { canvas.previewFilter(.filter(.gaussianBlur(radius: 0.01))) }
+        let readMs = milliseconds { effect = canvas.filterResultLayer() }
+        let closeMs = milliseconds {
             _ = canvas.endFilter(apply: false)
             _ = frame()
         }
-        report("pinceau d'effet", "préparation (flou de tout le calque, relu)", prepare)
+        report("pinceau d'effet", "copie du calque vers le GPU", copyMs)
+        report("pinceau d'effet", "flou de tout le calque", blurMs)
+        report("pinceau d'effet", "relecture de l'effet", readMs)
+        report("pinceau d'effet", "fin de l'aperçu et image suivante", closeMs)
+        report("pinceau d'effet", "préparation (flou de tout le calque, relu)", copyMs + blurMs + readMs + closeMs)
         settle("pinceau d'effet préparé")
         let effectLayer = try XCTUnwrap(effect)
         let effectSampler = LayerSampler(effectLayer)
         canvas.forceCPU = true
         canvas.beginStroke()
         gesture("pinceau d'effet") { i in
-            for center in centers(i, latitude: -0.2) {
-                canvas.edit { $0.clone(dab(center), from: effectSampler, rotation: matrix_identity_double3x3) }
-            }
+            let dabs = centers(i, latitude: -0.2).map { dab($0) }
+            canvas.edit { $0.clone(dabs, from: effectSampler, rotation: matrix_identity_double3x3) }
         }
         try finishStroke("pinceau d'effet")
 
@@ -214,35 +239,52 @@ final class ToolPerformanceBenchmarks: XCTestCase {
         canvas.beginStroke()
         var last = centers(0, latitude: 0.3)[0]
         gesture("déformer") { i in
+            var steps: [(dab: SphericalDab, previous: Vec3)] = []
             for center in centers(i, latitude: 0.3) {
-                let from = last
-                canvas.edit { $0.liquify(dab(center), mode: .push, from: from, strength: 0.6) }
+                steps.append((dab(center), last))
                 last = center
             }
+            canvas.edit { $0.liquify(steps, mode: .push, strength: 0.6) }
         }
         try finishStroke("déformer")
         canvas.forceCPU = false
 
-        // Remplissage d'une zone transparente (presque tout le calque) et dégradé sur tout le calque.
+        // Remplissage d'une zone transparente (presque tout le calque) et dégradé sur tout le calque. La zone seule d'abord
+        // (part du calcul de la zone dans le remplissage).
+        let fillSeed = Equirect.direction(latitude: -1.1, longitude: 2.6)
+        report("remplissage", "zone seule", milliseconds { _ = target.floodMask(from: fillSeed, threshold: 0.1) })
         try wholeLayer("remplissage") {
             $0.floodFill(from: Equirect.direction(latitude: -1.1, longitude: 2.6), color: [0.2, 0.5, 0.9, 1], threshold: 0.1,
                          space: .perceptual)
         }
         let gradient = SphericalGradient(shape: .linear, start: Equirect.direction(latitude: 0.5, longitude: 0),
                                          end: Equirect.direction(latitude: -0.5, longitude: 0.4))
-        try wholeLayer("dégradé") {
-            $0.applyGradient(gradient, from: [0.9, 0.6, 0.2, 0.8], to: [0.9, 0.6, 0.2, 0], space: .perceptual)
+        // Dégradé comme dans l'app : calculé par le GPU, relu dans le calque.
+        var gradientResult: (layerID: UUID, deltas: [TileDelta])?
+        let gradientMs = milliseconds {
+            gradientResult = canvas.applyGradient(gradient, from: [0.9, 0.6, 0.2, 0.8], to: [0.9, 0.6, 0.2, 0], space: .perceptual)
         }
+        report("dégradé", "calcul (fil principal)", gradientMs)
+        report("dégradé", "image suivante", frame())
+        settle("dégradé")
+        let gradientDeltas = try XCTUnwrap(gradientResult, "dégradé : pas de GPU").deltas
+        XCTAssertFalse(gradientDeltas.isEmpty, "dégradé : rien n'a changé")
+        print("PERF outil dégradé tuiles touchées : \(gradientDeltas.count)")
+        try undo("dégradé", HistoryEntry(name: "dégradé", layerID: target.id, deltas: gradientDeltas))
 
         // Sélection automatique (même zone que le remplissage), puis lasso de 120 points, un trait limité à la sélection,
         // puis désélectionner.
         let automatic = SelectionMask(width: stack.width, height: stack.height)
-        let auto = milliseconds {
-            automatic.apply(target.floodMask(from: Equirect.direction(latitude: -1.1, longitude: 2.6), threshold: 0.1), mode: .replace)
-            canvas.selection = automatic
-            _ = frame()
-        }
-        report("sélection", "sélection automatique (zone, masque et image)", auto)
+        var zone: [Bool] = []
+        let zoneMs = milliseconds { zone = target.floodMask(from: fillSeed, threshold: 0.1) }
+        let maskMs = milliseconds { automatic.apply(zone, mode: .replace) }
+        let showMs = milliseconds { canvas.selection = automatic }
+        let autoFrame = frame()
+        report("sélection", "sélection automatique : zone", zoneMs)
+        report("sélection", "sélection automatique : masque", maskMs)
+        report("sélection", "sélection automatique : envoi à l'affichage", showMs)
+        report("sélection", "sélection automatique : image suivante", autoFrame)
+        report("sélection", "sélection automatique (zone, masque et image)", zoneMs + maskMs + showMs + autoFrame)
         let outline = (0..<120).map { k -> Vec3 in
             let angle = Double(k) / 120 * 2 * .pi
             return Equirect.direction(latitude: 0.1 + 0.25 * sin(angle), longitude: -0.6 + 0.5 * cos(angle))

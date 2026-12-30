@@ -360,14 +360,14 @@ Méthode validée au point de contrôle :
   - par segments horizontaux, sur la couleur encodée et l'alpha du calque cible, avec un seuil ;
   - bouclage sur la couture, passage par le pôle (même rangée, longitude opposée) ;
   - composé en Normal avec l'opacité du pinceau.
-- **Dégradé** (`SphericalGradient`) : linéaire le long du grand cercle de A vers B, ou radial (angle depuis A). Il va de la couleur courante au transparent, et il est calculé en parallèle par rangée de tuiles.
+- **Dégradé** (`SphericalGradient`) : linéaire le long du grand cercle de A vers B, ou radial (angle depuis A). Il va de la couleur courante au transparent. Il est calculé sur le GPU (`FilterEngine.runGradient`, kernel `sphereGradient`) à partir d’une copie du calque faite depuis le cache de tuiles du GPU, puis relu dans le calque (une rangée de tuiles à la fois, états d’avant compressés en parallèle) ; la référence CPU (`TiledLayer.applyGradient`, en parallèle par rangée de tuiles) sert de secours et de comparaison.
 - **Doigt** (`smudge`) : chaque texel du dab reçoit la couleur lue au point correspondant du dab précédent (rotation qui amène le centre précédent sur le centre courant), mélangée selon la force.
 - **Clonage** (`clone`) :
   - une première touche définit la source ;
   - le trait recopie à travers la rotation qui amène son point de départ sur la source ;
   - la lecture se fait dans un instantané pris au début du trait.
 - Le **doigt** a son kernel GPU (`BrushEngine.encodeSmudge`, kernel `smudgeDab`, référence CPU `TiledLayer.smudge`, testé GPU contre CPU) : pour chaque dab, les tuiles du dab et de la zone source sont recopiées dans un instantané (la copie d'avant le trait, réutilisée), puis chaque texel mélange sa couleur avec celle lue à travers la rotation vers le dab précédent (bilinéaire, flou à 7 points). Le trait est relu dans le calque au lever, comme le pinceau. Hors chemin GPU (sélection, masque…), `StackCanvas.smudge` retombe sur la référence CPU.
-- Le clonage, liquéfier et l'effet modifient le **calque CPU** (`StackCanvas.forceCPU`, puis `edit`), car ils lisent les pixels pendant le trait. Ils ne changent plus de chemin d'affichage : sur le chemin GPU, les tuiles touchées sont renvoyées à la texture du calque actif à chaque image. Chaque dab est calculé par bandes de rangées sur tous les cœurs (lecteurs copiés, tuiles décodées d'avance), l'écriture reste séquentielle.
+- Le clonage, liquéfier et l'effet modifient le **calque CPU** (`StackCanvas.forceCPU`, puis `edit`), car ils lisent les pixels pendant le trait. Ils ne changent plus de chemin d'affichage : sur le chemin GPU, les tuiles touchées sont renvoyées à la texture du calque actif à chaque image. Chaque dab est calculé par bandes de rangées sur tous les cœurs (lecteurs copiés, tuiles décodées d'avance). Les dabs d'un même événement (clonage, effet, déformer) sont posés l'un après l'autre sur une copie décodée des tuiles (`clone(_ dabs:)`, `liquify(_ steps:)`) : chaque tuile touchée est décodée puis réencodée une fois par événement, et non une fois par dab. Copier un calque (`duplicate`, instantané du clonage) reprend ses tuiles telles quelles, sans rien compresser.
 
 ### Lot B (fait)
 

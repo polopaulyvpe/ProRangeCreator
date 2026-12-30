@@ -39,6 +39,19 @@ public final class LayerSampler {
         return other
     }
 
+    /// Espace de travail d'un événement (plusieurs dabs) : écrit ces valeurs dans la copie décodée de la tuile, sans
+    /// toucher au calque. Les lectures suivantes voient ces valeurs.
+    func write(_ coord: TileCoord, _ changes: [(index: Int, value: SIMD4<Float>)]) {
+        // Plus aucune autre référence à la tuile : modifiée sur place.
+        lastCoord = TileCoord(x: -1, y: -1)
+        lastTile = []
+        if cache[coord] == nil { cache[coord] = layer.isStored(coord) ? layer.tileFloatPixels(coord) : zeroTile }
+        for change in changes { cache[coord]![change.index] = change.value }
+    }
+
+    /// Tuile décodée (et modifiée par `write`), nil si elle n'a pas été lue.
+    func decoded(_ coord: TileCoord) -> [SIMD4<Float>]? { cache[coord] }
+
     public func texel(_ x: Int, _ y: Int) -> SIMD4<Float> {
         let w = layer.width
         let xx = ((x % w) + w) % w
@@ -264,18 +277,56 @@ extension TiledLayer {
         }
     }
 
+    /// Clonage de tous les dabs d'un événement, l'un après l'autre, sur une copie décodée des tuiles : chaque tuile
+    /// touchée est décodée puis réencodée une seule fois (au lieu d'une fois par dab).
+    @discardableResult
+    public func clone(_ dabs: [SphericalDab], from source: LayerSampler, rotation: simd_double3x3) -> Set<TileCoord> {
+        let workspace = LayerSampler(self)
+        var touched = Set<TileCoord>()
+        for dab in dabs {
+            touched.formUnion(transfer(dab, source: source, sourceCenter: rotation * dab.center, workspace: workspace,
+                                       sample: { sampler, d, _ in sampler.sample(direction: rotation * d) }) { dst, src, a in
+                let sa = a * dab.color.w
+                return src * sa + dst * (1 - sa)
+            })
+        }
+        commit(workspace, touched)
+        return touched
+    }
+
     // MARK: - Liquify
 
     /// Déforme localement les pixels sous le dab (lit l'état courant, donc les déformations s'accumulent le long du trait).
     /// La couverture du dab (dureté comprise) sert de fondu : aucun déplacement au bord, donc pas de couture visible.
     @discardableResult
     public func liquify(_ dab: SphericalDab, mode: LiquifyMode, from previous: Vec3, strength: Float) -> Set<TileCoord> {
+        transfer(dab, map: Self.liquifyMap(dab, mode: mode, from: previous, strength: strength))
+    }
+
+    /// Déformation de tous les dabs d'un événement, l'un après l'autre (chacun lit l'état laissé par le précédent), sur une
+    /// copie décodée des tuiles : chaque tuile touchée est décodée puis réencodée une seule fois.
+    @discardableResult
+    public func liquify(_ steps: [(dab: SphericalDab, previous: Vec3)], mode: LiquifyMode, strength: Float) -> Set<TileCoord> {
+        let workspace = LayerSampler(self)
+        var touched = Set<TileCoord>()
+        for step in steps {
+            let map = Self.liquifyMap(step.dab, mode: mode, from: step.previous, strength: strength)
+            touched.formUnion(transfer(step.dab, source: workspace, sourceCenter: step.dab.center, workspace: workspace,
+                                       sample: { sampler, d, a in sampler.sample(direction: map(d, a)) }) { _, src, _ in src })
+        }
+        commit(workspace, touched)
+        return touched
+    }
+
+    /// Direction source d'un texel déformé (couverture `a` du dab), pour un dab de déformation.
+    private static func liquifyMap(_ dab: SphericalDab, mode: LiquifyMode, from previous: Vec3,
+                                   strength: Float) -> (Vec3, Float) -> Vec3 {
         let center = dab.center
         let frame = TangentFrame(center: center)
         let stepAxis = simd_cross(center, previous)
         let stepAngle = Sphere.angle(center, previous)
         let k = Double(strength)
-        return transfer(dab, map: { d, a in
+        return { d, a in
             let w = Double(a) * k
             switch mode {
             case .push:
@@ -289,7 +340,14 @@ extension TiledLayer {
             case .expand:
                 return frame.unproject(frame.project(d) * (1 - 0.5 * w))
             }
-        })
+        }
+    }
+
+    /// Range dans le calque les tuiles modifiées dans l'espace de travail (réencodées une fois chacune).
+    private func commit(_ workspace: LayerSampler, _ tiles: Set<TileCoord>) {
+        for coord in tiles.sorted(by: { ($0.y, $0.x) < ($1.y, $1.x) }) {
+            if let pixels = workspace.decoded(coord) { replaceTile(coord, withPixels: pixels) }
+        }
     }
 
     /// Variante de `transfer` pour les déformations : le texel prend la valeur lue à la direction source donnée par `map`.
@@ -354,15 +412,17 @@ extension TiledLayer {
     /// `sample` lit la couleur source du texel de direction d avec le lecteur donné ; `sourceCenter` et `sourceMargin`
     /// situent la zone lue (pour décoder ses tuiles d'avance).
     private func transfer(_ dab: SphericalDab, source: LayerSampler, sourceCenter: Vec3, sourceMargin: Double = 0,
+                          workspace: LayerSampler? = nil,
                           sample: (LayerSampler, Vec3, Float) -> SIMD4<Float>,
                           blend: (SIMD4<Float>, SIMD4<Float>, Float) -> SIMD4<Float>) -> Set<TileCoord> {
         let evaluator = DabEvaluator(dab, pixelAngle: geometry.pixelAngle)
         let span = evaluator.span(in: geometry)
         let geometry = geometry
         let side = TileSize.side
-        // Lecteur de l'état d'avant le dab : la source elle-même si elle lit ce calque (doigt, liquéfier).
+        // Lecteur de l'état d'avant le dab : l'espace de travail de l'événement s'il y en a un, sinon la source elle-même
+        // si elle lit ce calque (doigt, liquéfier).
         let sharesSource = source.layer === self
-        let reader = sharesSource ? source : LayerSampler(self)
+        let reader = workspace ?? (sharesSource ? source : LayerSampler(self))
         let sourceSpan = EquirectSpan(center: sourceCenter, radius: evaluator.reach + sourceMargin, width: width, height: height)
         reader.prefetch(Self.spanTiles(span))
         source.prefetch(Self.spanTiles(sourceSpan))
@@ -392,6 +452,11 @@ extension TiledLayer {
         var updates: [TileCoord: [(index: Int, value: SIMD4<Float>)]] = [:]
         for band in results {
             for change in band { updates[change.coord, default: []].append((change.index, change.value)) }
+        }
+        if let workspace {
+            // Dabs suivants de l'événement : ils liront ces valeurs ; le calque est écrit une fois à la fin.
+            for (coord, changes) in updates { workspace.write(coord, changes) }
+            return Set(updates.keys)
         }
         for (coord, changes) in updates {
             var pixels = tileFloatPixels(coord)
