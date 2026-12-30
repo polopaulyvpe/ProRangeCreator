@@ -137,5 +137,10 @@ final class FilterEngineTests: XCTestCase {
         XCTAssertFalse(result.deltas.isEmpty)
         let p = layer.pixel(x: 256, y: 128)
         XCTAssertEqual(p.x, p.y, accuracy: 2e-3, "appliqué : désaturé")
+        // Appliqué sans sélection : rien n'est renvoyé, la texture montre déjà exactement le calque relu.
+        try frame()
+        for coord in layer.allTileCoords {
+            XCTAssertEqual(canvas.active?.readTile(coord), layer.tileBytes(coord), "\(coord) affichée après application")
+        }
     }
 }

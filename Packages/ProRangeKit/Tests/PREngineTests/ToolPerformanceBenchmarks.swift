@@ -120,11 +120,20 @@ final class ToolPerformanceBenchmarks: XCTestCase {
         /// Lever le Pencil : relecture sur le fil principal (image comprise), compression qui reste en arrière-plan, annuler.
         func finishStroke(_ tool: String) throws {
             var pending: (layerID: UUID, deltas: DeferredDeltas)?
+            var nextFrame = 0.0
             let main = milliseconds {
                 pending = canvas.endStrokeDeferred()
-                _ = frame()
+                nextFrame = frame()
             }
             report(tool, "fin du trait (fil principal)", main)
+            if !canvas.forceCPU {
+                let end = canvas.lastStrokeEndTimings
+                report(tool, "fin du trait : derniers dabs et attente du GPU", end.gpu)
+                report(tool, "fin du trait : relecture", end.read)
+                report(tool, "fin du trait : rangement dans le calque", end.store)
+            }
+            report(tool, "fin du trait : image suivante", nextFrame)
+            report(tool, "fin du trait : image suivante : GPU", lastGPU)
             let result = try XCTUnwrap(pending, "\(tool) : pas de trait")
             var deltas: [TileDelta] = []
             let rest = milliseconds { deltas = result.deltas.wait() }
@@ -153,6 +162,18 @@ final class ToolPerformanceBenchmarks: XCTestCase {
         canvas.activeID = stack.items[15].id
         report("toile", "premier affichage", frame())
         settle("toile")
+        // Toile au repos : textures du trait préparées quelques tuiles par image (comme dans l'app, avant le premier trait).
+        var warmFrames = 0
+        var warmWorst = 0.0
+        var warmWorstGPU = 0.0
+        while canvas.isPreparingStrokeTextures, warmFrames < 1000 {
+            warmWorst = max(warmWorst, frame())
+            warmWorstGPU = max(warmWorstGPU, lastGPU)
+            warmFrames += 1
+        }
+        XCTAssertFalse(canvas.isPreparingStrokeTextures)
+        print(String(format: "PERF outil toile préparation des textures du trait : %d images, pire %.1f ms (GPU %.1f ms)",
+                     warmFrames, warmWorst, warmWorstGPU))
 
         // Pinceau : trois pinceaux qui prennent trois chemins du GPU (masque du trait, aquarelle, peinture épaisse).
         let brushes = BuiltInBrushes.all

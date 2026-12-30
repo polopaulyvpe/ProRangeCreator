@@ -130,10 +130,22 @@ public final class StackCanvas {
     private var strokeOriginalTexture: (any MTLTexture)?
     /// Couleur par texel d'un pinceau à couleur variable (créée au premier besoin).
     private var strokeColorTexture: (any MTLTexture)?
-    /// Textures du trait préparées d'avance (`warmUpStrokeTextures`, une fois par toile) : copie de zéros encore en cours
-    /// sur une file à part, attendue au début du trait.
-    private var strokeWarmUp: (any MTLCommandBuffer)?
+    /// Textures du trait préparées d'avance (`startWarmUp`, une fois par toile) : tuiles encore à toucher, quelques-unes
+    /// par image, dans le tampon de l'image (même file que les dabs du trait : l'ordre est celui des images).
+    private var warmUpTiles: [(texture: any MTLTexture, coord: TileCoord)] = []
+    private var warmUpZeros: (any MTLBuffer)?
     private var didWarmUp = false
+    /// Une image encodée avec des tuiles de préparation : le trait suivant attend qu'elle soit finie.
+    private var warmUpInFlight = false
+    /// Tuiles préparées par image : 16 (8 Mo de zéros), environ 0,1 ms de GPU sur l'iPad.
+    private static let warmUpPerFrame = 16
+
+    /// Vrai tant que les textures du trait se préparent (quelques tuiles par image, toile au repos).
+    public var isPreparingStrokeTextures: Bool { !warmUpTiles.isEmpty }
+
+    /// Durées (ms) de la dernière fin de trait GPU : derniers dabs et attente du GPU, relecture des tuiles, rangement dans
+    /// le calque (banc d'essai).
+    public private(set) var lastStrokeEndTimings: (gpu: Double, read: Double, store: Double) = (0, 0, 0)
     /// Anticipation : copies du masque et de la couleur où sont posés les dabs prédits, tuiles qu'ils recouvrent,
     /// dabs à poser à la prochaine image.
     private var predictionMaskTexture: (any MTLTexture)?
@@ -255,10 +267,13 @@ public final class StackCanvas {
         strokeBuffer = style == nil ? nil : StrokeBuffer(wet: wet ? wetMap : nil)
         if cpuStroke { target.beginOperation() }
         if gpuStroke, let style, let brush, let active {
-            // Textures préparées d'avance : leur copie de zéros est presque toujours finie.
-            if let warmUp = strokeWarmUp {
-                if warmUp.status != .notEnqueued { warmUp.waitUntilCompleted() }
-                strokeWarmUp = nil
+            // Préparation arrêtée : ses zéros ne doivent jamais tomber sur un trait (ni sur un lavis gardé ensuite). Les
+            // images qui en contiennent sont finies avant (presque toujours déjà le cas).
+            warmUpTiles = []
+            warmUpZeros = nil
+            if warmUpInFlight {
+                waitForGPU()
+                warmUpInFlight = false
             }
             let width = active.texture.width, height = active.texture.height
             if strokeMaskTexture == nil {
@@ -633,6 +648,8 @@ public final class StackCanvas {
     public func releaseMemory() {
         gpuCompositor?.purgeCache()
         guard !stroking, wash == nil else { return }
+        warmUpTiles = []
+        warmUpZeros = nil
         strokeMaskTexture = nil
         strokeOriginalTexture = nil
         strokeColorTexture = nil
@@ -728,6 +745,7 @@ public final class StackCanvas {
             return (target.id, target.endOperationDeferred())
         }
 
+        let started = CFAbsoluteTimeGetCurrent()
         if let commands = queue.makeCommandBuffer() {
             predicted = []
             revertPrediction(into: commands)
@@ -736,12 +754,15 @@ public final class StackCanvas {
             lastCommands = commands
         }
         waitForGPU()
+        let waited = CFAbsoluteTimeGetCurrent()
         // Relues en parallèle ; compressées ensuite en arrière-plan.
         let coords = Array(penTiles)
         let pixels = active.readTiles(coords)
+        let read = CFAbsoluteTimeGetCurrent()
         var updates: [(coord: TileCoord, bytes: [UInt8])] = []
         for (coord, bytes) in zip(coords, pixels) { updates.append((coord, bytes)) }
         let deltas = target.replaceTilesDeferred(updates)
+        lastStrokeEndTimings = ((waited - started) * 1000, (read - waited) * 1000, (CFAbsoluteTimeGetCurrent() - read) * 1000)
         penTiles = []
         // Les tuiles du trait viennent d'être relues : la texture tient de nouveau exactement le calque.
         if activeUpload?.layer == ObjectIdentifier(target) { activeUpload = (ObjectIdentifier(target), target.contentVersion) }
@@ -855,47 +876,61 @@ public final class StackCanvas {
         if hasOnion { onionTexture?.finishUpdates(commands) }
         lastCommands = commands
         rememberShown()
-        // Toile au repos pour la première fois : textures du trait préparées pour que le premier trait ne les crée pas.
-        if !didWarmUp, !stroking, !needsRefresh, usesFastPath, finalPending.isEmpty, belowStale.isEmpty { warmUpStrokeTextures() }
+        // Toile au repos pour la première fois : textures du trait préparées, quelques tuiles par image, pour que le
+        // premier trait ne paie pas leur mise en place.
+        if !didWarmUp, !stroking, !needsRefresh, usesFastPath, finalPending.isEmpty, belowStale.isEmpty { startWarmUp() }
+        if !stroking, !warmUpTiles.isEmpty { encodeWarmUp(into: commands) }
     }
 
     /// Crée les textures du trait (masque, original, couleur, et leurs copies pour l'anticipation du crayon ; 8K : 256 Mo
-    /// chacune, celles que le premier trait aurait créées) et les touche une fois sur le GPU, par une copie de zéros sur
-    /// une file à part (les images de la toile continuent). Sans cela, la première image du premier trait payait leur mise
-    /// en place (≈ 0,3 s sur la CI). Une fois par toile ; libérées par `releaseMemory`, elles sont recréées au trait
-    /// suivant comme avant.
-    private func warmUpStrokeTextures() {
+    /// chacune, celles que le premier trait aurait créées) et prévoit de les toucher une fois sur le GPU, par des copies
+    /// de zéros réparties sur les images suivantes (`encodeWarmUp`). Sans cela, la première image du premier trait payait
+    /// leur mise en place (≈ 0,3 s sur la CI). Une fois par toile ; libérées par `releaseMemory`, elles sont recréées au
+    /// trait suivant comme avant. Un trait commencé avant la fin arrête la préparation (il touche lui-même le reste).
+    private func startWarmUp() {
         didWarmUp = true
         let side = TileSize.side
-        guard let brush, let active, active.isFullResolution, let device = queue?.device else { return }
+        // Un trait GPU a déjà eu lieu (textures créées, peut-être un lavis gardé) : rien à préparer, rien à effacer.
+        guard strokeMaskTexture == nil, wash == nil, let brush, let active, active.isFullResolution,
+              let device = queue?.device else { return }
         let width = active.texture.width, height = active.texture.height
         guard width % side == 0, height % side == 0 else { return }
-        if strokeMaskTexture == nil {
-            strokeMaskTexture = brush.makeStrokeTexture(width: width, height: height)
-            strokeOriginalTexture = brush.makeStrokeTexture(width: width, height: height)
-        }
+        strokeMaskTexture = brush.makeStrokeTexture(width: width, height: height)
+        strokeOriginalTexture = brush.makeStrokeTexture(width: width, height: height)
         if strokeColorTexture == nil { strokeColorTexture = brush.makeStrokeTexture(width: width, height: height) }
         if predictionMaskTexture == nil { predictionMaskTexture = brush.makeStrokeTexture(width: width, height: height) }
         if predictionColorTexture == nil { predictionColorTexture = brush.makeStrokeTexture(width: width, height: height) }
         let textures = [strokeMaskTexture, strokeOriginalTexture, strokeColorTexture, predictionMaskTexture,
                         predictionColorTexture].compactMap { $0 }
-        let zeros = [UInt8](repeating: 0, count: side * side * 8)
-        guard let warmQueue = device.makeCommandQueue(), let commands = warmQueue.makeCommandBuffer(),
-              let source = zeros.withUnsafeBytes({ device.makeBuffer(bytes: $0.baseAddress!, length: $0.count,
-                                                                     options: .storageModeShared) }),
-              let blit = commands.makeBlitCommandEncoder() else { return }
+        // Zéros partagés, mis à zéro par Metal à la création.
+        guard let zeros = device.makeBuffer(length: side * side * 8, options: .storageModeShared) else { return }
+        warmUpZeros = zeros
+        var tiles: [(texture: any MTLTexture, coord: TileCoord)] = []
         for texture in textures {
             for ty in 0..<(height / side) {
-                for tx in 0..<(width / side) {
-                    blit.copy(from: source, sourceOffset: 0, sourceBytesPerRow: side * 8, sourceBytesPerImage: side * side * 8,
-                              sourceSize: MTLSize(width: side, height: side, depth: 1), to: texture, destinationSlice: 0,
-                              destinationLevel: 0, destinationOrigin: MTLOrigin(x: tx * side, y: ty * side, z: 0))
-                }
+                for tx in 0..<(width / side) { tiles.append((texture, TileCoord(x: tx, y: ty))) }
             }
         }
+        // Pris par la fin : le masque et l'original d'abord.
+        warmUpTiles = tiles.reversed()
+    }
+
+    /// Touche les tuiles suivantes des textures du trait (copie de zéros), dans le tampon de cette image.
+    private func encodeWarmUp(into commands: any MTLCommandBuffer) {
+        let side = TileSize.side
+        guard let zeros = warmUpZeros, let blit = commands.makeBlitCommandEncoder() else {
+            warmUpTiles = []
+            return
+        }
+        for _ in 0..<min(Self.warmUpPerFrame, warmUpTiles.count) {
+            let (texture, coord) = warmUpTiles.removeLast()
+            blit.copy(from: zeros, sourceOffset: 0, sourceBytesPerRow: side * 8, sourceBytesPerImage: side * side * 8,
+                      sourceSize: MTLSize(width: side, height: side, depth: 1), to: texture, destinationSlice: 0,
+                      destinationLevel: 0, destinationOrigin: MTLOrigin(x: coord.x * side, y: coord.y * side, z: 0))
+        }
         blit.endEncoding()
-        commands.commit()
-        strokeWarmUp = commands
+        warmUpInFlight = true
+        if warmUpTiles.isEmpty { warmUpZeros = nil }
     }
 
     /// Tuiles composées d'un coup hors d'un trait ; au-delà, au fil des images.

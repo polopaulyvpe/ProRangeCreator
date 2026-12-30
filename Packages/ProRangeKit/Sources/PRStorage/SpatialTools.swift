@@ -198,7 +198,17 @@ extension TiledLayer {
                 if y < h - 1 { seed(row: y + 1, from: left, length: length) } else { seed(row: y, from: (left + w / 2) % w, length: length) }
             }
         }
-        return state.map { $0 == 2 }
+        // Zone rendue en booléens, une rangée par tâche (8K : 33 millions de pixels).
+        return [Bool](unsafeUninitializedCapacity: w * h) { out, count in
+            let target = out.baseAddress!
+            state.withUnsafeBufferPointer { s in
+                let source = s.baseAddress!
+                DispatchQueue.concurrentPerform(iterations: h) { y in
+                    for x in (y * w)..<((y + 1) * w) { (target + x).initialize(to: source[x] == 2) }
+                }
+            }
+            count = w * h
+        }
     }
 
     // MARK: - Dégradé
