@@ -746,18 +746,24 @@ public final class StackCanvas {
         }
 
         let started = CFAbsoluteTimeGetCurrent()
+        var copied: (any MTLBuffer)?
+        var coords: [TileCoord] = []
         if let commands = queue.makeCommandBuffer() {
             predicted = []
             revertPrediction(into: commands)
             flushPending(into: commands)
+            // Tuiles du trait copiées par le GPU dans un tampon partagé, à la suite des derniers dabs.
+            coords = Array(penTiles)
+            copied = Self.encodeReadBack(coords, from: active.texture, into: commands)
             commands.commit()
             lastCommands = commands
         }
         waitForGPU()
         let waited = CFAbsoluteTimeGetCurrent()
-        // Relues en parallèle ; compressées ensuite en arrière-plan.
-        let coords = Array(penTiles)
-        let pixels = active.readTiles(coords)
+        // Relues depuis la copie du GPU (lecture linéaire) ; sinon depuis la texture, en parallèle. Compressées ensuite en
+        // arrière-plan.
+        if coords.isEmpty { coords = Array(penTiles) }
+        let pixels = copied.map { Self.tiles(in: $0, count: coords.count) } ?? active.readTiles(coords)
         let read = CFAbsoluteTimeGetCurrent()
         var updates: [(coord: TileCoord, bytes: [UInt8])] = []
         for (coord, bytes) in zip(coords, pixels) { updates.append((coord, bytes)) }
@@ -882,8 +888,8 @@ public final class StackCanvas {
         if !stroking, !warmUpTiles.isEmpty { encodeWarmUp(into: commands) }
     }
 
-    /// Crée les textures du trait (masque, original, couleur, et leurs copies pour l'anticipation du crayon ; 8K : 256 Mo
-    /// chacune, celles que le premier trait aurait créées) et prévoit de les toucher une fois sur le GPU, par des copies
+    /// Crée le masque et l'original du trait (8K : 256 Mo chacun, ceux que le premier trait aurait créés) et prévoit de
+    /// les toucher une fois sur le GPU, par des copies
     /// de zéros réparties sur les images suivantes (`encodeWarmUp`). Sans cela, la première image du premier trait payait
     /// leur mise en place (≈ 0,3 s sur la CI). Une fois par toile ; libérées par `releaseMemory`, elles sont recréées au
     /// trait suivant comme avant. Un trait commencé avant la fin arrête la préparation (il touche lui-même le reste).
@@ -895,13 +901,11 @@ public final class StackCanvas {
               let device = queue?.device else { return }
         let width = active.texture.width, height = active.texture.height
         guard width % side == 0, height % side == 0 else { return }
+        // Masque et original seulement : tout trait à masque les crée. Couleur et anticipation restent créées au besoin
+        // (pas de mémoire prise pour un pinceau qui ne s'en sert pas).
         strokeMaskTexture = brush.makeStrokeTexture(width: width, height: height)
         strokeOriginalTexture = brush.makeStrokeTexture(width: width, height: height)
-        if strokeColorTexture == nil { strokeColorTexture = brush.makeStrokeTexture(width: width, height: height) }
-        if predictionMaskTexture == nil { predictionMaskTexture = brush.makeStrokeTexture(width: width, height: height) }
-        if predictionColorTexture == nil { predictionColorTexture = brush.makeStrokeTexture(width: width, height: height) }
-        let textures = [strokeMaskTexture, strokeOriginalTexture, strokeColorTexture, predictionMaskTexture,
-                        predictionColorTexture].compactMap { $0 }
+        let textures = [strokeMaskTexture, strokeOriginalTexture].compactMap { $0 }
         // Zéros partagés, mis à zéro par Metal à la création.
         guard let zeros = device.makeBuffer(length: side * side * 8, options: .storageModeShared) else { return }
         warmUpZeros = zeros
@@ -913,6 +917,33 @@ public final class StackCanvas {
         }
         // Pris par la fin : le masque et l'original d'abord.
         warmUpTiles = tiles.reversed()
+    }
+
+    /// Copie ces tuiles du niveau 0 de `texture` (RGBA16F) dans un tampon partagé, l'une après l'autre, encodé dans
+    /// `commands` : à lire une fois le tampon fini (`tiles(in:count:)`). Lire une texture depuis le processeur la
+    /// détuile pixel par pixel (8K, 9 tuiles : ≈ 20 ms sur la CI) ; le GPU copie en ligne. Nil si une tuile dépasse.
+    private static func encodeReadBack(_ coords: [TileCoord], from texture: any MTLTexture,
+                                       into commands: any MTLCommandBuffer) -> (any MTLBuffer)? {
+        let side = TileSize.side
+        let bytes = side * side * 8
+        guard !coords.isEmpty, texture.pixelFormat == .rgba16Float,
+              coords.allSatisfy({ $0.x >= 0 && $0.y >= 0 && ($0.x + 1) * side <= texture.width && ($0.y + 1) * side <= texture.height }),
+              let buffer = texture.device.makeBuffer(length: bytes * coords.count, options: .storageModeShared),
+              let blit = commands.makeBlitCommandEncoder() else { return nil }
+        for (i, coord) in coords.enumerated() {
+            blit.copy(from: texture, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: coord.x * side, y: coord.y * side, z: 0),
+                      sourceSize: MTLSize(width: side, height: side, depth: 1), to: buffer, destinationOffset: i * bytes,
+                      destinationBytesPerRow: side * 8, destinationBytesPerImage: bytes)
+        }
+        blit.endEncoding()
+        return buffer
+    }
+
+    /// Tuiles copiées par `encodeReadBack`, une par tableau d'octets.
+    private static func tiles(in buffer: any MTLBuffer, count: Int) -> [[UInt8]] {
+        let bytes = TileSize.side * TileSize.side * 8
+        let base = UnsafeRawPointer(buffer.contents())
+        return (0..<count).map { i in Array(UnsafeRawBufferPointer(start: base + i * bytes, count: bytes)) }
     }
 
     /// Touche les tuiles suivantes des textures du trait (copie de zéros), dans le tampon de cette image.
