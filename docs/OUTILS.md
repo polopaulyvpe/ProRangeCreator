@@ -14,7 +14,7 @@ l'iPad. Les vraies mesures (latence du Pencil, images par seconde, mémoire) se 
 
 - **Avant** : banc d'essai du 2026-12-30 au matin (commit ff1b3e7).
 - **Après** : boucle 4 (commit 2d38fa3), sauf mention contraire. Le premier trait et la fin du trait viennent de la
-  boucle 6 (commit 42de125), passée sur une machine environ 3 fois plus lente : même là, ils sont plus rapides.
+  boucle 7 (commit c873657), passée sur une machine environ 1,6 fois plus lente : même là, ils sont plus rapides.
 - Une image tient en 33 ms pour 30 images par seconde, en 8 ms pour 120.
 
 ## Résumé
@@ -23,7 +23,8 @@ l'iPad. Les vraies mesures (latence du Pencil, images par seconde, mémoire) se 
 |---|---|---|---|
 | Pinceau (rond, aquarelle, huile) | image moyenne pendant le trait | 2,2 à 2,4 ms | 1,8 à 2,2 ms |
 | Pinceau | annuler un trait | 17 à 18 ms | 4 à 5 ms |
-| Pinceau rond | première image du premier trait / fin du trait | 632 / 52 ms | 21 / 15 ms (boucle 6) |
+| Pinceau rond | première image du premier trait / fin du trait | 632 / 52 ms | 15 / 9,7 ms (boucle 7) |
+| Pinceau aquarelle | première image / fin du trait | 667 / 29,5 ms | 21,9 / 22,5 ms (boucle 7) |
 | Gomme | image moyenne / annuler | 2,5 / 21,5 ms | 2,7 / 11,0 ms |
 | Doigt | image moyenne / annuler | 3,3 / 20,5 ms | 3,0 / 10,8 ms |
 | Clonage | début du trait / image moyenne | 165 / 27,4 ms | 3 / 12,2 ms |
@@ -47,10 +48,11 @@ verrou alpha). Essai dans le simulateur : un trait avec chaque pinceau.
 |---|---|---|
 | Image moyenne (rond / aquarelle / huile) | 2,4 / 2,2 / 2,3 ms | 2,2 / 2,1 / 1,8 ms |
 | Pire image après la première (rond) | 4,6 ms | 3,1 ms |
-| Première image du premier trait (rond) | 632 ms | 21 ms (boucle 6) |
-| Première image (aquarelle, juste après) | 667 ms | 582 ms (boucle 6 : texture de couleur pas encore préparée) |
-| Fin du trait, fil principal (rond / huile / gomme / doigt) | 52 / 31 / 26 / 22 ms | 15 / 33 / 15 / 11 ms (boucle 6) |
-| — dont relecture des tuiles (rond) | — | 23 ms (boucle 5) → 4,6 ms (boucle 6) |
+| Première image du premier trait (rond) | 632 ms | 15 ms (boucle 7) |
+| Première image (aquarelle, juste après) | 667 ms | 21,9 ms (boucle 7 ; 582 ms en boucle 6, couleur pas encore préparée) |
+| Fin du trait, fil principal (rond / aquarelle / huile) | 52 / 29,5 / 30,7 ms | 9,7 / 22,5 / 24,1 ms (boucle 7) |
+| — dont relecture des tuiles (rond) | — | 23 ms (boucle 5) → 2,1 ms (boucle 7) |
+| Préparation d'avance (toile au repos) | — | 95 images, pire 293 ms sur la CI (16 tuiles par image) |
 | Annuler (rond, image comprise) | 18,3 ms | 5,1 ms |
 
 **Ce qui a changé.** Tuiles d'une couleur envoyées au GPU d'un pixel ; annuler copie les tuiles depuis le cache du GPU ;
@@ -59,7 +61,8 @@ depuis la boucle 7) ; fin du trait relue par le GPU (boucle 6).
 
 **Pas vérifié.** La latence réelle du Pencil sur l'iPad. La préparation d'avance sur l'iPad : elle prend la mémoire
 que le premier trait aurait prise (768 Mo à 8K), seulement plus tôt. Préparer aussi les copies de l'anticipation
-(1,3 Go en tout) faisait manquer de mémoire la machine de la CI (7 Go) : elles restent créées au besoin.
+(1,3 Go en tout) faisait manquer de mémoire la machine de la CI (7 Go) : elles restent créées au besoin. La pire image
+de la préparation (293 ms sur la CI, la première, qui crée les textures) : à mesurer sur l'iPad.
 
 **Reste.** Mesurer la première image du premier trait sur l'iPad ; si elle reste lente, chercher ce que le GPU met en
 place au premier dab.
@@ -73,7 +76,7 @@ place au premier dab.
 | Mesure | Avant | Après |
 |---|---|---|
 | Image moyenne | 2,5 ms | 2,7 ms |
-| Fin du trait (fil principal) | 25,8 ms | 15,1 ms (boucle 6) |
+| Fin du trait (fil principal) | 25,8 ms | 13,8 ms (boucle 7) |
 | Compression en arrière-plan | 65,5 ms | 45,4 ms |
 | Annuler | 21,5 ms | 11,0 ms |
 
@@ -92,7 +95,7 @@ la référence CPU prend le relais.
 | Mesure | Avant | Après |
 |---|---|---|
 | Image moyenne | 3,3 ms | 3,0 ms |
-| Fin du trait | 21,5 ms | 11,0 ms (boucle 6) |
+| Fin du trait | 21,5 ms | 5,9 ms (boucle 7) |
 | Annuler | 20,5 ms | 10,8 ms |
 
 **Pas vérifié.** Sur l'iPad.
